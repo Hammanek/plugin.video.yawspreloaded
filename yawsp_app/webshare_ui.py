@@ -1,7 +1,5 @@
 """Webshare Kodi presentation handlers with completion owned by ActionRunner."""
 
-import io
-import json
 import ntpath
 import os
 import re
@@ -17,77 +15,30 @@ from yawsp_app.download_jobs import DownloadOperation, media_job_key
 from yawsp_app.downloads import stream_download
 from yawsp_app.metadata import apply_video_metadata
 from yawsp_app.runtime import ActionResult, DirectoryResult, PlaybackResult, is_vfs_path
-from yawsp_app.search import matches_filename, page_offsets, parse_query
 from yawsp_app.webshare import WebshareError
+from yawsp_app.webshare_operations import (
+    BROWSING_SENTINEL as _BROWSING_SENTINEL,
+    CATEGORIES as _CATEGORIES,
+    SORTS as _SORTS,
+    SearchHistoryStore,
+    WebshareOperations,
+    _content_key as _shared_history_content_key,
+    deduplicate_history as _shared_deduplicate_history,
+    xml_dict as _to_dict,
+    xml_ok as _is_ok,
+)
 
 
-_CATEGORIES = ("", "video", "images", "audio", "archives", "docs", "adult")
-_SORTS = ("", "recent", "rating", "largest", "smallest")
-_BROWSING_SENTINEL = "%#NONE#%"
 _SEARCH_HISTORY = "search_history"
 
 
-def _is_ok(xml):
-    status = xml.find("status")
-    if status is None or status.text is None or not status.text.strip():
-        raise WebshareError("Webshare response is missing required <status>")
-    return status.text == "OK"
-
-
-def _to_dict(xml, skip=()):
-    result = {}
-    for element in xml:
-        if element.tag in skip:
-            continue
-        value = (
-            element.text
-            if len(list(element)) == 0
-            else _to_dict(element, skip)
-        )
-        if element.tag in result:
-            if isinstance(result[element.tag], list):
-                result[element.tag].append(value)
-            else:
-                result[element.tag] = [result[element.tag], value]
-        else:
-            result[element.tag] = value
-    return result
-
-
-_HISTORY_LIST = object()
-_HISTORY_TUPLE = object()
-_HISTORY_SET = object()
-_HISTORY_FROZENSET = object()
-
-
 def _history_content_key(value):
-    """Recursively hash normal dictionary content without lossy field shortcuts."""
-    if isinstance(value, dict):
-        return frozenset(
-            (_history_content_key(key), _history_content_key(item))
-            for key, item in value.items()
-        )
-    if isinstance(value, list):
-        return (_HISTORY_LIST, tuple(map(_history_content_key, value)))
-    if isinstance(value, tuple):
-        return (_HISTORY_TUPLE, tuple(map(_history_content_key, value)))
-    if isinstance(value, set):
-        return (_HISTORY_SET, frozenset(map(_history_content_key, value)))
-    if isinstance(value, frozenset):
-        return (_HISTORY_FROZENSET, frozenset(map(_history_content_key, value)))
-    return value
+    return _shared_history_content_key(value)
 
 
 def _deduplicate_history(files):
-    """Return first occurrences using the former whole-dictionary equality."""
-    files_by_content = set()
-    unique = []
-    for file_data in files:
-        key = _history_content_key(file_data)
-        if key not in files_by_content:
-            files_by_content.add(key)
-            unique.append(file_data)
-    return unique
+    """Retain the classic mutable-dict return shape over the shared operation."""
+    return list(_shared_deduplicate_history(files))
 
 
 def _sizelize(value, units=None):
@@ -397,6 +348,10 @@ def build_webshare_handlers(
     """Build Webshare handlers; none calls Kodi directory/playback completion."""
     client = client_factory()
     history_path = os.path.join(runtime.profile, _SEARCH_HISTORY)
+    history_store = SearchHistoryStore(
+        history_path, lambda: runtime.get_setting("shistory") or 20, runtime.logger
+    )
+    operations = WebshareOperations(client, runtime, runtime.logger)
     worker_client_factory = worker_client_factory or (lambda session: client_factory())
     notify = notify or runtime.notify
 
@@ -407,41 +362,11 @@ def build_webshare_handlers(
             return None
         return token
 
-    def load_search_history():
-        try:
-            if not os.path.exists(history_path):
-                return []
-            with io.open(history_path, "r", encoding="utf-8") as source:
-                history = json.load(source)
-            return history if isinstance(history, list) else []
-        except (OSError, UnicodeError, ValueError):
-            runtime.logger.exception("Cannot load Webshare search history")
-            return []
-
-    def save_search_history(history):
-        try:
-            os.makedirs(runtime.profile, exist_ok=True)
-            with io.open(history_path, "w", encoding="utf-8") as output:
-                json.dump(history, output)
-        except (OSError, TypeError, ValueError):
-            runtime.logger.exception("Cannot save Webshare search history")
-
     def store_search(what):
-        if not what:
-            return
-        history = load_search_history()
-        if what in history:
-            history.remove(what)
-        history.insert(0, what)
-        save_search_history(history[: int(runtime.get_setting("shistory") or 20)])
+        history_store.remember(what)
 
     def remove_search(what):
-        if not what:
-            return
-        history = load_search_history()
-        if what in history:
-            history.remove(what)
-            save_search_history(history)
+        history_store.remove(what)
 
     def notify_api_result(xml, success_message):
         if _is_ok(xml):
@@ -452,10 +377,11 @@ def build_webshare_handlers(
         return False
 
     def to_queue(ident, token):
-        return notify_api_result(
-            client._post("queue_file", {"ident": ident, "wst": token}),
-            runtime.localized(30105),
-        )
+        if operations.queue_file(token, ident):
+            runtime.notify(runtime.localized(30105))
+            return True
+        runtime.notify(runtime.localized(30107))
+        return False
 
     def search_menu():
         item = runtime.list_item(label=runtime.localized(30205))
@@ -472,7 +398,7 @@ def build_webshare_handlers(
                 True,
             )
 
-        for search_term in load_search_history():
+        for search_term in history_store.load():
             item = runtime.list_item(label=search_term)
             item.setArt({"icon": "DefaultAddonsSearch.png"})
             item.addContextMenuItems(
@@ -493,9 +419,8 @@ def build_webshare_handlers(
             )
 
     def present_search(params, token, what, category, sort, limit, offset):
-        query = parse_query(what)
-        page = client.search(token, query, category, sort, limit, offset)
-        previous, following = page_offsets(offset, limit, page.raw_count)
+        page = operations.search(token, what, category, sort, limit, offset)
+        previous, following = page.previous, page.following
         if previous is not None:
             item = runtime.list_item(label=runtime.localized(30206))
             item.setArt({"icon": "DefaultAddonsSearch.png"})
@@ -507,12 +432,8 @@ def build_webshare_handlers(
             )
 
         displayed_files = 0
-        for element in page.files:
-            file_data = _to_dict(element)
-            if not _valid_file_data(runtime, file_data):
-                continue
-            if not matches_filename(query, file_data["name"]):
-                continue
+        for entry in page.files:
+            file_data = dict(entry.data)
             queue_url = _listing_url(runtime, params, toqueue=file_data["ident"])
             commands = [
                 (
@@ -575,10 +496,8 @@ def build_webshare_handlers(
             )
             if "offset" in params:
                 update_listing = True
-            category = params.get(
-                "category", _CATEGORIES[int(runtime.get_setting("scategory") or 0)]
-            )
-            sort = params.get("sort", _SORTS[int(runtime.get_setting("ssort") or 0)])
+            category = params.get("category", operations.default_category())
+            sort = params.get("sort", operations.default_sort())
             limit = int(params.get("limit", 500))
             offset = int(params.get("offset", 0))
             token = lazy_token()
@@ -597,18 +516,18 @@ def build_webshare_handlers(
             return DirectoryResult(succeeded=False)
         update_listing = False
         if "dequeue" in params:
-            notify_api_result(
-                client._post("dequeue_file", {"ident": params["dequeue"], "wst": token}),
-                runtime.localized(30106),
-            )
+            if operations.dequeue_file(token, params["dequeue"]):
+                runtime.notify(runtime.localized(30106))
+            else:
+                runtime.notify(runtime.localized(30107))
             update_listing = True
 
-        xml = client._post("queue", {"wst": token})
-        if notify_api_result(xml, None):
-            for element in xml.iter("file"):
-                file_data = _to_dict(element)
-                if not _valid_file_data(runtime, file_data):
-                    continue
+        files = operations.queue(token)
+        if files is None:
+            runtime.notify(runtime.localized(30107))
+        else:
+            for entry in files:
+                file_data = dict(entry.data)
                 commands = [
                     (
                         runtime.localized(30215),

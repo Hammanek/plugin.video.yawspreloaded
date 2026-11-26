@@ -124,9 +124,9 @@
 - Produces detached search/file/queue/history operations around existing `WebshareClient`: query/search-history reads and updates, one-page search mapping, queue/dequeue and history remove/toqueue results.
 - Produces no new playback/download transport; custom UI continues to existing `play`, `download`, `info` and `tmdb_trailer` actions. Any added mutation route has explicit `CompletionKind.ACTION` and exactly one resolved-url completion.
 
-- [ ] **Step 1: Characterize existing behavior in failing extraction tests** for history size/file identity, default category/sort, query normalization, Unicode matching, 500 limit, raw-count pages, invalid rows, complete history-content dedupe, download-id removal and real success/failure reporting.
-- [ ] **Step 2: Verify RED and extract shared operations without changing classic call order.** Keep queue/history Webshare operations in the current authenticated client boundary; do not expose tokens in detached values.
-- [ ] **Step 3: Run new tests and all Webshare/router/runtime suites**, compare captured classic rows/requests against pre-change expectations, then run the full suite. Commit `refactor(webshare): share listing operations with Netflix UI`.
+- [x] **Step 1: Characterize existing behavior in failing extraction tests** for history size/file identity, default category/sort, query normalization, Unicode matching, 500 limit, raw-count pages, invalid rows, complete history-content dedupe, download-id removal and real success/failure reporting.
+- [x] **Step 2: Verify RED and extract shared operations without changing classic call order.** Keep queue/history Webshare operations in the current authenticated client boundary; do not expose tokens in detached values.
+- [x] **Step 3: Run new tests and all Webshare/router/runtime suites**, compare captured classic rows/requests against pre-change expectations, then run the full suite. Commit `refactor(webshare): share listing operations with Netflix UI`.
 
 ### Task 6: Custom search, file actions, queue and history screens
 
