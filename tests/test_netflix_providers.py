@@ -1,0 +1,363 @@
+from datetime import date
+from types import SimpleNamespace
+import unittest
+
+from yawsp_app import tmdb_service_protocol as protocol
+from yawsp_app.netflix_providers import NetflixProviders
+from yawsp_app.tmdb import TMDBError
+from yawsp_app.watchlist_snapshot import Snapshot, SnapshotScope
+
+
+BASE = "plugin://plugin.video.yawspreloaded/"
+
+
+def result(media_id, title=None, media="movie", rating=7.0, release="2024-01-02"):
+    value = {
+        "id": media_id, "overview": "Plot", "vote_average": rating,
+        "poster_path": "/poster.jpg", "backdrop_path": "/backdrop.jpg",
+        "genre_ids": [18],
+    }
+    if media == "movie":
+        value.update(title=title or "Film {0}".format(media_id), original_title="Origin {0}".format(media_id), release_date=release)
+    else:
+        value.update(name=title or "Show {0}".format(media_id), original_name="Origin {0}".format(media_id), first_air_date=release)
+    return value
+
+
+def snapshot(results, scope, revision=1, generation=0):
+    return Snapshot(scope=scope, results=list(results), created_at=90.0, revision=revision, generation=generation)
+
+
+class Runtime:
+    base_url = BASE
+    profile = "unused"
+
+    def __init__(self):
+        self.settings = {
+            "tmdb_api_key": "key", "tmdb_access_token": "session",
+            "tmdb_account_id": "42", "tmdb_sort": "0",
+            "tmdb_hide_unreleased": "false",
+        }
+        self.language = "en-US"
+
+    def get_setting(self, key):
+        return self.settings.get(key, "")
+
+    def localized(self, string_id):
+        return {
+            30400: "API missing", 30408: "Unknown", 30419: "Connect",
+            30421: "Movies", 30422: "Shows", 30439: "Local cache",
+            30410: "Season {0}", 30409: "Season {0} ({1} episodes)",
+            30402: "Loading error", 30441: "Discover",
+            30442: "Popular", 30443: "Top rated",
+        }[string_id]
+
+    def addon_info(self, key):
+        return "YAWsP" if key == "name" else "C:\\addon"
+
+    def clock(self):
+        return 100.0
+
+    def today(self):
+        return date(2024, 1, 3)
+
+
+class SnapshotStore:
+    def __init__(self):
+        self.values = {}
+        self.generations = {}
+        self.refresh_due = {}
+
+    def key(self, scope):
+        return scope.account_id, scope.media, scope.language
+
+    def refresh_state(self, scope, now):
+        generation = self.generations.get(self.key(scope), 0)
+        return SimpleNamespace(snapshot=self.values.get(self.key(scope)), generation=generation, refresh_due=self.refresh_due.get(self.key(scope), False))
+
+    def load(self, scope):
+        if isinstance(scope, dict):
+            scope = SnapshotScope(**scope)
+        return self.values.get(self.key(scope))
+
+
+class Genres:
+    def __init__(self):
+        self.calls = []
+
+    def get_cached(self, media, language):
+        self.calls.append((media, language))
+        return {18: "Drama"}
+
+
+class Background:
+    def __init__(self, store):
+        self.store = store
+        self.operations = []
+        self.watchlist_ops = []
+        self.watchlist_submissions = []
+        self.metadata_submissions = []
+        self.catalog_errors = {}
+        self.watchlist_error = None
+        self.after_watchlist = None
+        self.watchlist_results = {"movies": [result(1)], "tv": [result(2, media="tv")]}
+        self.revision = 2
+        self.next_shows = {2: {"season": 2, "episode": 4, "air_date": "2024-04-01"}}
+
+    def run_operation(self, request):
+        self.operations.append(request)
+        operation = request["operation"]
+        params = request["params"]
+        if operation == "discovery.catalog":
+            source = params["source"]
+            error = self.catalog_errors.get(source)
+            if error is not None:
+                self.catalog_errors.pop(source)
+                raise error
+            value = result(10, "Origin", "tv" if "shows" in source else "movie")
+            value.update(
+                original_title="Origin", original_name="Origin",
+                genres=["Drama"], year=2024,
+                media="tv" if "shows" in source else "movie",
+                media_id=value.pop("id"),
+            )
+            return {"rows": [value]}
+        if operation == "details.seasons":
+            return {
+                "title": "Serialization", "original_title": "Original Series",
+                "seasons": [
+                    {"season_number": 2, "episode_count": 3, "poster_path": "/s2.jpg"},
+                    {"season_number": 1, "episode_count": 5, "poster_path": "/s1.jpg"},
+                ],
+            }
+        if operation == "details.episodes":
+            return {"episodes": [{
+                "episode_number": 7, "name": "Pilot", "air_date": "2024-03-02",
+                "overview": "Episode plot", "vote_average": 8.5,
+                "runtime": 24, "still_path": "/still.jpg",
+            }]}
+        if operation == "watchlist.watched":
+            watched_id = int(params["media_id"])
+            scope = SnapshotScope(**params["scope"])
+            key = self.store.key(scope)
+            existing = self.store.values[key]
+            results = [value for value in existing.results if value["id"] != watched_id]
+            generation = existing.generation + 1
+            self.store.generations[key] = generation
+            updated = snapshot(results, scope, existing.revision + 1, generation)
+            self.store.values[key] = updated
+            return {"scope": dict(scope.__dict__), "revision": updated.revision}
+        raise AssertionError("unexpected typed operation " + operation)
+
+    def run_watchlist(self, request):
+        self.watchlist_ops.append(request)
+        if self.watchlist_error is not None:
+            raise self.watchlist_error
+        params = request["params"]
+        if self.after_watchlist is not None:
+            self.after_watchlist()
+        raw_scope = dict(params["scope"])
+        raw_scope["account_id"] = raw_scope.get("account_id") or "42"
+        scope = SnapshotScope(**raw_scope)
+        key = self.store.key(scope)
+        previous = self.store.values.get(key)
+        results = list(self.watchlist_results[scope.media])
+        revision = self.revision if previous is None else previous.revision + 1
+        generation = self.store.generations.get(key, 0)
+        value = snapshot(results, scope, revision, generation)
+        self.store.values[key] = value
+        return {"scope": dict(scope.__dict__), "revision": revision}
+
+    def submit_watchlist(self, scope, **kwargs):
+        self.watchlist_submissions.append((scope, kwargs))
+
+    def submit_metadata(self, media, missing_trailers, missing_shows, **kwargs):
+        self.metadata_submissions.append((media, list(missing_trailers), list(missing_shows), kwargs))
+
+
+class ProvidersFixture(unittest.TestCase):
+    def build(self):
+        self.runtime = Runtime()
+        self.store = SnapshotStore()
+        self.background = Background(self.store)
+        self.genres = Genres()
+        self.metadata_reads = []
+
+        def metadata_reader(media, ids):
+            self.metadata_reads.append((media, list(ids)))
+            visible = list(ids)[:50]
+            return ({}, visible, self.background.next_shows if media == "tv" else {}, visible if media == "tv" else [])
+
+        self.provider = NetflixProviders(
+            self.runtime, self.background, self.genres,
+            snapshot_store=self.store, language=lambda: self.runtime.language,
+            metadata_reader=metadata_reader,
+        )
+        return self.provider
+
+
+class NetflixProviderTests(ProvidersFixture):
+    def setUp(self):
+        self.build()
+
+    def test_all_four_discovery_sources_are_one_typed_page_and_cached_per_session(self):
+        for source in ("popular_movies", "popular_shows", "top_rated_movies", "top_rated_shows"):
+            with self.subTest(source=source):
+                first = self.provider.load_discovery(source)
+                second = self.provider.load_discovery(source)
+                self.assertEqual(first.status, "content")
+                self.assertEqual(len(first.cards), 1)
+                self.assertTrue(first.cards[0].action.endswith("sort=largest"))
+                self.assertEqual(first.cards, second.cards)
+        self.assertEqual(len(self.background.operations), 4)
+        self.assertEqual(
+            {request["params"]["source"] for request in self.background.operations},
+            {"popular_movies", "popular_shows", "top_rated_movies", "top_rated_shows"},
+        )
+        self.assertTrue(all(request["operation"] == "discovery.catalog" for request in self.background.operations))
+
+    def test_discovery_errors_are_independent_and_not_cached_as_success(self):
+        self.background.catalog_errors["popular_movies"] = TMDBError("offline")
+        failed = self.provider.load_discovery("popular_movies")
+        self.assertEqual(failed.status, "error")
+        self.assertEqual(failed.cards, ())
+        recovered = self.provider.load_discovery("popular_movies")
+        self.assertEqual(recovered.status, "content")
+        self.assertEqual(len(self.background.operations), 2)
+        self.assertEqual(self.provider.load_discovery("popular_shows").status, "content")
+
+    def test_watchlist_preview_uses_local_snapshot_and_twenty_cards_without_full_refresh(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        values = [result(index) for index in range(1, 26)]
+        self.store.values[(scope.account_id, scope.media, scope.language)] = snapshot(values, scope)
+
+        rail = self.provider.read_watchlist_preview("movies")
+
+        self.assertEqual(rail.status, "cache")
+        self.assertEqual(len(rail.cards), 20)
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual(len(self.background.watchlist_submissions), 1)
+        self.assertEqual(self.genres.calls, [("movie", "en-US")])
+
+    def test_missing_configuration_never_resolves_personal_account_or_network(self):
+        self.runtime.settings["tmdb_access_token"] = ""
+        rail = self.provider.read_watchlist_preview("movies")
+        self.assertEqual(rail.status, "configuration")
+        self.assertEqual(rail.cards, ())
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual(self.background.operations, [])
+        self.runtime.settings["tmdb_api_key"] = ""
+        self.assertEqual(self.provider.load_discovery("popular_movies").status, "configuration")
+        self.assertEqual(self.background.operations, [])
+
+    def test_preview_sorts_globally_before_taking_twenty_titles(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        values = [result(index, rating=index) for index in range(1, 26)]
+        self.store.values[self.store.key(scope)] = snapshot(values, scope)
+        self.runtime.settings["tmdb_sort"] = "2"
+
+        rail = self.provider.read_watchlist_preview("movies")
+
+        self.assertEqual(len(rail.cards), 20)
+        self.assertEqual(rail.cards[0].title, "Film 25")
+        self.assertEqual(rail.cards[-1].title, "Film 6")
+
+    def test_details_and_watched_require_personal_configuration_before_service(self):
+        self.runtime.settings["tmdb_access_token"] = ""
+        for name, operation in (
+            ("seasons", lambda: self.provider.open_seasons(88)),
+            ("episodes", lambda: self.provider.open_episodes(88, 1, "Show")),
+            ("watched", lambda: self.provider.mark_watched(1, "movies")),
+        ):
+            with self.subTest(operation=name):
+                with self.assertRaises(TMDBError):
+                    operation()
+        self.assertEqual(self.background.operations, [])
+
+    def test_cold_open_uses_service_and_metadata_submission_is_limited_to_fifty(self):
+        self.background.watchlist_results["movies"] = [result(index) for index in range(1, 61)]
+        self.runtime.settings["tmdb_sort"] = "1"  # added-date mode preserves fixture insertion order
+        rail = self.provider.open_watchlist("movies")
+
+        self.assertEqual(rail.status, "content")
+        self.assertEqual(len(rail.cards), 60)
+        self.assertEqual(len(self.background.watchlist_ops), 1)
+        self.assertEqual(self.metadata_reads, [("movie", list(range(1, 61)))])
+        trailers, shows, _ = self.background.metadata_submissions[0][1:]
+        self.assertEqual(trailers, list(range(1, 51)))
+        self.assertEqual(shows, [])
+        self.assertEqual(self.background.watchlist_submissions, [])
+
+    def test_sort_hide_unreleased_and_episode_metadata_follow_current_settings(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        values = [
+            result(1, "Zulu", rating=5.0), result(2, "Alpha", rating=9.0),
+            result(3, "Future", release="2099-01-01"),
+        ]
+        self.store.values[self.store.key(scope)] = snapshot(values, scope)
+        self.runtime.settings["tmdb_hide_unreleased"] = "true"
+        self.runtime.settings["tmdb_sort"] = "2"
+        rail = self.provider.read_watchlist_preview("movies")
+        self.assertEqual([card.title for card in rail.cards], ["Alpha", "Zulu"])
+
+        tv_scope = SnapshotScope("42", "tv", "en-US")
+        self.store.values[self.store.key(tv_scope)] = snapshot([result(2, media="tv")], tv_scope)
+        metadata = self.provider.last_metadata
+        self.provider.read_watchlist_preview("shows")
+        self.assertIn(2, self.provider.last_metadata["shows"])
+
+    def test_manual_success_has_no_duplicate_warm_refresh_and_failed_manual_keeps_complete_cache(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        self.store.values[self.store.key(scope)] = snapshot([result(1, "Old")], scope)
+        self.background.watchlist_results["movies"] = [result(2, "New")]
+
+        manual = self.provider.open_watchlist("movies", manual_refresh=True)
+        self.assertEqual([card.title for card in manual.cards], ["New"])
+        self.assertEqual(self.background.watchlist_submissions, [])
+        self.assertEqual(len(self.background.watchlist_ops), 1)
+
+        self.background.watchlist_error = TMDBError("second page failed")
+        fallback = self.provider.open_watchlist("movies", manual_refresh=True)
+        self.assertEqual(fallback.status, "cache")
+        self.assertEqual([card.title for card in fallback.cards], ["New"])
+        self.assertEqual(fallback.error, "Loading error")
+        self.assertEqual(len(self.background.watchlist_ops), 2)
+
+    def test_identity_language_change_rejects_completed_operation(self):
+        self.background.after_watchlist = lambda: setattr(self.runtime, "language", "cs-CZ")
+        with self.assertRaises(TMDBError):
+            self.provider.open_watchlist("movies")
+
+        self.store.values.clear()  # force the token-change case through the service too
+        self.runtime.language = "en-US"
+        self.background.after_watchlist = lambda: self.runtime.settings.update(tmdb_access_token="different")
+        with self.assertRaises(TMDBError):
+            self.provider.open_watchlist("movies")
+
+    def test_watched_mutation_removes_snapshot_item_and_refreshes_from_authoritative_revision(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        self.store.values[self.store.key(scope)] = snapshot([result(1), result(2)], scope)
+        rail = self.provider.mark_watched(1, "movies")
+        self.assertEqual([card.media_id for card in rail.cards], [2])
+        self.assertEqual(self.background.operations[-1]["operation"], "watchlist.watched")
+        self.assertEqual(self.store.values[self.store.key(scope)].generation, 1)
+
+    def test_seasons_are_sorted_and_episode_action_is_canonical(self):
+        seasons = self.provider.open_seasons(88)
+        self.assertEqual([season.season for season in seasons], [1, 2])
+        self.assertEqual(seasons[0].episode, 5)
+        self.assertIn("show_id=88", seasons[0].action)
+        self.assertIn("season=1", seasons[0].action)
+        self.assertIn("series_title=Original+Series", seasons[0].action)
+
+        episodes = self.provider.open_episodes(88, 2, "Original Series")
+        self.assertEqual(len(episodes), 1)
+        self.assertEqual(episodes[0].title, "Pilot")
+        self.assertEqual(episodes[0].season, 2)
+        self.assertEqual(episodes[0].episode, 7)
+        self.assertEqual(episodes[0].duration, 1440)
+        self.assertTrue(episodes[0].action.endswith("what=Original+Series+S02E07"))
+
+
+if __name__ == "__main__":
+    unittest.main()

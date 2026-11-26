@@ -94,10 +94,10 @@
 - Consumes `TMDBServiceClient`, existing `protocol` descriptors, `SnapshotStore`, `CATALOG_SOURCES`, locale mapper and immutable card/rail models.
 - Produces provider methods `load_discovery(source_name)`, `read_watchlist_preview(category)`, `open_watchlist(category, manual_refresh=False)`, `open_seasons(show_id, category="shows")` and `open_episodes(show_id, season, series_title)` returning detached cards/details, plus metadata-cache read/submit adapters with the same scope and limits as classic mode.
 
-- [ ] **Step 1: Write failing request-budget tests** for all four exact paths, one-page/one-genre behavior, no account lookup for public data, 20-card previews and once-per-session lazy loading.
-- [ ] **Step 2: Write failing watchlist tests** for missing API/session CTA, local snapshots, independent rail errors/retry, sort/hide-unreleased, cold/warm/manual/failure fallback, identity/language changes, bounded metadata, watched invalidation, detached season ordering and exact episode `Název SxxEyy` actions.
-- [ ] **Step 3: Verify RED and implement providers through existing clients/services.** Move only genuinely shared pure operations out of closures; do not duplicate service persistence or issue parent TMDB HTTP.
-- [ ] **Step 4: Run new tests plus `test_discovery_*`, `test_tmdb_ui`, watchlist/service suites and the full suite.** Require PASS before commit `feat(ui): provide lazy Netflix media rails`.
+- [x] **Step 1: Write failing request-budget tests** for all four exact paths, one-page/one-genre behavior, no account lookup for public data, 20-card previews and once-per-session lazy loading.
+- [x] **Step 2: Write failing watchlist tests** for missing API/session CTA, independent errors/retry, sort/hide-unreleased, global preview slicing, cold/warm/manual/failure fallback, identity/language changes during operations, bounded metadata, watched invalidation, detached season ordering and exact episode actions. Personal configuration is also required before seasons, episodes and watched mutations.
+- [x] **Step 3: Verify RED and implement providers through existing clients/services.** Reused typed protocol/normalizers with no new parent TMDB transport or snapshot writer; kept Kodi URL-builder and static localization contracts.
+- [x] **Step 4: Run new tests plus discovery/TMDB/Webshare suites and the full suite.** 12 provider tests, 22 provider/localization tests and **643/643 full tests PASS**. Commit `feat(ui): provide lazy Netflix media rails`.
 
 ### Task 4: WindowXML home, browsing and watchlist interaction
 
