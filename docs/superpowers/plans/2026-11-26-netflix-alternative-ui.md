@@ -79,10 +79,10 @@
 - Produces `NetflixController` methods `show_home()`, `focus(section_index, card_index)`, `activate()`, `back()`, `replace_rail(rail)` and `retry_rail(key)`; provider calls are explicit named methods, never image/focus side effects.
 - Hero/action selection is derived from the focused card, and after replacement focus clamps to the nearest valid card or rail navigation.
 
-- [ ] **Step 1: Write failing normalization tests** for every discovery/watchlist/episode/file field, malformed ids/ratings/art, long Unicode/missing titles, empty cards and canonical largest/original-title/episode actions.
-- [ ] **Step 2: Write failing controller tests** for focus-derived hero, rail bounds, Back hierarchy, retry keys, repeated activate suppression during a handoff, watched deletion focus, empty/error rail navigation and no HTTP on focus/render.
-- [ ] **Step 3: Run both modules to verify RED**, then implement only the pure state/model logic with no `xbmc*` imports.
-- [ ] **Step 4: Run both modules and existing discovery/watchlist unit suites.** Require PASS and unchanged canonical URL behavior. Commit `feat(ui): add Netflix card and navigation models`.
+- [x] **Step 1: Write failing normalization tests** for every discovery/watchlist/episode/file field, malformed ids/ratings/art, long Unicode/missing titles, empty cards and canonical largest/original-title/episode actions.
+- [x] **Step 2: Write failing controller tests** for focus-derived hero, rail bounds, Back hierarchy, retry keys, repeated activate suppression during a handoff, watched deletion focus, empty/error rail navigation and no HTTP on focus/render.
+- [x] **Step 3: Run both modules to verify RED**, then implement only the pure state/model logic with no `xbmc*` imports.
+- [x] **Step 4: Run both modules and existing discovery/watchlist unit suites.** New model/controller and 77 focused discovery/TMDB tests PASS; full suite **631/631 PASS** with unchanged canonical URL behavior. Commit `feat(ui): add Netflix card and navigation models`.
 
 ### Task 3: Home/catalog/watchlist providers and lazy rails
 
