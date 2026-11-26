@@ -1,7 +1,9 @@
 # Alternativní Netflix-like režim celého doplňku — návrh
 
 **Datum:** 2026-11-26  
-**Stav:** schváleno, ale Gate 0 dne 2026-11-26 skončil **FAIL**; produkční implementace je podle stop podmínky zastavena  
+**Stav:** schváleno včetně pozdější uživatelské revize životního cyklu; původní Gate 0 **FAIL** zůstává zdokumentován, revidovaný stavový model prošel a povoluje plánovanou implementaci
+
+**Závazná revize:** `2026-11-26-netflix-lifecycle-revision-design.md` nahrazuje pouze původní root/reentry životní cyklus; ostatní cíle zůstávají v platnosti
 **Rozhodnutí uživatele:** výběr konkrétního provedení byl svěřen implementátorovi („vyber sam“).
 
 ## 1. Záměr a proč
