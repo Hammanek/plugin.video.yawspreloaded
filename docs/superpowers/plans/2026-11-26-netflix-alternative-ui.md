@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- `ui_mode` is `classic|netflix`, defaults to `classic`, and changes apply on the next add-on entry.
+- `ui_mode` is the logical `classic|netflix` mode, defaults to Classic and changes apply on the next add-on entry. Real Kodi localized select uses storage index `0=classic, 1=netflix`; the normalizer accepts that exact enabled index or logical `netflix`.
 - Production custom-window implementation is permitted only by the approved revised Gate 0 PASS; rejected unguarded plugin-modal, addon-ID launcher and static/cache-only approaches must not be repeated.
 - One root directory completion per invocation and one modal per accepted activation. Kodi may invoke root again, but `pending/running/exited` state must prevent duplicate GUI, consume `exited`, restore the existing 13000 window during `running`, and recover stale `pending` after 15 seconds.
 - Kodi target for live proof is an isolated Kodi 21.2 profile; source remains Python 3.8-compatible. No main-profile deployment or real credentials.
@@ -57,16 +57,16 @@
 - Modify: `yawsp_app/router.py`, `yawsp_app/runtime.py`, `resources/settings.xml`, `addon.xml`, `scripts/verify_release.py`, all three locale PO files and resource tests.
 
 **Interfaces:**
-- Produces: `netflix_requested(runtime) -> bool` accepting only exact `netflix`; `launch_command(addon_path, script_name="netflix_home.py") -> str` using Gate 0 quoting; `next_lifecycle_action(value, now_ms) -> "launch|restore|consume|wait"` using `LIFECYCLE_PROPERTY = "yawspreloaded.netflix.lifecycle"` and `PENDING_TIMEOUT_MS = 15000`; and `build_netflix_root(runtime) -> DirectoryResult` with only the accepted post-completion action.
+- Produces: `netflix_requested(runtime) -> bool` accepting exact `netflix` or native select enabled index `1`; `launch_command(addon_path, script_name="netflix_home.py") -> str` using Gate 0 quoting; `next_lifecycle_action(value, now_ms) -> "launch|restore|consume|wait"` using `LIFECYCLE_PROPERTY = "yawspreloaded.netflix.lifecycle"` and `PENDING_TIMEOUT_MS = 15000`; and `build_netflix_root(runtime, lock_factory=None) -> DirectoryResult` with only the accepted post-completion action and an OS-locked read/write lifecycle transition (no GUI/HTTP under lock).
 - Empty value or expired `pending:<epoch_ms>` → `launch`; valid pending → `wait`; `running` → `restore`; `exited` or malformed → `consume`. Launch stores fresh pending, restore executes only `ActivateWindow(13000)`, consume clears state and adds a non-action closed row, wait neither launches nor clears. Script marks `running` before window construction and `exited` in `finally`.
 - Produces runtime window-property adapters and explicit `Addon("plugin.video.yawspreloaded")`. Preserves classic actions/bookmarks, unknown actions, current services and exactly one route completion per invocation.
 - Task 4 later expands the minimal window/XML but does not change this lifecycle contract.
 
-- [ ] **Step 1: Write failing tests** for default/malformed classic, exact opt-in, next-open semantics, every `next_lifecycle_action` boundary (0/14999/15000ms/malformed), launch/restore/consume/wait side effects, path quoting with spaces/Unicode, root completion order, no launcher on explicit/unknown actions and script/resource archive inclusion.
-- [ ] **Step 2: Run focused tests and verify RED.** Run `python -m unittest tests.test_netflix_launcher tests.test_resources tests.test_release_verification -v`; expected failure is missing setting/lifecycle/launcher/script registration.
-- [ ] **Step 3: Implement minimal settings, lifecycle, launcher and placeholder window.** Use four-argument subclass binding from Gate 0, independent `ControlList` elements rather than global container selection, `xbmc.python.script` registration and no work in `service.py`.
-- [ ] **Step 4: Run focused tests and the full suite.** Require focused PASS, then `python -B -m unittest discover -s tests -v` and `python -B scripts/verify_release.py` PASS.
-- [ ] **Step 5: Smoke the exact production lifecycle in isolated Kodi.** Cover pending startup race, running duplicate restoration, repeated Back/exited consumption, one window per accepted activation, constructor failure recovery and clean shutdown; expand/retest the full handoff in Task 6. Commit `feat(ui): add opt-in Netflix launcher` only when these checks return PASS.
+- [x] **Step 1: Write failing tests** for default/malformed classic, exact opt-in, next-open semantics, every `next_lifecycle_action` boundary (0/14999/15000ms/malformed), launch/restore/consume/wait side effects, path quoting with spaces/Unicode, root completion order, no launcher on explicit/unknown actions and script/resource archive inclusion. Also covered native numeric setting storage and OS-lock boundaries measured during integration.
+- [x] **Step 2: Run focused tests and verify RED.** Missing launcher/locales and independent native storage/race regressions returned expected RED before the fixes.
+- [x] **Step 3: Implement minimal settings, lifecycle, launcher and placeholder window.** Used four-argument subclass binding, independent `ControlList` elements, `xbmc.python.script`, lazy window facade and OS-limited read/write locking without changing `service.py`.
+- [x] **Step 4: Run focused tests and the full suite.** Focused launcher/resource/release checks PASS; final `python -B -m unittest discover -s tests -v` returned **619 tests, 0 failures, 3 skipped**. Release verification runs against the committed inventory below.
+- [x] **Step 5: Smoke the exact production lifecycle in isolated Kodi.** `startup-08` returned **17/17 PASS** and `recovery-11` **19/19 PASS**, covering pending race, constructor recovery, running restore, consumed Back state and clean Kodi exit 0 with zero HTTP. See `docs/verification/2026-11-26-netflix-task1-production-lifecycle.md`.
 
 ### Task 2: Pure card model and controller/focus state
 

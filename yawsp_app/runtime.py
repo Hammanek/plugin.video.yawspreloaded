@@ -234,6 +234,7 @@ class KodiRuntime:
         addon_available=None,
         skin_dir=None,
         qr_generator=None,
+        window_factory=None,
     ):
         self.plugin = plugin
         self.addon = addon
@@ -257,6 +258,18 @@ class KodiRuntime:
         self.addon_available = addon_available or (lambda addon_id: False)
         self.skin_dir = skin_dir or (lambda: "")
         self.qr_generator = qr_generator
+        self.window_factory = window_factory
+
+    def _home_window(self):
+        if self.window_factory is None:
+            raise RuntimeError("Kodi home window adapter is unavailable")
+        return self.window_factory(10000)
+
+    def get_window_property(self, key):
+        return self._home_window().getProperty(key)
+
+    def set_window_property(self, key, value):
+        self._home_window().setProperty(key, str(value))
 
     def get_setting(self, key):
         return self.addon.getSetting(key)

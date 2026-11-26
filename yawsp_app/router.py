@@ -17,6 +17,7 @@ except ImportError:  # pragma: no cover - retained for older Kodi interpreters
 from yawsp_app.download_jobs import DownloadJobManager
 from yawsp_app.genre_file_cache import GenreFileCache
 from yawsp_app.json_cache import AtomicJsonCache
+from yawsp_app.netflix_launcher import build_netflix_root, should_use_netflix
 from yawsp_app.runtime import (
     ActionRunner,
     CompletionKind,
@@ -164,6 +165,7 @@ class _ProductionOwner:
                 xbmc.getCondVisibility("System.HasAddon({0})".format(addon_id))
             ),
             "skin_dir": xbmc.getSkinDir,
+            "window_factory": getattr(xbmcgui, "Window", None),
         }
         # Retain these compatibility attributes for callers that inspect the
         # owner; routing itself always builds fresh per-invocation state below.
@@ -281,6 +283,8 @@ class _ProductionOwner:
         tmdb_menu = tmdb.pop("menu")
 
         def menu(params):
+            if should_use_netflix(runtime, params):
+                return build_netflix_root(runtime)
             discovery_result = discovery_menu(params)
             webshare_result = base_menu(params)
             tmdb_result = tmdb_menu(params)

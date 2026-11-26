@@ -20,6 +20,7 @@ ROOT_RUNTIME_FILES = frozenset(
         "addon.xml",
         "main.py",
         "md5crypt.py",
+        "netflix_home.py",
         "qrcodegen.py",
         "service.py",
         "yawsp.py",

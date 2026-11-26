@@ -101,6 +101,15 @@ DISCOVERY_STRINGS = (
     (30443, "Top rated", "Nejlépe hodnocené", "Najlepšie hodnotené"),
 )
 DISCOVERY_IDS = {entry[0] for entry in DISCOVERY_STRINGS}
+APPEARANCE_STRINGS = (
+    (30444, "Appearance", "Vzhled", "Vzhľad"),
+    (30445, "Interface layout", "Režim rozhraní", "Režim rozhrania"),
+    (30446, "Classic", "Klasický", "Klasický"),
+    (30447, "Netflix-like", "Netflix-like", "Netflix-like"),
+    (30448, "Starting Netflix-like mode", "Spouštím Netflix-like režim…", "Spúšťam Netflix-like režim…"),
+    (30449, "Netflix-like mode was closed", "Netflix-like režim byl ukončen", "Netflix-like režim bol ukončený"),
+)
+APPEARANCE_IDS = {entry[0] for entry in APPEARANCE_STRINGS}
 
 
 def load_catalog(language):
@@ -125,7 +134,7 @@ def load_catalog(language):
 
 
 def production_trees():
-    paths = [ROOT / "main.py", ROOT / "yawsp.py"]
+    paths = [ROOT / "main.py", ROOT / "yawsp.py", ROOT / "netflix_home.py"]
     paths.extend(sorted((ROOT / "yawsp_app").glob("*.py")))
     for path in paths:
         yield path, ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
@@ -251,8 +260,18 @@ class ResourceContractTests(unittest.TestCase):
         for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
             with self.subTest(language=language):
                 _, entries = load_catalog(language)
-                self.assertNotIn(30444, entries)
                 for string_id, msgid, czech, slovak in DISCOVERY_STRINGS:
+                    with self.subTest(language=language, string_id=string_id):
+                        self.assertEqual(entries[string_id]["msgid"], msgid)
+                        expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]
+                        self.assertEqual(entries[string_id]["msgstr"], expected)
+
+    def test_appearance_ids_have_exact_native_wording(self):
+        self.assertEqual(APPEARANCE_IDS, set(range(30444, 30450)))
+        for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
+            with self.subTest(language=language):
+                _, entries = load_catalog(language)
+                for string_id, msgid, czech, slovak in APPEARANCE_STRINGS:
                     with self.subTest(language=language, string_id=string_id):
                         self.assertEqual(entries[string_id]["msgid"], msgid)
                         expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]
@@ -273,7 +292,7 @@ class ResourceContractTests(unittest.TestCase):
                 values = lvalues.split("|")
                 self.assertTrue(all(value.isdigit() for value in values), lvalues)
                 references.update(int(value) for value in values)
-        self.assertEqual(new_tmdb_labels, set(range(30426, 30433)))
+        self.assertEqual(new_tmdb_labels, set(range(30426, 30433)) | {30444, 30445})
         for language in CATALOGS:
             with self.subTest(language=language):
                 _, entries = load_catalog(language)
@@ -291,7 +310,7 @@ class ResourceContractTests(unittest.TestCase):
         self.assertTrue(TMDB_IDS - set(range(30426, 30433)) <= references)
         self.assertTrue(JOB_IDS <= references)
         self.assertTrue(UX_IDS <= references)
-        self.assertTrue({30441, 30442, 30443} <= references)
+        self.assertTrue({30441, 30442, 30443, 30449} <= references)
         for language in CATALOGS:
             with self.subTest(language=language):
                 _, entries = load_catalog(language)

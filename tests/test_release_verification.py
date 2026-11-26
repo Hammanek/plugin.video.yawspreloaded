@@ -117,7 +117,7 @@ class ReleaseVerificationTests(unittest.TestCase):
             cwd=str(ROOT), check=True, stdout=subprocess.PIPE, text=True,
         ).stdout.splitlines()
         root_files = {
-            "LICENSE", "addon.xml", "main.py", "md5crypt.py", "qrcodegen.py",
+            "LICENSE", "addon.xml", "main.py", "md5crypt.py", "netflix_home.py", "qrcodegen.py",
             "service.py", "yawsp.py",
         }
         expected = tuple(
