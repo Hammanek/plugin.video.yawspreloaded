@@ -1,0 +1,168 @@
+# Netflix-like Alternative UI Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Deliver an opt-in, remote-friendly Netflix-like interface for the whole add-on and prove its behavior in real isolated Kodi before calling it complete.
+
+**Architecture:** A completed plugin root invocation launches a local on-demand `WindowXML` script. A pure controller/view-model reuses existing discovery, watchlist-service and Webshare domain operations; classic handlers remain available and default. Real Kodi Gate 0 is a hard prerequisite for production UI work.
+
+**Tech Stack:** Kodi 21.2 WindowXML and plugin APIs, Python 3.8-compatible stdlib/requests, existing TMDB service/snapshot infrastructure, `unittest`, isolated loopback HTTP fixtures and native screenshot/input verification.
+
+**Spec:** `docs/superpowers/specs/2026-11-26-netflix-alternative-ui-design.md`
+
+**Execution status:** Gate 0 evaluated as **FAIL** on 2026-11-26 (`docs/verification/2026-11-26-netflix-gate0.md`); the approved stop condition blocks Tasks 1–8 pending a user-approved architecture revision.
+
+## Global Constraints
+
+- `ui_mode` is `classic|netflix`, defaults to `classic`, and changes apply on the next add-on entry.
+- No production custom-window implementation before a new isolated Gate 0 PASS; the rejected plugin-modal and addon-ID launcher approaches must not be repeated.
+- One root directory completion, one modal per explicit activation, one close on Back and no automatic root/window reopen.
+- Kodi target for live proof is an isolated Kodi 21.2 profile; source remains Python 3.8-compatible. No main-profile deployment or real credentials.
+- Existing TMDB service is the only TMDB HTTP/cache/snapshot writer; no second service, GUI worker thread or parent HTTP fallback.
+- Existing four discovery paths, one-page bounds, watchlist identity/generation rules and Webshare filtering/pagination semantics stay unchanged.
+- No autoplay, fake resume rail, global skin change, secret-bearing URLs/properties/logs or automatic tag/push/release.
+- Native system settings, keyboard, textviewer, QR, notifications and playback are intentional; everything else listed in the design gets the custom presentation.
+- No task may claim completion from unit tests alone. Netflix mode requires the native functional and screenshot matrix in Task 8.
+
+## Review Focus
+
+- **Activation/back races:** one user selection must not create two windows or two play/search handoffs; pinned by Gate 0 Steps 1–5 and Task 1 lifecycle tests.
+- **Partial identity/cache failures:** one rail or second watchlist page must not overwrite valid data or poison other rails; pinned by Task 3 provider tests and Task 8 cold/warm/manual/failure matrix.
+- **Worst-case titles/artwork:** missing posters, long Unicode titles and empty metadata must preserve focus, readable hero text and working actions; pinned by Task 2 model tests and Task 8 PNG review.
+- **Misleading Webshare empty/pages:** filtering may empty a visible page without implying empty `raw_count`; pinned by Task 6 paging/empty tests.
+- **Focus after deletion/mutation:** watched or empty rails need a valid nearby focus rather than a dead control; pinned by Task 2 controller tests and Task 8 native navigation.
+
+---
+
+### Task 0: Gate 0 — prove the new real Kodi execution model
+
+**Files:**
+- Create only outside the repository: an isolated Kodi clone/profile and disposable `GateZeroWindow.xml`/script fixtures under `C:\Users\jkrat\AppData\Local\Temp\opencode\kodi-netflix-gate0`.
+- Create after the run: `docs/verification/2026-11-26-netflix-gate0.md` (evidence only, sanitized).
+
+**Interfaces:**
+- Consumes: existing `ActionRunner.post_complete`, actual Kodi `RunScript(<absolute local path>)`, four-argument `WindowXML` binding and synthetic local artwork.
+- Produces: explicit `PASS` or `FAIL` for root completion → local script → `onInit` → two horizontal rails/focused hero → one Back close → one handoff, with source hashes/log offsets/screenshot paths. No production API yet.
+
+- [x] **Step 1: Build the disposable fixture and automated native checks.** Use a fixed local script path, no network/account, horizontal list controls only if the real binding accepts them, and record activation ids, `onInit`, focus changes, close count and handoff count.
+- [x] **Step 2: Run the exact root/post-complete launcher in isolated Kodi 21.2.** Exercise one activation, Back, two explicit activations including rapid repetition, directional focus and a synthetic canonical plugin handoff. Save logs, machine-readable events and real PNGs.
+- [x] **Step 3: Inspect actual screenshots and evidence.** PASS requires no Busy refusal, working hero/posters/focus/Unicode, one modal per explicit activation, no automatic reopen and no duplicate handoff. Any critical failure stops all following tasks and is reported as a blocker.
+- [x] **Step 4: Record the verdict without claiming UI implementation.** Final verdict is **FAIL**; see `docs/verification/2026-11-26-netflix-gate0.md`. The report, plan and spec are committed without production changes.
+
+### Task 1: Opt-in settings and production launcher boundary
+
+**Files:**
+- Create: `netflix_home.py`, `yawsp_app/netflix_launcher.py`, `tests/test_netflix_launcher.py`.
+- Modify: `yawsp_app/router.py`, `yawsp_app/runtime.py`, `resources/settings.xml`, `addon.xml`, `scripts/verify_release.py`, all three locale PO files and resource tests.
+
+**Interfaces:**
+- Produces: `netflix_requested(runtime) -> bool` accepting only exact `netflix`; `launch_command(addon_path, script_name="netflix_home.py") -> str` using the Gate 0 proven quoting form; `post_complete` launcher invoked only after the sole root `endOfDirectory`.
+- Preserves: explicit classic actions/bookmarks, unknown-action behavior, current `_ProductionOwner` services and exactly one route completion.
+
+- [ ] **Step 1: Write failing tests** for default/malformed classic, exact opt-in, next-open semantics, settings labels in three locales, path quoting with spaces/Unicode, root post-completion order, no launcher on explicit/unknown actions and script/resource archive inclusion.
+- [ ] **Step 2: Run focused tests and verify RED.** Run `python -m unittest tests.test_netflix_launcher tests.test_resources tests.test_release_verification -v`; expected failure is missing setting/launcher/script registration.
+- [ ] **Step 3: Implement the minimal launcher and settings.** Add the `xbmc.python.script` registration only as proven in Gate 0, keep the root file a small on-demand entry which closes invocation-local resources in `finally`, and add no work to `service.py`.
+- [ ] **Step 4: Run focused tests and the full suite.** Require focused PASS, then `python -B -m unittest discover -s tests -v` and `python -B scripts/verify_release.py` PASS.
+- [ ] **Step 5: Smoke the launcher against an empty custom window in isolated Kodi, then commit** `feat(ui): add opt-in Netflix launcher` only if one-open/one-back evidence still holds.
+
+### Task 2: Pure card model and controller/focus state
+
+**Files:**
+- Create: `yawsp_app/netflix_data.py`, `yawsp_app/netflix_controller.py`, `tests/test_netflix_data.py`, `tests/test_netflix_controller.py`.
+- Test/integrate: existing `DiscoveryRecord`, metadata/search helpers and detached TMDB values.
+
+**Interfaces:**
+- Produces immutable detached `Card(media, media_id, title, original_title, year, genres, rating, plot, art, action)` and `Rail(key, title, cards, status, error)` values.
+- Produces `NetflixController` methods `show_home()`, `focus(section_index, card_index)`, `activate()`, `back()`, `replace_rail(rail)` and `retry_rail(key)`; provider calls are explicit named methods, never image/focus side effects.
+- Hero/action selection is derived from the focused card, and after replacement focus clamps to the nearest valid card or rail navigation.
+
+- [ ] **Step 1: Write failing normalization tests** for every discovery/watchlist/episode/file field, malformed ids/ratings/art, long Unicode/missing titles, empty cards and canonical largest/original-title/episode actions.
+- [ ] **Step 2: Write failing controller tests** for focus-derived hero, rail bounds, Back hierarchy, retry keys, repeated activate suppression during a handoff, watched deletion focus, empty/error rail navigation and no HTTP on focus/render.
+- [ ] **Step 3: Run both modules to verify RED**, then implement only the pure state/model logic with no `xbmc*` imports.
+- [ ] **Step 4: Run both modules and existing discovery/watchlist unit suites.** Require PASS and unchanged canonical URL behavior. Commit `feat(ui): add Netflix card and navigation models`.
+
+### Task 3: Home/catalog/watchlist providers and lazy rails
+
+**Files:**
+- Create: `yawsp_app/netflix_providers.py`, `tests/test_netflix_providers.py`.
+- Modify only if extraction is necessary: `yawsp_app/discovery_ui.py`, `yawsp_app/tmdb_ui.py`; retain their public handler signatures and behavior.
+
+**Interfaces:**
+- Consumes `TMDBServiceClient`, existing `protocol` descriptors, `SnapshotStore`, `CATALOG_SOURCES`, locale mapper and immutable card/rail models.
+- Produces provider methods `load_discovery(source_name)`, `read_watchlist_preview(category)`, `open_watchlist(category, manual_refresh=False)`, `open_seasons(show_id, category="shows")` and `open_episodes(show_id, season, series_title)` returning detached cards/details, plus metadata-cache read/submit adapters with the same scope and limits as classic mode.
+
+- [ ] **Step 1: Write failing request-budget tests** for all four exact paths, one-page/one-genre behavior, no account lookup for public data, 20-card previews and once-per-session lazy loading.
+- [ ] **Step 2: Write failing watchlist tests** for missing API/session CTA, local snapshots, independent rail errors/retry, sort/hide-unreleased, cold/warm/manual/failure fallback, identity/language changes, bounded metadata, watched invalidation, detached season ordering and exact episode `Název SxxEyy` actions.
+- [ ] **Step 3: Verify RED and implement providers through existing clients/services.** Move only genuinely shared pure operations out of closures; do not duplicate service persistence or issue parent TMDB HTTP.
+- [ ] **Step 4: Run new tests plus `test_discovery_*`, `test_tmdb_ui`, watchlist/service suites and the full suite.** Require PASS before commit `feat(ui): provide lazy Netflix media rails`.
+
+### Task 4: WindowXML home, browsing and watchlist interaction
+
+**Files:**
+- Create: `yawsp_app/netflix_window.py`, `resources/skins/default/720p/NetflixHome.xml`, minimal local textures under `resources/skins/default/media/`, `tests/test_netflix_window.py`.
+- Modify: `netflix_home.py`, locale files and archive/resource tests.
+
+**Interfaces:**
+- Consumes the controller/providers and Gate 0 proven window constructor/control ids.
+- Produces a single window capable of Home, Movies, Shows and My List; selection opens title details and existing show routes can request season/episode values through the provider.
+
+- [ ] **Step 1: Write failing window/control tests with strict Kodi doubles** for registered IDs/layouts, navigation, poster/backdrop mapping, empty/error/retry, title detail actions, watched refresh, seasons/episodes and one-close guards. Doubles must expose only methods supported by Gate 0 Kodi.
+- [ ] **Step 2: Verify RED, then implement XML and window callbacks.** Use a dark local 720p layout, horizontal fixed lists, focused/unfocused poster layouts, readable focus indicator, primary actions and localized labels. Network/data loading stays in controller/providers.
+- [ ] **Step 3: Run focused tests, static XML/PO checks and full suite.** Require PASS and no unsupported Kodi API assumptions in production.
+- [ ] **Step 4: Run native Home/Movies/Shows/My List smoke using loopback data.** Save and inspect PNGs for every rail, hero, poster focus, details, seasons, episodes, watched and cold/warm/manual/fallback states; fix and rerun failures before commit `feat(ui): render Netflix media experience`.
+
+### Task 5: Shared Webshare domain operations for custom and classic modes
+
+**Files:**
+- Create: `yawsp_app/webshare_operations.py`, `tests/test_webshare_operations.py`.
+- Modify: `yawsp_app/webshare_ui.py`, `yawsp_app/runtime.py` only for explicit narrow action completion if needed, `yawsp_app/router.py` for registered new action names.
+
+**Interfaces:**
+- Produces detached search/file/queue/history operations around existing `WebshareClient`: query/search-history reads and updates, one-page search mapping, queue/dequeue and history remove/toqueue results.
+- Produces no new playback/download transport; custom UI continues to existing `play`, `download`, `info` and `tmdb_trailer` actions. Any added mutation route has explicit `CompletionKind.ACTION` and exactly one resolved-url completion.
+
+- [ ] **Step 1: Characterize existing behavior in failing extraction tests** for history size/file identity, default category/sort, query normalization, Unicode matching, 500 limit, raw-count pages, invalid rows, complete history-content dedupe, download-id removal and real success/failure reporting.
+- [ ] **Step 2: Verify RED and extract shared operations without changing classic call order.** Keep queue/history Webshare operations in the current authenticated client boundary; do not expose tokens in detached values.
+- [ ] **Step 3: Run new tests and all Webshare/router/runtime suites**, compare captured classic rows/requests against pre-change expectations, then run the full suite. Commit `refactor(webshare): share listing operations with Netflix UI`.
+
+### Task 6: Custom search, file actions, queue and history screens
+
+**Files:**
+- Modify: `yawsp_app/netflix_controller.py`, `yawsp_app/netflix_window.py`, `netflix_home.py`, locale PO files.
+- Create: `tests/test_netflix_webshare.py`.
+
+**Interfaces:**
+- Consumes Task 2 controller, Task 4 window and Task 5 operations; preserves existing playback/download/info/trailer action URLs and owner boundaries.
+
+- [ ] **Step 1: Write failing interaction tests** for keyboard cancel/confirm, query history add/remove, recent/largest browsing, visible-empty versus following page, malformed files, queue add/remove, history remove/toqueue and focus restoration.
+- [ ] **Step 2: Write failing handoff tests** proving one play/download/info/trailer invocation, no duplicate after repeated Enter, no token in URLs/properties, downloads/settings validation and no window close for non-play actions.
+- [ ] **Step 3: Verify RED and implement the custom screens/actions.** Use compact rows/cards rather than fabricated TMDB metadata, retain native info/settings/keyboard and reuse the exact file action query parameters.
+- [ ] **Step 4: Run focused tests, all runtime/router/Webshare suites, full suite and archive verification.** Require PASS.
+- [ ] **Step 5: Execute native Webshare interaction tests with synthetic loopback files.** Inspect results, paging, empty state, queue/history updates and playback-return logs/PNGs; fix and rerun before commit `feat(ui): complete Netflix Webshare workflows`.
+
+### Task 7: Complete repository quality gates and release-facing source documentation
+
+**Files:**
+- Modify: `README.md`, architecture/resource tests and design/plan checkboxes only where evidence exists; no version/release changes unless separately requested.
+- Create: `docs/verification/2026-11-26-netflix-native-verification.md` with machine/log/PNG references and explicit environment limits.
+
+- [ ] **Step 1: Add missing regression tests found during native runs before each fix.** Every reproduced defect gets a focused failing test, minimal fix and focused PASS.
+- [ ] **Step 2: Run complete offline gates**: `python -B -m unittest discover -s tests -v`, Python 3.8 AST compilation of every runtime `.py`, XML/PO parsing/resource tests, `git diff --check`, and `python -B scripts/verify_release.py`; preserve outputs.
+- [ ] **Step 3: Update README feature/setup behavior accurately** without changing 2.1.0 release badges/links or claiming untested platforms. Document opt-in switching, scope, supported native version and test limits.
+- [ ] **Step 4: Request independent code/security/lifecycle review**, remediate all task-blocking findings with tests and rerun every gate. Commit `docs: document verified Netflix alternative UI` only after source and verification agree.
+
+### Task 8: Final 100% acceptance matrix on exact source
+
+**Files:**
+- Create/update: native verification evidence and sanitized machine-readable results in the isolated verification location and `docs/verification/2026-11-26-netflix-native-verification.md`; no production fixture credentials in git.
+
+**Interfaces:**
+- Consumes the exact final tracked source archive produced by `verify_release.py`, a fresh isolated Kodi 21.2 profile and loopback TMDB/Webshare fixtures.
+- Produces an explicit result for every design acceptance line, with no `UNCHECKED` row for claimed functionality.
+
+- [ ] **Step 1: Install the exact verified archive into a fresh isolated profile and prove source identity/version.** Do not reuse modified fixture Python/XML from earlier gates.
+- [ ] **Step 2: Run and inspect the complete media matrix**: six home rails/lazy request counts; public errors/empty/retry; missing API/session; all cold/warm/manual/fallback watchlist paths; watched; all four catalogs; original-title/trailer; seasons/episodes and Unicode/long/missing-art cards.
+- [ ] **Step 3: Run and inspect the complete Webshare matrix**: search/history/defaults/paging/empty; file info/download/queue/play; remote queue add/remove; history dedupe/remove/toqueue; actual accepted/failed outcomes without real account claims.
+- [ ] **Step 4: Run lifecycle and compatibility checks**: all directions, Back at each depth, repeated activation, restore after mutation, playback return, Kodi shutdown and switch back to classic plus existing native bookmarks.
+- [ ] **Step 5: Review actual PNGs and logs for every screen/state**, including focus/clipping/contrast/missing textures and absence of secrets/unexpected endpoints. Any FAIL or unchecked claimed behavior returns to the owning task; rerun the full affected native matrix and offline gates after remediation.
+- [ ] **Step 6: Finish only with 100% of the defined matrix PASS on the exact archive and all offline gates PASS.** Report commands, counts, evidence paths and limitations explicitly; do not tag, push, release or modify the main Kodi profile.
