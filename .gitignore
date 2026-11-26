@@ -26,6 +26,7 @@ wheels/
 *.egg
 
 # User-specific / Local
+.superpowers/brainstorm/
 .vscode/
 .idea/
 *.swp
