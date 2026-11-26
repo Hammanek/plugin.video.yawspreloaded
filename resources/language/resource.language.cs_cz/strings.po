@@ -400,3 +400,27 @@ msgstr "Populární"
 msgctxt "#30443"
 msgid "Top rated"
 msgstr "Nejlépe hodnocené"
+
+msgctxt "#30444"
+msgid "Appearance"
+msgstr "Vzhled"
+
+msgctxt "#30445"
+msgid "Interface layout"
+msgstr "Režim rozhraní"
+
+msgctxt "#30446"
+msgid "Classic"
+msgstr "Klasický"
+
+msgctxt "#30447"
+msgid "Netflix-like"
+msgstr "Netflix-like"
+
+msgctxt "#30448"
+msgid "Starting Netflix-like mode"
+msgstr "Spouštím Netflix-like režim…"
+
+msgctxt "#30449"
+msgid "Netflix-like mode was closed"
+msgstr "Netflix-like režim byl ukončen"

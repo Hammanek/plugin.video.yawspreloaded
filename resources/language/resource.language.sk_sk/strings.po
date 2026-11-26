@@ -401,3 +401,27 @@ msgctxt "#30443"
 msgid "Top rated"
 msgstr "Najlepšie hodnotené"
 
+msgctxt "#30444"
+msgid "Appearance"
+msgstr "Vzhľad"
+
+msgctxt "#30445"
+msgid "Interface layout"
+msgstr "Režim rozhrania"
+
+msgctxt "#30446"
+msgid "Classic"
+msgstr "Klasický"
+
+msgctxt "#30447"
+msgid "Netflix-like"
+msgstr "Netflix-like"
+
+msgctxt "#30448"
+msgid "Starting Netflix-like mode"
+msgstr "Spúšťam Netflix-like režim…"
+
+msgctxt "#30449"
+msgid "Netflix-like mode was closed"
+msgstr "Netflix-like režim bol ukončený"
+

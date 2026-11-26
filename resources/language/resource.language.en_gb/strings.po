@@ -401,3 +401,27 @@ msgctxt "#30443"
 msgid "Top rated"
 msgstr ""
 
+msgctxt "#30444"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "#30445"
+msgid "Interface layout"
+msgstr ""
+
+msgctxt "#30446"
+msgid "Classic"
+msgstr ""
+
+msgctxt "#30447"
+msgid "Netflix-like"
+msgstr ""
+
+msgctxt "#30448"
+msgid "Starting Netflix-like mode"
+msgstr ""
+
+msgctxt "#30449"
+msgid "Netflix-like mode was closed"
+msgstr ""
+

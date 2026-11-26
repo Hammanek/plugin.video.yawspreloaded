@@ -26,4 +26,7 @@
         <setting id="tmdb_view_defaulted" type="bool" visible="false" default="false"/>
         <setting id="tmdb_account_id" type="text" label="30432" visible="false" default=""/>
     </category>
+    <category label="30444">
+        <setting id="ui_mode" type="select" label="30445" lvalues="30446|30447" default="0" />
+    </category>
 </settings>
