@@ -1,8 +1,11 @@
 """On-demand Netflix GUI entry point; never a service."""
+import logging
+
 from yawsp_app.netflix_launcher import LIFECYCLE_PROPERTY
 
 
 ADDON_ID = "plugin.video.yawspreloaded"
+_LOGGER = logging.getLogger(__name__)
 
 
 def run(addon=None, window_factory=None, properties=None):
@@ -21,8 +24,22 @@ def run(addon=None, window_factory=None, properties=None):
             from yawsp_app.netflix_window import create_window
 
             window_factory = create_window
-        window = window_factory(addon)
-        window.doModal()
+        window = None
+        try:
+            window = window_factory(addon)
+            window.doModal()
+            destination = getattr(window, "destination", None)
+            if destination:
+                import xbmc
+
+                xbmc.executebuiltin("Container.Update({0})".format(destination))
+            return destination
+        finally:
+            if window is not None and hasattr(window, "close_resources"):
+                try:
+                    window.close_resources()
+                except Exception:
+                    _LOGGER.exception("Unable to close Nocturne resources")
     finally:
         properties.setProperty(LIFECYCLE_PROPERTY, "exited")
 

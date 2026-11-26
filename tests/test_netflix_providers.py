@@ -342,6 +342,21 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(self.background.operations[-1]["operation"], "watchlist.watched")
         self.assertEqual(self.store.values[self.store.key(scope)].generation, 1)
 
+    def test_watched_accepts_authoritative_newer_continuation_revision(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        self.store.values[self.store.key(scope)] = snapshot([result(1), result(2)], scope)
+        original = self.background.run_operation
+
+        def advanced(request):
+            value = original(request)
+            current = self.store.values[self.store.key(scope)]
+            self.store.values[self.store.key(scope)] = snapshot(current.results, scope, current.revision + 1, current.generation)
+            return value
+
+        self.background.run_operation = advanced
+        rail = self.provider.mark_watched(1, "movies")
+        self.assertEqual([card.media_id for card in rail.cards], [2])
+
     def test_seasons_are_sorted_and_episode_action_is_canonical(self):
         seasons = self.provider.open_seasons(88)
         self.assertEqual([season.season for season in seasons], [1, 2])

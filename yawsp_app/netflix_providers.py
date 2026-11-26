@@ -360,7 +360,7 @@ class NetflixProviders:
             protocol.watched_request(scope, media_id, self._binding())
         )
         committed = self.snapshot_store.load(SnapshotScope(**value["scope"]))
-        if committed is None or committed.revision != value["revision"]:
+        if committed is None or committed.revision < value["revision"]:
             raise TMDBError("TMDB watched revision did not commit")
         return self.open_watchlist(category)
 

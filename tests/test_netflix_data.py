@@ -43,6 +43,15 @@ class NetflixDataTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             card.art["poster"] = "Changed"
 
+    def test_discovery_tv_uses_same_tvshow_media_contract_as_watchlist(self):
+        record = DiscoveryRecord(
+            media="tv", media_id=201, title="Show", original_title="Show Original",
+            year=2023, genres=("Drama",), rating=8.0, plot="Plot",
+            art={}, search_url="https://show",
+            original_search_url="https://original",
+        )
+        self.assertEqual(card_from_discovery(record).media, "tvshow")
+
     def test_watchlist_normalizes_paths_missing_metadata_unicode_and_nonfinite_numbers(self):
         long_title = "Ž" * 900
         card = card_from_watchlist(

@@ -110,6 +110,13 @@ APPEARANCE_STRINGS = (
     (30449, "Netflix-like mode was closed", "Netflix-like režim byl ukončen", "Netflix-like režim bol ukončený"),
 )
 APPEARANCE_IDS = {entry[0] for entry in APPEARANCE_STRINGS}
+NOCTURNE_STRINGS = (
+    (30450, "Home", "Domů", "Domov"),
+    (30452, "Find on Webshare", "Najít na Webshare", "Nájsť na Webshare"),
+    (30456, "View all", "Zobrazit vše", "Zobraziť všetko"),
+    (30457, "No titles", "Žádné tituly", "Žiadne tituly"),
+)
+NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}
 
 
 def load_catalog(language):
@@ -272,6 +279,17 @@ class ResourceContractTests(unittest.TestCase):
             with self.subTest(language=language):
                 _, entries = load_catalog(language)
                 for string_id, msgid, czech, slovak in APPEARANCE_STRINGS:
+                    with self.subTest(language=language, string_id=string_id):
+                        self.assertEqual(entries[string_id]["msgid"], msgid)
+                        expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]
+                        self.assertEqual(entries[string_id]["msgstr"], expected)
+
+    def test_nocturne_ids_have_exact_native_wording(self):
+        self.assertEqual(NOCTURNE_IDS, {30450, 30452, 30456, 30457})
+        for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
+            with self.subTest(language=language):
+                _, entries = load_catalog(language)
+                for string_id, msgid, czech, slovak in NOCTURNE_STRINGS:
                     with self.subTest(language=language, string_id=string_id):
                         self.assertEqual(entries[string_id]["msgid"], msgid)
                         expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]

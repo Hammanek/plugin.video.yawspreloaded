@@ -425,3 +425,19 @@ msgctxt "#30449"
 msgid "Netflix-like mode was closed"
 msgstr ""
 
+msgctxt "#30450"
+msgid "Home"
+msgstr ""
+
+msgctxt "#30452"
+msgid "Find on Webshare"
+msgstr ""
+
+msgctxt "#30456"
+msgid "View all"
+msgstr ""
+
+msgctxt "#30457"
+msgid "No titles"
+msgstr ""
+

@@ -424,3 +424,19 @@ msgstr "Spouštím Netflix-like režim…"
 msgctxt "#30449"
 msgid "Netflix-like mode was closed"
 msgstr "Netflix-like režim byl ukončen"
+
+msgctxt "#30450"
+msgid "Home"
+msgstr "Domů"
+
+msgctxt "#30452"
+msgid "Find on Webshare"
+msgstr "Najít na Webshare"
+
+msgctxt "#30456"
+msgid "View all"
+msgstr "Zobrazit vše"
+
+msgctxt "#30457"
+msgid "No titles"
+msgstr "Žádné tituly"

@@ -109,10 +109,10 @@
 - Consumes the controller/providers and Gate 0 proven window constructor/control ids.
 - Produces a single window capable of Home, Movies, Shows and My List; selection opens title details and existing show routes can request season/episode values through the provider.
 
-- [ ] **Step 1: Write failing window/control tests with strict Kodi doubles** for registered IDs/layouts, navigation, poster/backdrop mapping, empty/error/retry, title detail actions, watched refresh, seasons/episodes and one-close guards. Doubles must expose only methods supported by Gate 0 Kodi.
-- [ ] **Step 2: Verify RED, then implement XML and window callbacks.** Use a dark local 720p layout, horizontal fixed lists, focused/unfocused poster layouts, readable focus indicator, primary actions and localized labels. Network/data loading stays in controller/providers.
-- [ ] **Step 3: Run focused tests, static XML/PO checks and full suite.** Require PASS and no unsupported Kodi API assumptions in production.
-- [ ] **Step 4: Run native Home/Movies/Shows/My List smoke using loopback data.** Save and inspect PNGs for every rail, hero, poster focus, details, seasons, episodes, watched and cold/warm/manual/fallback states; fix and rerun failures before commit `feat(ui): render Netflix media experience`.
+- [x] **Step 1: Write failing window/control tests with strict Kodi doubles** for registered IDs/layouts, navigation, poster/backdrop mapping, empty/error/retry, title detail actions, watched refresh, seasons/episodes and one-close guards. Doubles must expose only methods supported by Gate 0 Kodi.
+- [x] **Step 2: Verify RED, then implement XML and window callbacks.** Use a dark local 720p layout, horizontal fixed lists, focused/unfocused poster layouts, readable focus indicator, primary actions and localized labels. Network/data loading stays in controller/providers.
+- [x] **Step 3: Run focused tests, static XML/PO checks and full suite.** Require PASS and no unsupported Kodi API assumptions in production.
+- [x] **Step 4: Run native Home/Movies/Shows/My List smoke using loopback data.** Save and inspect PNGs for every rail, hero, poster focus, details, seasons, episodes, watched and cold/warm/manual/fallback states; fix and rerun failures before commit `feat(ui): render Netflix media experience`.
 
 ### Task 5: Shared Webshare domain operations for custom and classic modes
 

@@ -140,7 +140,7 @@ def card_from_discovery(record):
     if media_id is None:
         return None
     return Card(
-        media=record.media,
+        media="tvshow" if record.media == "tv" else record.media,
         media_id=media_id,
         title=_text(record.title) or _text(record.original_title),
         original_title=_text(record.original_title) or _text(record.title),
