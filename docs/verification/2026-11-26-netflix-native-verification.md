@@ -1,41 +1,65 @@
-# Nocturne — native verification record
+# Nocturne — native and exact-archive acceptance
 
-**Status:** development verification complete; final exact-archive Task 8 acceptance is a separate mandatory gate. This record will be completed with final identifiers. No automatic release, push, merge or main-profile deployment is part of this work.
+**Predmet:** opt-in Nocturne UI nad celým doplňkem. **Výsledek v definiční matici: PASS – 271/271 kontrol, 0 FAIL.** Klasický režim zůstává dostupný a výchozí. Nešlo o tag, merge, push ani vydání.
 
-## Environment and isolation
+## Přesná identita zdroje a archivu
 
-- Isolated Kodi 21.2 (Omega) / CPython 3.8.15, Windows Store x64, stock Estuary.
-- Fresh `kodi-netflix-task4` process clones and portable profiles. No real account, session or production Kodi profile.
-- HTTP and artwork are redirected to loopback only. TMDB mutations use synthetic identity `42`; Webshare uses a synthetic token which is neither logged nor transferred into UI URLs/properties.
-- Native input is executed via real Kodi RPC/built-ins. Earlier screenshot captures with Chrome pixels are **withdrawn**. Current capture requires `GetForegroundWindow() == owned Kodi HWND`; otherwise it fails instead of saving misleading evidence.
+- Commit: **`6c43e61ba48654a29de72cbde6c7681d38b666aa`**.
+- ZIP: `plugin.video.yawspreloaded-2.1.0.zip`, vytvořený `scripts/verify_release.py` v samostatném adresáři každého runu.
+- ZIP SHA-256: **`bd23dc71afedab22f95e3d0b7459237dd8aab5baf253f6d2f07d5055e2dab19c`**.
+- Ověřeno **49** runtime souborů. Před spuštěním každé samostatné matice bylo znovu porovnáno SHA každého produkčního souboru ZIP s jeho umístěním v profilu.
+- `addon.xml`, `main.py`, `netflix_home.py` a `service.py` mají vlastní původní kopie `production_*` pro explicitní bajtovou kontrolu. Instrumentační wrappery jsou pouze vedlejší ověřovací soubory; nejsou součástí runtime archivu a nemění původní produkční bajty.
+- V HTML prohlížečovém mockupu vybrané vlastní rozložení je překresleno v nativním 1280×720 `NetflixHome.xml`; není vložen screenshot ani HTML mockup.
 
-## Functional verification during implementation
+## Prostředí a hranice izolace
 
-- `home-29`: 19/19 PASS, including lifecycle, six lazy rails, watched operation and foreground screenshots.
-- `series-15`: 18/18 PASS, including real detail/season/episode requests, current hero, canonical `Verifier Show Original S01E04` search inside the custom results and no second modal or close.
-- `webshare-08`: 25/25 PASS, 21 loopback requests, native keyboard, valid files, raw-count paging, info, queue add/remove, history add-to-queue/removal, invalid download-folder validation, one play close and existing file-link resolution. Playback uses synthetic returned links, not real media/account playback claims.
-- Earlier `cold-02`: 14/14 PASS for a genuinely absent snapshot, full loading and manual refresh. Earlier `fallback-02`: 14/14 PASS for a failed later watchlist page retaining a usable local snapshot. These are implementation-stage proofs and are rerun when required by the final matrix.
+- Reálný Kodi **21.2 (Omega), Windows Store x64, CPython 3.8.15, Estuary**.
+- Vždy nový `portable_data` profil za účelem ověření. Hlavní profil ani reálný uživatelský account nebyly použity.
+- TMDB a Webshare jsou syntetická loopback prostředí. UID `42` a token jsou pouze testovací. Tajné hodnoty se nevypisují do URL, window properties, machine-readable evidence, logů ani repozitáře.
+- `requests.Session.request`, vstupy service a image normalizery byly ověřeny proti loopbacku. Všechny akceptované běhy explicitně zkontrolovaly, že Kodi log neobsahuje `image.tmdb.org`, `api.themoviedb.org` ani `webshare.cz/api`.
+- Vizuální důkazy jsou skutečné pixely foreground Kodi okna, ne mockup/prohlížeč. Starší snímky s Chrome se nepoužívají. Capture selže, pokud `GetForegroundWindow()` neodpovídá vlastněnému Kodi HWND.
 
-The disposable native harness preserves event streams, requests, process exit, real on-screen PNGs and machine-readable summary under `C:\Users\jkrat\AppData\Local\Temp\opencode\kodi-netflix-task4\runs\`. These paths are verification locations, not embedded production links.
+Evidence je v `C:\Users\jkrat\AppData\Local\Temp\opencode\kodi-netflix-final\runs\<run-id>`: původní ZIP, machine-readable summary, probe a fixture event streams, Kodi log a PNGs. Cesty jsou ověřovací artefakty, nikoli in-repo linky. Vybrané probírané snímky jsou `final-07/final-01-home.png`, `final-07/final-02-all-rails.png`, `final-series-06/series-03-episodes.png`, `final-unicode-01/long-unicode-missing-art.png`, `final-webshare-04/ws-02-results.png`, `final-bookmark-01/classic-bookmark.png` a `final-focus-01/action-focus-trailer.png`.
 
-## Verified regression findings
+## Kompletní akceptovaná matice
 
-- A watched service continuation can publish a newer revision before the parent reads it; the provider accepts only a complete authoritative snapshot with revision **at least** the mutation revision and preserves identity/generation guards.
-- Public discovery `tv` normalizes to the same `tvshow` branch as the watchlist; series no longer turn into movie searches.
-- Native Select routes through the same guarded activation as `onClick`; season/episode rendering updates the hero even without another native focus callback.
-- Search origin and Back state synchronize with the pure controller. Stale details do not carry history removal into unrelated search screens.
-- Raw Webshare paging follows the unfiltered `raw_count`, not the count of displayed rows. History dedupe uses whole content while deletion gathers actual `download_id` values.
-- Nocturne six-digit color values lacked an alpha channel. Logical labels existed while their pixels were transparent. Nav and metadata now use named colors or explicit `FF` alpha. Unsupported `font30` was replaced by existing bold `font36_title`.
-- Local textures provide transparent navigation, left/bottom hero scrim, readable card shade, primary/secondary actions and a missing-art placeholder. No mockup/browser image is presented as production output.
+| Run | PASS | Co dokazuje |
+| --- | ---: | --- |
+| `final-08` | 18/18 | Přesná instalace, šest řad, čtyři lazy TMDB kategorie, backdrop a **running restore jediného existujícího okna**. |
+| `final-series-06` | 22/22 | Seriál → sezóny → epizody → canonical `S01E04`; Back episodes→seasons a custom results→plná Home. |
+| `final-webshare-04` | 27/27 | Keyboard/search/results, raw-count stránkování, info, download-folder validace, queue add/remove, history add-to-queue/remove podle `download_id`, jeden play handoff a `file_link`. |
+| `final-cold-01` | 16/16 | Cold snapshot/paginované kompletní osobní načtení a ruční refresh. |
+| `final-fallback-01` | 16/16 | Chyba druhé stránky a použitelný kompletní lokální snapshot místo falešného prázdného stavu. |
+| `final-error-01` | 17/17 | Public error a explicitní retry s novým dedup generation, fyzické `503 → 200 → movie detail`. |
+| `final-unicode-01` | 17/17 | Dlouhá česká diakritika a chybějící poster/backdrop s použitelným fokusem/fallbackem. |
+| `final-missing-api-02` | 18/18 | Bez TMDB API klíče: lokální CTA a **0 HTTP požadavků**. |
+| `final-missing-session-01` | 18/18 | Chybějící osobní session neskrývá veřejnou Objevit obsah. |
+| `final-empty-01` | 17/17 | Explicitní prázdné stavy bez deklarace falešného erroru. |
+| `final-classic-01` | 17/17 | Classic se po přepnutí nezmění v Nocturne a zůstane funkční root se šesti položkami. |
+| `final-trailer-01` | 18/18 | Stávající trailer owner, bez duplicitního handoffu/close; custom original-title search. |
+| `final-bookmark-01` | 16/16 | Explicitní nativní Webshare routa obchází Nocturne root i při opt-in nastavení a používá Classic. |
+| `final-stale-01` | 17/17 | Zpožděná stará Aktivace se ukončí bez GUI a bez přepsání running stavu náhradní aktivity. |
+| `final-focus-01` | 17/17 | Left/Right mezi dvěma viditelnými akcemi skutečně přeskakuje skryté kontroly. |
+| **Celkem** | **271/271** | **0 FAIL, 0 neoznačených deklarovaných matricových kontrol, 24 nativních PNG snímků; všechny procesy exit 0.** |
 
-## Nocturne geometry
+Kontrola pokrývá watched, warm/preview data, ruční refresh, kompletní fallback, detaily, canonical search, raw-count visible-empty/pagination, real accepted/failed outcomes loopback ownerů, reentrantní GUI handoffy a Classic kompatibilitu. U transportního fake media není tvrděno skutečné přehrání reálného filmu; důkazem je vlastnictví `play` completion a syntetická `file_link` cesta plus její návratová struktura. Offline pending-TTL/constructor boundaries jsou pokryty unit regresími; finální stale fence a running restore jsou v reálném Kodi.
 
-The approved browser design is translated to a 1280×720 WindowXML layout: compact top navigation; full-screen backdrop with a left/bottom dark scrim; readable hero metadata and actions; two rows of landscape `192×120` cards and a red focused outline. Other actions remain context-specific in detail, queue, history or search screens. This does not alter the default Classic UI or global skin files.
+## Vizuální posouzení Nocturne
 
-## Limits
+Vlastní XML má tmavý backdrop s left/bottom scrimem, horní kompaktní navigaci, čitelný hero, bílé primární tlačítko s černým textem, sekundární akce a dvě horizontální řady `192×120` karet s názvy uvnitř a červeným fokusovým rámem. Skutečně schválený Nocturne mockup používá šest landscape karet; config nebyl přepracován na jiný portrait grid. Postery a jejich artwork selectors používají existující TMDB metadata, bez falešných file/TMDB entit.
 
-No claim is made from this development record alone about final exact-archive acceptance, all lifecycle edge cases, real remote accounts, real media playback or downloads, power loss, Kodi 19, other skins/resolutions, Linux/POSIX, ARM, SMB/NFS, arbitrary astronomical glyphs or assistive technology. Unit tests and doubles do not replace real Gate 8 verification. Never print credentials or service tokens in the evidence.
+Byly zohledněny také prázdné a konfigurační stavy, chybějící artwork, diakritika a souborově neutrální karty. Šesticiferné textové barvy mají explicitní alpha. `font36_title` je skutečně instalován v cílovém Font.xml. A pseudo-failure z nedokončeného lazy renderu se nepočítá za vizuální PASS: poslední rail PNG čeká na `Synthetic Show 401`.
 
-## Final Task 8 acceptance
+## Offline kontroly
 
-Pending: exact tracked archive identity, complete final matrix, final log/PNG review, fresh independent whole-branch review and final counts. Until these are recorded as PASS, the exact feature is **not** claimed 100% complete.
+- `python -B -m unittest discover -s tests -v` — **701/701 PASS, 3 skipped** (`task-8-offline-final.log` ve workspacu).
+- Python 3.8 AST — **33 runtime souborů**, bez syntax error.
+- `git diff --check` — PASS.
+- `python -B scripts/verify_release.py` — STEJNÝ **49-file archiv a výše uvedený SHA**.
+- Nezávislý reviewer původně označil C1/I1–I5. One fix pass řešil activation fence, Back, fokus, exception boundary, Specials 0 i nearest focus. Native retry, stale fence, focus i celá matice jsou uvedeny výše.
+
+## Explicitní limity
+
+Matice **není tvrzením o chování reálných vzdálených účtů, reálném filmovém přehrávání/skutečných stahováních, Kodi 19, jiných skinů nebo rozlišeních, Linux/POSIX, ARM, SMB/NFS/VFS či asistivních technologií**. Statické AST kompatibility nenahrazuje runtime na Kodi 19. Validace stahování bez cílové složky je schválně syntetická negativní cesta s oficiálním settings dialogem, nikoli falešné dokončení stahování.
+
+Tato větev není publikovaná instalace Nocturne: starý release ZIP v2.1.0 novou funkcionalitu neobsahuje. Samostatné vydání musí nejprve ladit verzi, README a instalační artefakt. Nebyl vytvořen tag, merge, push ani GitHub release.
