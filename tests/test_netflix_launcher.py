@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 import os
+import re
 import unittest
 
 import scripts.verify_release as release_verifier
@@ -112,13 +113,14 @@ class NetflixLauncherTests(unittest.TestCase):
 
         self.assertTrue(result.succeeded)
         self.assertFalse(result.cache_to_disc)
-        self.assertEqual(runtime.property_calls, [(LIFECYCLE_PROPERTY, "pending:200000")])
+        self.assertRegex(runtime.property_calls[0][1], re.compile(r"^pending:200000:[a-f0-9]{32}$"))
         self.assertEqual(runtime.items, [])
         self.assertEqual(runtime.builtins, [])
         result.post_complete()
+        activation_id = runtime.property_calls[0][1].rsplit(":", 1)[1]
         self.assertEqual(
             runtime.builtins,
-            ['RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py")'],
+            ['RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py",{0})'.format(activation_id)],
         )
 
     def test_running_restores_existing_window_without_touching_state_or_launcher(self):
@@ -179,7 +181,7 @@ class NetflixLauncherTests(unittest.TestCase):
     def test_expired_pending_is_fresh_launch_not_stale_wait(self):
         runtime = Runtime(state="pending:1", now_ms=16001)
         result = build_netflix_root(runtime, lock_factory=nullcontext)
-        self.assertEqual(runtime.property_calls, [(LIFECYCLE_PROPERTY, "pending:16001")])
+        self.assertRegex(runtime.property_calls[0][1], re.compile(r"^pending:16001:[a-f0-9]{32}$"))
         self.assertIsNotNone(result.post_complete)
 
     def test_launch_command_accepts_only_local_script_basename(self):

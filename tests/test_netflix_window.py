@@ -128,13 +128,14 @@ class Providers:
         self.calls = []
         self.watched = []
         self.watchlist_values = [media_card(1, "Alpha"), media_card(2, "Beta")]
+        self.show_values = [media_card(3, "Series", "tvshow")]
 
     def read_watchlist_preview(self, category):
         self.calls.append(("preview", category))
-        values = self.watchlist_values if category == "movies" else [media_card(3, "Series", "tvshow")]
+        values = self.watchlist_values if category == "movies" else self.show_values
         return Rail("watchlist_" + category, category, values, status="cache")
 
-    def load_discovery(self, source):
+    def load_discovery(self, source, retry_generation=0):
         self.calls.append(("discover", source))
         media = "tvshow" if "shows" in source else "movie"
         values = [media_card(10, "Discovery " + media, media)]
@@ -142,7 +143,8 @@ class Providers:
 
     def open_watchlist(self, category, manual_refresh=False):
         self.calls.append(("watchlist", category, manual_refresh))
-        return Rail("watchlist_" + category, category, tuple(self.watchlist_values), status="content")
+        values = self.watchlist_values if category == "movies" else self.show_values
+        return Rail("watchlist_" + category, category, tuple(values), status="content")
 
     def open_seasons(self, show_id, category="shows"):
         self.calls.append(("seasons", show_id))
@@ -243,12 +245,25 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(5001)
         self.assertEqual(self.window.getControl(1002).label, "Pilot")
 
+    def test_back_from_episodes_restores_season_state(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "episodes")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.controller.rails[0].key, "seasons")
+        self.assertEqual(self.window.getControl(1002).label, "Season")
+
     def test_error_rail_can_be_retried_without_pretending_cached_success(self):
         original_load = self.providers.load_discovery
         failing = {"once": True}
         attempts = []
 
-        def load(source):
+        def load(source, retry_generation=0):
             attempts.append(source)
             if source == "popular_movies" and failing.pop("once", False):
                 return Rail(source, source, status="error", error="offline")
@@ -275,6 +290,11 @@ class ResourceShapeTests(unittest.TestCase):
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         root = ET.parse(str(resources / "720p/NetflixHome.xml")).getroot()
         self.assertTrue((resources / "media/poster-empty.png").is_file())
+        self.assertTrue((resources / "media/card-shade.png").is_file())
+        self.assertTrue((resources / "media/hero-shade.png").is_file())
+        backdrop = root.find(".//control[@id='1001']")
+        self.assertEqual(backdrop.findtext("width"), "1280")
+        self.assertEqual(backdrop.findtext("height"), "720")
         first_rail = root.find(".//control[@id='5001']")
         second_title = root.find(".//control[@id='5102']")
         first_label = first_rail.find("focusedlayout").find("control[@type='label']")
@@ -288,7 +308,10 @@ class ResourceShapeTests(unittest.TestCase):
                 layout = control.find(layout_name)
                 labels = layout.findall("control[@type='label']")
                 self.assertTrue(any(label.findtext("label") == "$INFO[ListItem.Label]" for label in labels))
-                self.assertTrue(any("poster-empty.png" in (image.findtext("texture") or "") for image in layout.findall("control[@type='image']")))
+                poster = next(image for image in layout.findall("control[@type='image']") if "poster-empty.png" in (image.findtext("texture") or ""))
+                self.assertGreater(int(poster.findtext("width")), int(poster.findtext("height")))
+                self.assertEqual(layout.get("width"), "202")
+                self.assertTrue(any("card-shade.png" in (image.findtext("texture") or "") for image in layout.findall("control[@type='image']")))
 
     def test_all_nocturne_rails_are_independent_horizontal_lists(self):
         from pathlib import Path

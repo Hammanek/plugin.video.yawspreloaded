@@ -149,10 +149,10 @@
 - Modify: `README.md`, architecture/resource tests and design/plan checkboxes only where evidence exists; no version/release changes unless separately requested.
 - Create: `docs/verification/2026-11-26-netflix-native-verification.md` with machine/log/PNG references and explicit environment limits.
 
-- [ ] **Step 1: Add missing regression tests found during native runs before each fix.** Every reproduced defect gets a focused failing test, minimal fix and focused PASS.
-- [ ] **Step 2: Run complete offline gates**: `python -B -m unittest discover -s tests -v`, Python 3.8 AST compilation of every runtime `.py`, XML/PO parsing/resource tests, `git diff --check`, and `python -B scripts/verify_release.py`; preserve outputs.
-- [ ] **Step 3: Update README feature/setup behavior accurately** without changing 2.1.0 release badges/links or claiming untested platforms. Document opt-in switching, scope, supported native version and test limits.
-- [ ] **Step 4: Request independent code/security/lifecycle review**, remediate all task-blocking findings with tests and rerun every gate. Commit `docs: document verified Netflix alternative UI` only after source and verification agree.
+- [x] **Step 1: Add missing regression tests found during native runs before each fix.** Every reproduced defect gets a focused failing test, minimal fix and focused PASS.
+- [x] **Step 2: Run complete offline gates**: `python -B -m unittest discover -s tests -v`, Python 3.8 AST compilation of every runtime `.py`, XML/PO parsing/resource tests, `git diff --check`, and `python -B scripts/verify_release.py`; preserve outputs.
+- [x] **Step 3: Update README feature/setup behavior accurately** without changing 2.1.0 release badges/links or claiming untested platforms. Document opt-in switching, scope, supported native version and test limits.
+- [x] **Step 4: Request independent code/security/lifecycle review**, remediate all task-blocking findings with tests and rerun every gate. Commit `docs: document verified Netflix alternative UI` only after source and verification agree.
 
 ### Task 8: Final 100% acceptance matrix on exact source
 

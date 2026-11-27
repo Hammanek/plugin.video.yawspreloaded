@@ -189,7 +189,12 @@ def episode_card(value, show_id, season, series_title, action, unknown_title="Un
         return None
     media_id = _positive_id(show_id)
     episode_number = _positive_id(value.get("episode_number"))
-    season_number = _positive_id(season)
+    if type(season) is int and not isinstance(season, bool) and season >= 0:
+        season_number = season
+    elif isinstance(season, str) and season.isdigit():
+        season_number = int(season)
+    else:
+        season_number = None
     if media_id is None or episode_number is None or season_number is None:
         return None
     title = _text(value.get("name")) or unknown_title

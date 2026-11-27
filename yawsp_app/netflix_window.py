@@ -32,7 +32,13 @@ _NAVIGATION = {
 
 def _card_item(xbmcgui, card):
     item = xbmcgui.ListItem(label=card.title)
-    values = {"poster": card.art.get("poster", ""), "thumb": card.art.get("thumb", card.art.get("poster", "")), "icon": card.art.get("thumb", card.art.get("poster", "")), "fanart": card.art.get("fanart", "")}
+    thumbnail = card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "")
+    if not thumbnail:
+        thumbnail = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/poster-empty.png"
+    values = {
+        "poster": card.art.get("poster", ""), "thumb": thumbnail,
+        "icon": thumbnail, "fanart": card.art.get("fanart", ""),
+    }
     item.setArt({key: value for key, value in values.items() if value})
     return item
 
@@ -94,6 +100,9 @@ def create_window(addon, providers=None, gui=None):
             self.search_sort = None
             self.previous_offset = None
             self.next_offset = None
+            self._discovery_retries = {}
+            self._visible_actions = []
+            self._rail_positions = {}
 
         @property
         def hero(self):
@@ -115,6 +124,8 @@ def create_window(addon, providers=None, gui=None):
                 raise
 
         def _reset_rails(self, rails):
+            previous = self.controller.hero or self.detail_card
+            previous_index = self.controller.card_index
             self._visible_start = 0
             self._rail_slots = {index + 5001: index for index in range(6)}
             self.controller.screen = self.screen
@@ -123,11 +134,28 @@ def create_window(addon, providers=None, gui=None):
             self.controller.card_index = 0
             for rail in rails:
                 self.controller.replace_rail(rail)
+            matched = False
+            if previous is not None:
+                for section, rail in enumerate(self.controller.rails):
+                    for index, card in enumerate(rail.cards):
+                        if card.media == previous.media and card.media_id == previous.media_id:
+                            self.controller.focus(section, index)
+                            self._rail_positions[rail.key] = index
+                            matched = True
+                            break
+                    if matched:
+                        break
+                    if section == self.controller.section_index and rail.cards:
+                        self._rail_positions[rail.key] = min(previous_index, len(rail.cards) - 1)
+            if not matched:
+                self.controller._focus_first_usable()
             self._render_rail_controls()
             self._update_hero()
 
         def _show_home(self):
             self.screen = "home"
+            self.detail_card = None
+            self.controller._history.clear()
             rails = [
                 self._call_rail(providers.read_watchlist_preview, "movies"),
                 self._call_rail(providers.read_watchlist_preview, "shows"),
@@ -141,6 +169,8 @@ def create_window(addon, providers=None, gui=None):
 
         def _show_media(self, category):
             self.screen = category
+            self.detail_card = None
+            self.controller._history.clear()
             rails = [self._call_rail(providers.read_watchlist_preview, category)]
             for source in _SOURCES:
                 if not source.endswith(category):
@@ -153,6 +183,8 @@ def create_window(addon, providers=None, gui=None):
 
         def _show_watchlist(self, manual_refresh=False):
             self.screen = "watchlist"
+            self.detail_card = None
+            self.controller._history.clear()
             rails = []
             for category in ("movies", "shows"):
                 try:
@@ -181,6 +213,8 @@ def create_window(addon, providers=None, gui=None):
 
         def _show_collection(self, name):
             self.screen = name
+            self.detail_card = None
+            self.controller._history.clear()
             try:
                 rail = self._call_rail(providers.webshare_collection, name)
             except (TMDBError, WebshareError, OSError, TypeError, ValueError):
@@ -201,6 +235,10 @@ def create_window(addon, providers=None, gui=None):
             if what is not None:
                 self.search_query = what
             self.search_offset = offset
+            if self.screen in ("search", "files"):
+                self.controller.push_screen("files", ())
+            else:
+                self.controller._history.clear()
             self.screen = "files"
             self.detail_card = None
             try:
@@ -233,8 +271,8 @@ def create_window(addon, providers=None, gui=None):
                     continue
                 rail = self.controller.rails[index]
                 position = 0 if index == self._visible_start else 1
-                list_control.setPosition(45, 396 if position == 0 else 572)
-                title_control.setPosition(45, 364 if position == 0 else 540)
+                list_control.setPosition(30, 395 if position == 0 else 549)
+                title_control.setPosition(32, 375 if position == 0 else 525)
                 list_control.setVisible(visible)
                 title_control.setVisible(visible)
                 title_control.setLabel(rail.title)
@@ -247,7 +285,14 @@ def create_window(addon, providers=None, gui=None):
                         _card_item(xbmcgui, card) for card in rail.cards
                     ])
                 if list_control.size() > 0:
-                    list_control.selectItem(min(max(0, self.controller.card_index), list_control.size() - 1))
+                    selected = self._rail_positions.get(rail.key, self.controller.card_index)
+                    self._rail_positions[rail.key] = min(max(0, selected), list_control.size() - 1)
+                    list_control.selectItem(self._rail_positions[rail.key])
+
+        def _effective_origin(self):
+            if self.screen == "detail":
+                return self.detail_origin
+            return self.screen
 
         def _update_action_buttons(self):
             card = self.detail_card if self.screen == "detail" else self.controller.hero
@@ -256,14 +301,43 @@ def create_window(addon, providers=None, gui=None):
             self.getControl(1005).setLabel(labels.text(30458) if is_file else labels.text(30452))
             self.getControl(1006).setLabel(labels.text(30211) if is_file else labels.text(30213) if media == "query" else labels.text(30414))
             self.getControl(1007).setLabel(labels.text(30212) if is_file else labels.text(30416))
-            origin = self.detail_origin
+            origin = self._effective_origin()
             self.getControl(1008).setLabel(labels.text(30215) if origin == "queue" else labels.text(30214) if origin in ("files", "history") else labels.text(30438))
+            show_secondary = is_file or media == "query" or self.screen == "detail" and media in ("movie", "tvshow")
+            show_download = is_file or self.screen == "detail" and media in ("movie", "tvshow")
+            show_refresh = is_file or self.screen == "watchlist"
+            self.getControl(1005).setVisible(card is not None)
+            self.getControl(1006).setVisible(show_secondary)
+            self.getControl(1007).setVisible(show_download)
+            self.getControl(1008).setVisible(show_refresh)
             show_trailer = media in ("movie", "tvshow")
             show_remove = origin == "history" and is_file
+            visible_before_trailer = sum((show_secondary, show_download, show_refresh))
+            self.getControl(1009).setPosition(214 + 182 * visible_before_trailer, 325)
             self.getControl(1009).setLabel(labels.text(30213) if show_remove else labels.text(30415))
             self.getControl(1009).setVisible(show_trailer or show_remove)
             self.getControl(1010).setVisible(self.screen == "files" and self.next_offset is not None)
             self.getControl(1011).setVisible(self.screen == "files" and self.previous_offset is not None)
+            self._visible_actions = [1005] if card is not None else []
+            for control_id, visible in (
+                (1006, show_secondary), (1007, show_download), (1008, show_refresh),
+                (1009, show_trailer or show_remove),
+                (1010, self.screen == "files" and self.next_offset is not None),
+                (1011, self.screen == "files" and self.previous_offset is not None),
+            ):
+                if visible:
+                    self._visible_actions.append(control_id)
+
+        def _step_actions(self, control_id, action_id):
+            if control_id not in range(1005, 1012) or action_id not in (1, 2) or not self._visible_actions:
+                return False
+            current = control_id if control_id in self._visible_actions else self._visible_actions[0]
+            index = self._visible_actions.index(current)
+            target = index + (1 if action_id == 2 else -1)
+            if not 0 <= target < len(self._visible_actions):
+                return False
+            self.setFocusId(self._visible_actions[target])
+            return True
 
         def _update_hero(self):
             self._update_action_buttons()
@@ -279,10 +353,8 @@ def create_window(addon, providers=None, gui=None):
             self.getControl(1003).setLabel("  •  ".join(value for value in metadata if value and value != "0.0"))
             self.getControl(1004).setText(card.plot)
             self.getControl(1001).setImage(card.art.get("fanart", ""), False)
-            if self.screen == "detail":
-                self.getControl(1005).setLabel(
-                    labels.text(30410).format(card.season) if card.media == "season" else labels.text(30452)
-                )
+            if self.screen == "detail" and card.media == "season":
+                self.getControl(1005).setLabel(labels.text(30410).format(card.season))
             self._herofocus = card
 
         def _sync_focus(self, control_id):
@@ -297,6 +369,7 @@ def create_window(addon, providers=None, gui=None):
                 self._render_rail_controls()
             selected = self.getControl(control_id).getSelectedPosition()
             if 0 <= selected < len(rail.cards):
+                self._rail_positions[rail.key] = selected
                 try:
                     self.controller.focus(index, selected)
                 except IndexError:
@@ -328,7 +401,9 @@ def create_window(addon, providers=None, gui=None):
             rail = self.controller.rails[index]
             if rail.status == "error":
                 if rail.key in _SOURCES:
-                    self.controller.replace_rail(self._call_rail(providers.load_discovery, rail.key))
+                    generation = self._discovery_retries.get(rail.key, 0) + 1
+                    self._discovery_retries[rail.key] = generation
+                    self.controller.replace_rail(self._call_rail(providers.load_discovery, rail.key, generation))
                 elif rail.key.startswith("watchlist_"):
                     self.controller.replace_rail(
                         self._call_rail(providers.open_watchlist, rail.key.rsplit("_", 1)[1])
@@ -343,10 +418,13 @@ def create_window(addon, providers=None, gui=None):
             return self.controller.hero
 
         def _open_detail(self, card):
+            if self.screen == "detail" and self.detail_card == card:
+                return
             self.detail_card = card
             if card.media == "season":
-                self.screen = "episodes"
                 self.destination = None
+                self.controller.push_screen("episodes", ())
+                self.screen = "episodes"
                 episodes = self._call_rail(
                     providers.open_episodes, card.media_id, card.season, card.original_title
                 )
@@ -387,7 +465,7 @@ def create_window(addon, providers=None, gui=None):
 
         def _mutate_file(self, operation, card):
             if providers.webshare_mutation(operation, card.media_id):
-                origin = self.detail_origin
+                origin = self._effective_origin()
                 if origin in ("queue", "history"):
                     self._show_collection(origin)
                 elif origin == "files":
@@ -455,10 +533,15 @@ def create_window(addon, providers=None, gui=None):
                 finally:
                     self._select_in_progress = False
                 return
+            if self._step_actions(self.getFocusId(), action_id):
+                return
             if action_id in (9, 10, 92):
                 destination = self.controller.back()
                 if destination == "close":
                     self._close_once()
+                elif destination == "home":
+                    self._show_home()
+                    return
                 else:
                     self.screen = destination
                     self.detail_card = None
@@ -470,7 +553,7 @@ def create_window(addon, providers=None, gui=None):
             if action_id in (1, 2, 3, 4):
                 self._sync_focus(self.getFocusId())
 
-        def onClick(self, controlId):
+        def _handle_click(self, controlId):
             if self.closed:
                 return
             if controlId in _NAVIGATION:
@@ -532,14 +615,27 @@ def create_window(addon, providers=None, gui=None):
                 self._call_rail(providers.mark_watched, card.media_id, category)
                 self._show_watchlist()
             elif controlId == 1008 and card.media == "file":
-                operation = "dequeue" if self.detail_origin == "queue" else "queue"
+                operation = "dequeue" if self._effective_origin() == "queue" else "queue"
                 self._mutate_file(operation, card)
             elif controlId == 1008 and self.screen == "watchlist":
                 self._show_watchlist(manual_refresh=True)
-            elif controlId == 1009 and self.detail_origin == "history" and card.media == "file":
+            elif controlId == 1009 and self._effective_origin() == "history" and card.media == "file":
                 self._mutate_file("remove_history", card)
             elif controlId == 1009 and card.media in ("movie", "tvshow"):
                 self._run_plugin(providers.trailer_action(card))
+
+        def onClick(self, controlId):
+            try:
+                return self._handle_click(controlId)
+            except (TMDBError, WebshareError, OSError, TypeError, ValueError):
+                runtime = getattr(providers, "runtime", None)
+                logger = getattr(runtime, "logger", None)
+                if logger is not None:
+                    logger.exception("Netflix action failed")
+                notify = getattr(runtime, "notify", None)
+                if notify is not None:
+                    notify(labels.text(30107))
+                return None
 
     try:
         return NativeNetflixWindow(

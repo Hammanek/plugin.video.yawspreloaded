@@ -52,6 +52,15 @@ class NetflixDataTests(unittest.TestCase):
         )
         self.assertEqual(card_from_discovery(record).media, "tvshow")
 
+    def test_specials_zero_season_keeps_episode_and_canonical_search(self):
+        card = episode_card(
+            {"episode_number": 1, "name": "Special", "vote_average": 9}, 7, 0,
+            "Series", episode_search(BASE, "Series", 0, 1),
+        )
+        self.assertIsNotNone(card)
+        self.assertEqual(card.season, 0)
+        self.assertTrue(card.action.endswith("what=Series+S00E01"))
+
     def test_watchlist_normalizes_paths_missing_metadata_unicode_and_nonfinite_numbers(self):
         long_title = "Ž" * 900
         card = card_from_watchlist(

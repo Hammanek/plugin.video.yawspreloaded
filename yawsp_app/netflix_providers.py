@@ -100,7 +100,7 @@ class NetflixProviders:
             return Rail(key, title, status="configuration", error=self.runtime.localized(30400))
         return None
 
-    def load_discovery(self, source):
+    def load_discovery(self, source, retry_generation=0):
         if source not in CATALOG_SOURCES:
             raise KeyError(source)
         title = self._discovery_label(source)
@@ -108,11 +108,11 @@ class NetflixProviders:
         if configuration is not None:
             return configuration
         cached = self._discovery_cache.get(source)
-        if cached is not None and cached.status != "error":
+        if cached is not None and cached.status in ("content", "empty"):
             return cached
         try:
             value = self.background.run_operation(
-                protocol.catalog_request(source, self.language())
+                protocol.catalog_request(source, self.language(), retry_generation)
             )
             if set(value) != {"rows"} or not isinstance(value["rows"], list):
                 raise TMDBError("TMDB discovery service result is malformed")

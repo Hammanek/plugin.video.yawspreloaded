@@ -76,7 +76,7 @@ class RequestBuilderTests(unittest.TestCase):
                 protocol.catalog_request(" popular_movies ", " en-US "),
                 {
                     "operation": "discovery.catalog",
-                    "params": {"source": "popular_movies", "language": "en-US"},
+                    "params": {"source": "popular_movies", "language": "en-US", "retry_generation": 0},
                 },
             ),
             (

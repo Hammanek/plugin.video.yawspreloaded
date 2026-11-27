@@ -6,6 +6,7 @@ from tests.test_netflix_window import (
 )
 from yawsp_app.netflix_data import Card
 from yawsp_app.netflix_window import create_window
+from yawsp_app.webshare import WebshareError
 from yawsp_app.webshare_operations import SearchResult
 
 
@@ -146,6 +147,7 @@ class NetflixWebshareTests(NativeWindowTests):
 
     def test_file_play_closes_once_while_info_download_and_trailer_stay_open(self):
         self.open_file()
+        self.assertEqual(self.window.getControl(1005).label, "Přehrát")
         self.providers.runtime.reentry = lambda: self.window.onAction(mock.Mock(getId=lambda: 7))
         self.window.onClick(1006)
         self.window.onClick(1007)
@@ -203,6 +205,55 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1010)
         self.assertEqual(self.providers.searches[-1][1], 500)
         self.assertFalse(self.window.closed_by_kodi)
+
+    def test_back_from_utility_restores_home_and_not_old_queue_rows(self):
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "home")
+        self.assertEqual(len(self.window.controller.rails), 6)
+        self.assertTrue(self.window.controller.rails[0].key.startswith("watchlist_"))
+
+    def test_top_level_queue_dequeues_and_watchlist_has_refresh_without_stale_detail(self):
+        self.open_file()
+        self.window.onClick(2006)
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.window.onClick(1008)
+        self.assertIn(("dequeue", "file-1"), self.providers.mutations)
+        self.window.onClick(2004)
+        self.assertEqual(self.window.getControl(1008).label, "Obnovit")
+
+    def test_directional_action_focus_skips_hidden_buttons(self):
+        self.window.doModal()
+        self.window.setFocusId(1005)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1009)
+        self.window.onAction(mock.Mock(getId=lambda: 1))
+        self.assertEqual(self.window.getFocusId(), 1005)
+
+    def test_transport_failure_notifies_and_retains_detail(self):
+        self.open_file()
+        def fail(operation, ident):
+            raise WebshareError("synthetic unavailable")
+        self.providers.webshare_mutation = fail
+        self.window.onClick(1008)
+        self.assertEqual(len(self.providers.runtime.notifications), 1)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertFalse(self.window.closed)
+
+    def test_watched_uses_nearest_surviving_card_instead_of_first(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.getControl(5001).selectItem(1)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.detail_card.media_id, 2)
+        self.providers.watchlist_values = [self.providers.watchlist_values[0]]
+        self.window.onClick(1007)
+        self.assertEqual(self.window.controller.hero.media_id, 1)
+        self.providers.watchlist_values = []
+        self.window.onClick(1007)
+        self.assertEqual(self.window.controller.hero.media_id, 3)
+        self.assertFalse(self.window.closed)
 
     def test_focus_restores_to_nearest_card_after_mutation(self):
         self.open_file()

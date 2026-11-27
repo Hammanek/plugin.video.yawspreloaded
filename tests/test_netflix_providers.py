@@ -357,6 +357,17 @@ class NetflixProviderTests(ProvidersFixture):
         rail = self.provider.mark_watched(1, "movies")
         self.assertEqual([card.media_id for card in rail.cards], [2])
 
+    def test_explicit_discovery_retry_uses_new_service_generation_without_new_path(self):
+        self.background.catalog_errors["popular_movies"] = TMDBError("offline")
+        failed = self.provider.load_discovery("popular_movies")
+        self.assertEqual(failed.status, "error")
+        recovered = self.provider.load_discovery("popular_movies", retry_generation=1)
+        self.assertEqual(recovered.status, "content")
+        requests = self.background.operations
+        self.assertEqual(requests[0]["params"].get("retry_generation", 0), 0)
+        self.assertEqual(requests[1]["params"]["retry_generation"], 1)
+        self.assertEqual(requests[0]["params"]["source"], requests[1]["params"]["source"])
+
     def test_seasons_are_sorted_and_episode_action_is_canonical(self):
         seasons = self.provider.open_seasons(88)
         self.assertEqual([season.season for season in seasons], [1, 2])

@@ -289,10 +289,14 @@ def watched_request(scope, media_id, session_binding):
     }
 
 
-def catalog_request(source, language):
+def catalog_request(source, language, retry_generation=0):
     return {
         "operation": "discovery.catalog",
-        "params": {"source": _source(source), "language": _language(language)},
+        "params": {
+            "source": _source(source),
+            "language": _language(language),
+            "retry_generation": _nonnegative(retry_generation, "retry_generation"),
+        },
     }
 
 
@@ -349,11 +353,17 @@ def _validate_params(operation, params):
             "media_id": _identifier(params["media_id"]),
         }
     if operation == "discovery.catalog":
-        _exact_fields(params, ("source", "language"))
+        allowed = {"source", "language", "retry_generation"}
+        if set(params) - allowed or not {"source", "language"} <= set(params):
+            raise ProtocolError("invalid discovery parameters")
         source = params["source"]
         if type(source) is not str:
             raise ProtocolError("unknown discovery source")
-        return {"source": _source(source), "language": _language(params["language"])}
+        return {
+            "source": _source(source),
+            "language": _language(params["language"]),
+            "retry_generation": _nonnegative(params.get("retry_generation", 0), "retry_generation"),
+        }
     if operation in ("details.seasons", "details.episodes"):
         fields = ("show_id", "language")
         if operation == "details.episodes":

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 import re
+import uuid
 
 from yawsp_app.runtime import DirectoryResult
 
@@ -11,6 +12,7 @@ LIFECYCLE_PROPERTY = "yawspreloaded.netflix.lifecycle"
 PENDING_TIMEOUT_MS = 15000
 NETFLIX_WINDOW_ID = 13000
 _SCRIPT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_ACTIVATION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def netflix_requested(runtime):
@@ -25,7 +27,7 @@ def should_use_netflix(runtime, params):
 def next_lifecycle_action(value, now_ms):
     if value is None or value == "":
         return "launch"
-    if value == "running":
+    if value == "running" or value.startswith("running:"):
         return "restore"
     if isinstance(value, str) and value.startswith("pending:"):
         raw_timestamp = value.split(":", 1)[1]
@@ -36,10 +38,14 @@ def next_lifecycle_action(value, now_ms):
     return "consume"
 
 
-def launch_command(addon_path, script_name="netflix_home.py"):
+def launch_command(addon_path, script_name="netflix_home.py", activation_id=None):
     if not isinstance(script_name, str) or not _SCRIPT_NAME.fullmatch(script_name):
         raise ValueError("Netflix launcher accepts a local script basename only")
     path = os.path.join(os.fspath(addon_path), script_name)
+    if activation_id is not None:
+        if not isinstance(activation_id, str) or not _ACTIVATION_ID.fullmatch(activation_id):
+            raise ValueError("Netflix activation identity must be a safe local token")
+        return 'RunScript("{0}",{1})'.format(path, activation_id)
     return 'RunScript("{0}")'.format(path)
 
 
@@ -64,7 +70,7 @@ def netflix_lifecycle_lock(profile):
             lock.release()
 
 
-def build_netflix_root(runtime, lock_factory=None):
+def build_netflix_root(runtime, lock_factory=None, activation_id=None):
     now_ms = int(runtime.clock() * 1000)
     lock = (
         lock_factory()
@@ -76,15 +82,18 @@ def build_netflix_root(runtime, lock_factory=None):
             runtime.get_window_property(LIFECYCLE_PROPERTY), now_ms
         )
         if action == "launch":
+            if activation_id is None:
+                activation_id = uuid.uuid4().hex
+            launch_command(runtime.addon_info("path"), activation_id=activation_id)
             runtime.set_window_property(
-                LIFECYCLE_PROPERTY, "pending:{0}".format(now_ms)
+                LIFECYCLE_PROPERTY, "pending:{0}:{1}".format(now_ms, activation_id)
             )
         elif action == "consume":
             runtime.set_window_property(LIFECYCLE_PROPERTY, "")
 
     if action == "launch":
         def post_complete():
-            runtime.execute_builtin(launch_command(runtime.addon_info("path")))
+            runtime.execute_builtin(launch_command(runtime.addon_info("path"), activation_id=activation_id))
 
         return DirectoryResult(cache_to_disc=False, post_complete=post_complete)
     if action == "restore":
