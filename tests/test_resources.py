@@ -115,6 +115,7 @@ NOCTURNE_STRINGS = (
     (30452, "Find on Webshare", "Najít na Webshare", "Nájsť na Webshare"),
     (30456, "View all", "Zobrazit vše", "Zobraziť všetko"),
     (30457, "No titles", "Žádné tituly", "Žiadne tituly"),
+    (30458, "Play", "Přehrát", "Prehrať"),
 )
 NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}
 
@@ -285,7 +286,7 @@ class ResourceContractTests(unittest.TestCase):
                         self.assertEqual(entries[string_id]["msgstr"], expected)
 
     def test_nocturne_ids_have_exact_native_wording(self):
-        self.assertEqual(NOCTURNE_IDS, {30450, 30452, 30456, 30457})
+        self.assertEqual(NOCTURNE_IDS, {30450, 30452, 30456, 30457, 30458})
         for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
             with self.subTest(language=language):
                 _, entries = load_catalog(language)

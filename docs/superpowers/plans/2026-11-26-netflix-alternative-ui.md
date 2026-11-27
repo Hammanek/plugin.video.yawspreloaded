@@ -137,11 +137,11 @@
 **Interfaces:**
 - Consumes Task 2 controller, Task 4 window and Task 5 operations; preserves existing playback/download/info/trailer action URLs and owner boundaries.
 
-- [ ] **Step 1: Write failing interaction tests** for keyboard cancel/confirm, query history add/remove, recent/largest browsing, visible-empty versus following page, malformed files, queue add/remove, history remove/toqueue and focus restoration.
-- [ ] **Step 2: Write failing handoff tests** proving one play/download/info/trailer invocation, no duplicate after repeated Enter, no token in URLs/properties, downloads/settings validation and no window close for non-play actions.
-- [ ] **Step 3: Verify RED and implement the custom screens/actions.** Use compact rows/cards rather than fabricated TMDB metadata, retain native info/settings/keyboard and reuse the exact file action query parameters.
-- [ ] **Step 4: Run focused tests, all runtime/router/Webshare suites, full suite and archive verification.** Require PASS.
-- [ ] **Step 5: Execute native Webshare interaction tests with synthetic loopback files.** Inspect results, paging, empty state, queue/history updates and playback-return logs/PNGs; fix and rerun before commit `feat(ui): complete Netflix Webshare workflows`.
+- [x] **Step 1: Write failing interaction tests** for keyboard cancel/confirm, query history add/remove, recent/largest browsing, visible-empty versus following page, malformed files, queue add/remove, history remove/toqueue and focus restoration.
+- [x] **Step 2: Write failing handoff tests** proving one play/download/info/trailer invocation, no duplicate after repeated Enter, no token in URLs/properties, downloads/settings validation and no window close for non-play actions.
+- [x] **Step 3: Verify RED and implement the custom screens/actions.** Use compact rows/cards rather than fabricated TMDB metadata, retain native info/settings/keyboard and reuse the exact file action query parameters.
+- [x] **Step 4: Run focused tests, all runtime/router/Webshare suites, full suite and archive verification.** Require PASS.
+- [x] **Step 5: Execute native Webshare interaction tests with synthetic loopback files.** Inspect results, paging, empty state, queue/history updates and playback-return logs/PNGs; fix and rerun before commit `feat(ui): complete Netflix Webshare workflows`.
 
 ### Task 7: Complete repository quality gates and release-facing source documentation
 

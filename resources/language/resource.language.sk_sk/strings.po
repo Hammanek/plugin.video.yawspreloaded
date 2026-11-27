@@ -441,3 +441,7 @@ msgctxt "#30457"
 msgid "No titles"
 msgstr "Žiadne tituly"
 
+msgctxt "#30458"
+msgid "Play"
+msgstr "Prehrať"
+

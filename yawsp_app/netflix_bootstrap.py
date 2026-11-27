@@ -16,6 +16,8 @@ from yawsp_app.tmdb_service_client import TMDBServiceClient
 from yawsp_app.tmdb_service_store import IdentityTransactionAdapter, ServiceStateStore
 from yawsp_app.tmdb_ui import kodi_language
 from yawsp_app.watchlist_snapshot import WatchlistSnapshotStore
+from yawsp_app.webshare import WebshareClient
+from yawsp_app.webshare_operations import SearchHistoryStore, WebshareOperations
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +108,9 @@ def build_netflix_environment(addon):
         except Exception:
             _LOGGER.exception("Unable to close Nocturne HTTP session")
 
+    webshare = WebshareOperations(
+        WebshareClient(session, settings), settings, _LOGGER
+    )
     providers = NetflixProviders(
         runtime,
         background,
@@ -113,5 +118,11 @@ def build_netflix_environment(addon):
         repositories=repositories,
         snapshot_store=snapshot_store,
         language=language,
+        webshare=webshare,
+        search_history=SearchHistoryStore(
+            os.path.join(profile, "search_history"),
+            lambda: runtime.get_setting("shistory") or 20,
+            _LOGGER,
+        ),
     )
     return providers, close

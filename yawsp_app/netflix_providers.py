@@ -3,6 +3,7 @@
 The provider never performs parent TMDB HTTP or snapshot/cache mutations.
 """
 
+from dataclasses import replace
 import hashlib
 
 try:
@@ -15,6 +16,7 @@ from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.netflix_data import (
     Card,
     Rail,
+    webshare_card,
     card_from_discovery,
     card_from_watchlist,
     episode_card,
@@ -29,6 +31,8 @@ from yawsp_app.tmdb import (
 from yawsp_app.tmdb_ui import map_episodes_response, map_seasons_response
 from yawsp_app.search import czech_sort_key
 from yawsp_app.watchlist_snapshot import SnapshotScope
+from yawsp_app.webshare import WebshareError
+from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 
 
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
@@ -44,6 +48,8 @@ class NetflixProviders:
         snapshot_store=None,
         language=None,
         metadata_reader=None,
+        webshare=None,
+        search_history=None,
     ):
         self.runtime = runtime
         self.background = background
@@ -54,6 +60,8 @@ class NetflixProviders:
         self.metadata_reader = metadata_reader or self._read_repositories
         self._discovery_cache = {}
         self.last_metadata = {"trailers": {}, "shows": {}, "missing_trailers": [], "missing_shows": []}
+        self.webshare = webshare
+        self.search_history = search_history
 
     def _url(self, _runtime=None, **params):
         return "{0}?{1}".format(self.runtime.base_url, urlencode(params))
@@ -430,6 +438,92 @@ class NetflixProviders:
             if card is not None:
                 cards.append(card)
         return tuple(cards)
+
+    def _webshare_token(self):
+        if self.webshare is None:
+            raise WebshareError("Webshare operations are not configured")
+        token = self.webshare.client.revalidate()
+        if not token:
+            self.runtime.notify(self.runtime.localized(30101))
+            return None
+        return token
+
+    def search_menu(self):
+        cards = [Card("new_query", 0, self.runtime.localized(30205), "", 0, (), 0.0, "", {}, "")]
+        if self.search_history is not None:
+            for index, query in enumerate(self.search_history.load()):
+                if isinstance(query, str) and query:
+                    cards.append(Card("query", index + 1, query, query, 0, (), 0.0, "", {}, ""))
+        for media, string_id in (("browse_recent", 30208), ("browse_largest", 30209)):
+            cards.append(Card(media, 0, self.runtime.localized(string_id), "", 0, (), 0.0, "", {}, ""))
+        return Rail("search", self.runtime.localized(30201), cards)
+
+    def remember_query(self, query):
+        if self.search_history is not None:
+            self.search_history.remember(query)
+
+    def remove_query(self, query):
+        if self.search_history is not None:
+            self.search_history.remove(query)
+
+    def _file_card(self, entry):
+        action = self._url(action="play", ident=entry.ident, name=entry.name)
+        card = webshare_card(dict(entry.data), action)
+        if card is None:
+            return None
+        return replace(card, original_action=self._url(action="info", ident=entry.ident))
+
+    def webshare_search(self, what, offset=0, category=None, sort=None):
+        token = self._webshare_token()
+        if token is None:
+            raise WebshareError("Webshare authentication is required")
+        value = self.webshare.search(token, what, category, sort, 500, offset)
+        return SearchResult(
+            tuple(card for card in (self._file_card(entry) for entry in value.files) if card is not None),
+            value.raw_count, value.previous, value.following,
+        )
+
+    def webshare_collection(self, kind):
+        token = self._webshare_token()
+        if token is None:
+            raise WebshareError("Webshare authentication is required")
+        method = self.webshare.queue if kind == "queue" else self.webshare.history
+        entries = method(token)
+        if entries is None:
+            raise WebshareError("Webshare request was rejected")
+        if kind == "queue":
+            title = self.runtime.localized(30202)
+        else:
+            title = self.runtime.localized(30203)
+        return Rail(
+            kind, title,
+            tuple(card for card in (self._file_card(entry) for entry in entries) if card is not None),
+            status="content",
+        )
+
+    def webshare_mutation(self, operation, ident):
+        token = self._webshare_token()
+        if token is None:
+            return False
+        method = {
+            "queue": self.webshare.queue_file,
+            "dequeue": self.webshare.dequeue_file,
+            "remove_history": self.webshare.remove_history,
+        }[operation](token, ident)
+        if method:
+            if operation == "remove_history":
+                self.runtime.notify(self.runtime.localized(30104))
+            elif operation == "dequeue":
+                self.runtime.notify(self.runtime.localized(30106))
+            else:
+                self.runtime.notify(self.runtime.localized(30105))
+        else:
+            self.runtime.notify(self.runtime.localized(30107))
+        return method
+
+    def trailer_action(self, card):
+        media = "movie" if card.media == "movie" else "tv"
+        return self._url(action="tmdb_trailer", media=media, id=card.media_id)
 
     def _log(self, message):
         logger = getattr(self.runtime, "logger", None)

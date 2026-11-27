@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 
 from yawsp_app.netflix_data import Card, Rail, episode_search, largest_search
 from yawsp_app.netflix_window import create_window
+from yawsp_app.webshare_operations import SearchResult
 
 
 BASE = "plugin://plugin.video.yawspreloaded/"
@@ -37,6 +38,9 @@ class Addon:
             30438: "Obnovit", 30452: "Najít na Webshare", 30415: "Trailer", 30414: "Původní název",
             30416: "Zhlédnuto", 30456: "Zobrazit vše", 30457: "Žádné tituly",
             30448: "Načítám", 30402: "Chyba", 30408: "Neznámý název", 30410: "Sezóna {0}",
+            30440: "Žádné výsledky", 30458: "Přehrát", 30205: "Nové hledání",
+            30211: "Informace", 30213: "Odebrat z historie", 30212: "Stáhnout",
+            30214: "Přidat do fronty", 30215: "Odebrat z fronty",
         }.get(string_id, str(string_id))
 
 
@@ -153,6 +157,11 @@ class Providers:
         self.watchlist_values = [value for value in self.watchlist_values if value.media_id != media_id]
         return self.open_watchlist(category)
 
+    def webshare_search(self, what, offset=0, category=None, sort=None):
+        self.calls.append(("webshare", what, offset, category, sort))
+        result = media_card(90, "Webshare result", "file", "plugin://file")
+        return SearchResult((result,), 1, None, None)
+
 
 class NativeWindowTests(unittest.TestCase):
     def setUp(self):
@@ -195,16 +204,16 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.getControl(1002).label, "Alpha")
         self.window.onClick(1006)
-        self.assertIn("what=Alpha+Original", self.window.destination)
-        self.assertIn("action=search", self.window.destination)
-        self.assertEqual(self.window.closed_by_kodi, 1)
-        self.assertNotIn("action=play", self.window.destination)
+        self.assertIn(("webshare", "Alpha Original", 0, None, "largest"), self.providers.calls)
+        self.assertEqual(self.window.screen, "files")
+        self.assertFalse(self.window.closed_by_kodi)
+        self.assertIsNone(self.window.destination)
 
     def test_primary_detail_action_uses_largest_search_and_watched_refreshes(self):
         self.window.doModal()
         self.window.onClick(5001)
         self.window.onClick(1005)
-        self.assertTrue(self.window.destination.endswith("sort=largest"))
+        self.assertIn(("webshare", "Alpha", 0, None, "largest"), self.providers.calls)
         self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
         self.window.doModal()
         self.window.onClick(5001)
@@ -220,7 +229,9 @@ class NativeWindowTests(unittest.TestCase):
         self.assertIsNone(self.window.destination)
         self.window.onClick(5001)
         self.window.onClick(1005)
-        self.assertTrue(self.window.destination.endswith("what=Season+Original+S01E04"))
+        self.assertIn(("webshare", "Season Original S01E04", 0, None, None), self.providers.calls)
+        self.assertEqual(self.window.screen, "files")
+        self.assertFalse(self.window.closed_by_kodi)
 
     def test_season_and_episode_heroes_update_without_native_focus_callback(self):
         self.window.doModal()
