@@ -1607,7 +1607,6 @@ def create_window(
             if controlId == NOTIFICATION_CONTROL_ID:
                 self._drain_nocturne_operations()
                 return
-            self._last_content_focus = controlId
             if 5001 <= controlId <= 5006:
                 if self._rail_control_visible(controlId):
                     self._active_rail_control = controlId

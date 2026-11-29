@@ -60,6 +60,12 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         self.assertEqual(classic_plot.find("height").get("max"), "68")
         self.assertIsNotNone(classic_plot.find("autoscroll"))
         self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "352")
+        for textbox in (plot, classic_plot):
+            autoscroll = textbox.find("autoscroll")
+            self.assertEqual(autoscroll.text, "true")
+            self.assertEqual(autoscroll.get("delay"), "3000")
+            self.assertEqual(autoscroll.get("time"), "6000")
+            self.assertEqual(autoscroll.get("repeat"), "10000")
 
     def test_bounded_layout_does_not_add_a_notification_control(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
