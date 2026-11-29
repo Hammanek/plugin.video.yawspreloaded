@@ -146,10 +146,13 @@ class NetflixLauncherTests(unittest.TestCase):
         result = build_netflix_root(runtime, lock_factory=nullcontext)
         self.assertEqual(runtime.items, [])
         self.assertEqual(len(runtime.property_calls), 1)
-        self.assertTrue(runtime.property_calls[0][1].startswith("pending:200000:"))
+        pending = runtime.property_calls[0][1]
+        self.assertRegex(pending, re.compile(r"^pending:200000:[a-f0-9]{32}$"))
+        activation_id = pending.rsplit(":", 1)[1]
         result.post_complete()
-        self.assertEqual(len(runtime.builtins), 1)
-        self.assertTrue(runtime.builtins[0].startswith('RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py",'))
+        self.assertEqual(runtime.builtins, [
+            'RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py",{0})'.format(activation_id),
+        ])
 
     def test_malformed_state_consumes_with_explanatory_non_action_row(self):
         for value in ("bad",):

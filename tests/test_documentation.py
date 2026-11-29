@@ -274,6 +274,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("4 887 všech přidaných řádků", comparison)
         self.assertIn("`8077 / 12964 × 100`", comparison)
         self.assertIn("62,30 %", comparison)
+        self.assertIn("| Odebrané podle `git diff --numstat` | 190 |", comparison)
         self.assertNotIn("Aktuální fyzické Python/XML řádky", comparison)
         self.assertNotIn("Blanks/comments included", comparison)
         self.assertNotIn("orientační podíl zachování", self.readme)

@@ -51,7 +51,7 @@ Jmenovatel je **12 964 aktuálních neprázdných nekomentářových řádků**.
 | --- | ---: |
 | Aktuální neprázdné nekomentářové Python/XML řádky | 12 964 |
 | Přidané podle `git diff --numstat` | 4 887 |
-| Odebrané podle `git diff --numstat` | 188 |
+| Odebrané podle `git diff --numstat` | 190 |
 | `12964 - 4887` odhadově zbývajících filtrovaných řádků | 8 077 |
 | `8077 / 12964 × 100` | **62,30 %** |
 
