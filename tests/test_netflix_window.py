@@ -2277,6 +2277,72 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(window._hero_layout_offset, 38)
         self.assertEqual(window.getControl(1005).position[1], 367)
 
+    def test_native_layout_notification_restores_rail_or_action_focus(self):
+        for starting_focus in (5001, 1005):
+            with self.subTest(starting_focus=starting_focus):
+                timers, timer_factory = self.controlled_timers()
+                with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
+                    window = create_native_window(
+                        self.addon, providers=Providers(), gui=self.xbmcgui,
+                        notification_dispatcher=lambda command: None,
+                        layout_notification_dispatcher=lambda command: window.setFocusId(59998),
+                    )
+                    self.addCleanup(window.close_resources)
+                    window.initialized = True
+                    window._reset_rails([
+                        Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
+                    ])
+                    window.setFocusId(starting_focus)
+                    window.getControl(1004).height = 82.25
+                    timers[-1].callback()
+
+                self.assertEqual(window._hero_layout_offset, 38)
+                self.assertEqual(window.getFocusId(), starting_focus)
+
+    def test_stale_dispatcher_cannot_apply_layout_after_newer_hero_document(self):
+        timers, timer_factory = self.controlled_timers()
+        old_dispatcher_started = threading.Event()
+        release_old_dispatcher = threading.Event()
+        commands = []
+        with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
+            def dispatch(command):
+                commands.append(command)
+                if len(commands) == 1:
+                    old_dispatcher_started.set()
+                    self.assertTrue(release_old_dispatcher.wait(2))
+
+            window = create_native_window(
+                self.addon, providers=Providers(), gui=self.xbmcgui,
+                notification_dispatcher=lambda command: None,
+                layout_notification_dispatcher=dispatch,
+            )
+            self.addCleanup(window.close_resources)
+            window.initialized = True
+            first = media_card(1, "First")
+            window._reset_rails([Rail("watchlist_movies", "Movies", (first,), status="content")])
+            window.setFocusId(5001)
+            stale_callback = timers[0].callback
+            stale_worker = threading.Thread(target=stale_callback)
+            stale_worker.start()
+            self.assertTrue(old_dispatcher_started.wait(2))
+
+            window.controller.rails = (
+                Rail("watchlist_movies", "Movies", (replace(first, plot="Newer plot"),), status="content"),
+            )
+            window._update_hero()
+            release_old_dispatcher.set()
+            stale_worker.join(2)
+            self.assertFalse(stale_worker.is_alive())
+            window.getControl(1004).height = 82.25
+            window.setFocusId(59998)
+
+            self.assertEqual(window._hero_layout_offset, 0)
+            self.assertEqual(window.getFocusId(), 5001)
+
+            timers[-1].callback()
+            window.setFocusId(59998)
+            self.assertEqual(window._hero_layout_offset, 38)
+
     def test_window_closure_cancels_and_fences_native_layout_wakeup(self):
         for closer in ("close", "close_resources"):
             with self.subTest(closer=closer):

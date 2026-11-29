@@ -145,7 +145,9 @@ def create_window(
                 else layout_notification_dispatcher
             )
             self._hero_layout_generation = 0
+            self._hero_layout_notified_generation = None
             self._hero_layout_timer = None
+            self._last_content_focus = None
             self._hero_layout_lock = threading.Lock()
             self._action_layout_family = "nocturne" if xml_filename == "NetflixFontsetHome.xml" else "default"
             self._visible_start = 0
@@ -1114,6 +1116,7 @@ def create_window(
                     with self._hero_layout_lock:
                         if self.closed or generation != self._hero_layout_generation:
                             return
+                        self._hero_layout_notified_generation = generation
                         dispatcher = self._hero_layout_dispatcher
                     if dispatcher is None:
                         import xbmc
@@ -1662,11 +1665,21 @@ def create_window(
             if self.closed or not self.initialized:
                 return
             if controlId == _LAYOUT_NOTIFICATION_CONTROL_ID:
-                self._apply_hero_layout()
+                with self._hero_layout_lock:
+                    current = (
+                        self._hero_layout_notified_generation is not None
+                        and self._hero_layout_notified_generation == self._hero_layout_generation
+                    )
+                if current:
+                    self._apply_hero_layout()
+                previous_focus = self._last_content_focus
+                if previous_focus is not None and self.getFocusId() == _LAYOUT_NOTIFICATION_CONTROL_ID:
+                    self.setFocusId(previous_focus)
                 return
             if controlId == NOTIFICATION_CONTROL_ID:
                 self._drain_nocturne_operations()
                 return
+            self._last_content_focus = controlId
             if 5001 <= controlId <= 5006:
                 if self._rail_control_visible(controlId):
                     self._active_rail_control = controlId
