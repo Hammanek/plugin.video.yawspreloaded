@@ -5,18 +5,18 @@ ceil(native raster ink pixels / 1.5), in the paired 1280x720 layout units.
 Unknown labels deliberately retain their complete legacy control width; text is
 never estimated from character count.
 """
-import math
 from types import MappingProxyType
 
 
 ACTION_X = 32
 ACTION_Y = 329
-PLOT_MIN_HEIGHT = {"default": 45, "nocturne": 41}
+PLOT_HEIGHT = {"default": (45, 68), "nocturne": (41, 62)}
 
 
-def plot_offset(layout_family, measured_height):
-    """Return the preserved short-text baseline overflow in whole layout units."""
-    return max(0, math.ceil(measured_height) - PLOT_MIN_HEIGHT[layout_family])
+def plot_reflow_offset(layout_family):
+    """Reserve exactly three native text rows below the two-row short baseline."""
+    minimum, maximum = PLOT_HEIGHT[layout_family]
+    return maximum - minimum
 
 ACTION_GAP = 6
 PRIMARY_TEXT_OFFSET_X = 30

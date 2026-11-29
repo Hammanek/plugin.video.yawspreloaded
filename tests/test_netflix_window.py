@@ -584,13 +584,13 @@ class NativeWindowTests(unittest.TestCase):
         self.assertIn("backdrop-1", self.window.getControl(1001).image)
         self.assertEqual(self.window.getControl(5001).size(), 2)
         self.assertTrue(self.window.getControl(5401).visible)
-        self.assertEqual(self.window.getControl(5401).position, (34, 416))
+        self.assertEqual(self.window.getControl(5401).position, (34, 439))
         self.assertEqual((self.window.getControl(5401).getWidth(), self.window.getControl(5401).getHeight()), (190, 2))
         self.assertEqual(self.window.getControl(5401).position[0], self.window.getControl(5403).position[0] + self.window.getControl(5403).getWidth())
         self.assertEqual(self.window.getControl(5401).position[0] + self.window.getControl(5401).getWidth(), self.window.getControl(5404).position[0])
-        self.assertEqual(self.window.getControl(5402).position, (34, 534))
-        self.assertEqual(self.window.getControl(5403).position, (32, 416))
-        self.assertEqual(self.window.getControl(5404).position, (224, 416))
+        self.assertEqual(self.window.getControl(5402).position, (34, 557))
+        self.assertEqual(self.window.getControl(5403).position, (32, 439))
+        self.assertEqual(self.window.getControl(5404).position, (224, 439))
 
     def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
@@ -611,9 +611,9 @@ class NativeWindowTests(unittest.TestCase):
         self.window.getControl(5001).selectItem(1)
         self.window.onFocus(5001)
         self.assertEqual(self.window.controller.hero.title, "Beta")
-        self.assertEqual(self.window.getControl(5401).position, (238, 416))
+        self.assertEqual(self.window.getControl(5401).position, (238, 439))
         self.window.onFocus(2001)
-        self.assertEqual(self.window.getControl(5401).position, (238, 416))
+        self.assertEqual(self.window.getControl(5401).position, (238, 439))
         self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
 
         self.window.getControl(5001).selectItem(0)
@@ -800,7 +800,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.getControl(5001).selectItem(5)
         self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getControl(5401).position, (1056, 416))
+        self.assertEqual(self.window.getControl(5401).position, (1056, 439))
 
     def test_native_click_and_select_action_open_one_detail(self):
         self.window.doModal()
@@ -848,9 +848,9 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.onClick(2004)
         self.assertEqual(self.window._visible_actions, [1005, 1008, 1009])
-        self.assertEqual(self.window.getControl(1005).position, (32, 329))
-        self.assertEqual(self.window.getControl(1008).position, (213, 329))
-        self.assertEqual(self.window.getControl(1009).position, (296, 329))
+        self.assertEqual(self.window.getControl(1005).position, (32, 352))
+        self.assertEqual(self.window.getControl(1008).position, (213, 352))
+        self.assertEqual(self.window.getControl(1009).position, (296, 352))
         self.window.setFocusId(1005)
         self.window.onAction(mock.Mock(getId=lambda: 2))
         self.assertEqual(self.window.getFocusId(), 1008)
@@ -882,7 +882,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(5001)
         self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
         for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1009, 573)):
-            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 329))
+            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 352))
 
     def test_show_opens_seasons_then_canonical_episode_search(self):
         self.window.doModal()
@@ -1773,7 +1773,6 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.window = create_native_window(
             Addon(), providers=self.providers, gui=self.xbmcgui,
             notification_dispatcher=self.dispatcher,
-            layout_notification_dispatcher=lambda command: None,
         )
         self.window.drain_after_init = False
         self.addCleanup(self.finish)
@@ -2041,18 +2040,6 @@ class PresentationInvalidationTests(unittest.TestCase):
         setattr(control, method, wrapped)
         return wrapped
 
-    def controlled_timers(self):
-        timers = []
-
-        def factory(delay, callback):
-            timer = mock.Mock()
-            timer.delay = delay
-            timer.callback = callback
-            timers.append(timer)
-            return timer
-
-        return timers, factory
-
     def install_rail(self, rail):
         self.window._reset_rails([rail])
         return self.window.getControl(5001)
@@ -2186,183 +2173,34 @@ class PresentationInvalidationTests(unittest.TestCase):
         reset.assert_called_once_with()
         title.assert_called_once_with("One")
 
-    def test_native_plot_height_reflows_all_content_and_restores_short_layout(self):
-        for layout_filename, minimum, expected_offset in (
-            ("NetflixHome.xml", 45, 38),
-            ("NetflixFontsetHome.xml", 41, 42),
-        ):
-            with self.subTest(layout=layout_filename):
+    def test_three_row_hero_reserve_reflows_all_content_without_layout_timer(self):
+        for layout_filename, offset in (("NetflixHome.xml", 23), ("NetflixFontsetHome.xml", 21)):
+            with self.subTest(layout=layout_filename), mock.patch("yawsp_app.netflix_window.threading.Timer") as timer:
                 window = create_window(
                     self.addon, providers=Providers(), gui=self.xbmcgui,
                     layout_filename=layout_filename,
                 )
                 self.addCleanup(window.close_resources)
+                window.initialized = True
                 window._reset_rails([
                     Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
                     Rail("watchlist_shows", "Shows", (media_card(2, "Two", "tvshow"),), status="content"),
                 ])
                 window._active_rail_control = 5001
-                window._update_focus_frame(5001)
-                window.getControl(1004).height = 82.25
+                window.setFocusId(5001)
 
-                self.assertTrue(window._apply_hero_layout())
-                self.assertEqual(window._hero_layout_offset, expected_offset)
                 for control_id in window._visible_actions:
-                    self.assertEqual(window.getControl(control_id).position[1], 329 + expected_offset)
-                self.assertEqual(window.getControl(1013).position[1], 342 + expected_offset)
+                    self.assertEqual(window.getControl(control_id).position[1], 329 + offset)
+                self.assertEqual(window.getControl(1013).position[1], 342 + offset)
                 for control_id, baseline in (
                     (5101, 385), (5301, 385), (5001, 416),
                     (5102, 544), (5302, 544), (5002, 576),
                 ):
-                    self.assertEqual(window.getControl(control_id).position[1], baseline + expected_offset)
+                    self.assertEqual(window.getControl(control_id).position[1], baseline + offset)
                 for control_id, baseline in ((5401, 416), (5402, 534), (5403, 416), (5404, 416)):
-                    self.assertEqual(window.getControl(control_id).position[1], baseline + expected_offset)
-
-                reset = mock.Mock(wraps=window.getControl(5001).reset)
-                additions = mock.Mock(wraps=window.getControl(5001).addItems)
-                window.getControl(5001).reset = reset
-                window.getControl(5001).addItems = additions
-                self.assertFalse(window._apply_hero_layout())
-                reset.assert_not_called()
-                additions.assert_not_called()
-
-                window.getControl(1004).height = minimum
-                self.assertTrue(window._apply_hero_layout())
-                self.assertEqual(window._hero_layout_offset, 0)
-                self.assertEqual(window.getControl(1005).position[1], 329)
-                self.assertEqual(window.getControl(1013).position[1], 342)
-                self.assertEqual(window.getControl(5001).position[1], 416)
-                self.assertEqual(window.getControl(5002).position[1], 576)
-                self.assertEqual(window.getControl(5401).position[1], 416)
-
-    def test_plot_change_schedules_only_the_latest_native_layout_reflow(self):
-        timers, timer_factory = self.controlled_timers()
-        commands = []
-        window = None
-
-        def dispatch(command):
-            commands.append(command)
-            window.onFocus(59998)
-
-        with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
-            window = create_native_window(
-                self.addon, providers=Providers(), gui=self.xbmcgui,
-                notification_dispatcher=lambda command: None,
-                layout_notification_dispatcher=dispatch,
-            )
-            self.addCleanup(window.close_resources)
-            window.initialized = True
-            first = media_card(1, "First")
-            window._reset_rails([Rail("watchlist_movies", "Movies", (first,), status="content")])
-            self.assertEqual(len(timers), 1)
-            stale = timers[0]
-
-            window.controller.rails = (
-                Rail("watchlist_movies", "Movies", (replace(first, plot="A longer replacement plot"),), status="content"),
-            )
-            window._update_hero()
-            self.assertEqual(len(timers), 2)
-            latest = timers[1]
-            stale.cancel.assert_called_once_with()
-            self.assertEqual(latest.delay, 0.05)
-            self.assertTrue(latest.daemon)
-            latest.start.assert_called_once_with()
-
-            window.getControl(1004).height = 82.25
-            stale.callback()
-            self.assertEqual(commands, [])
-            latest.callback()
-
-        self.assertEqual(commands, ["Control.SetFocus(59998)"])
-        self.assertEqual(window._hero_layout_offset, 38)
-        self.assertEqual(window.getControl(1005).position[1], 367)
-
-    def test_native_layout_notification_restores_rail_or_action_focus(self):
-        for starting_focus in (5001, 1005):
-            with self.subTest(starting_focus=starting_focus):
-                timers, timer_factory = self.controlled_timers()
-                with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
-                    window = create_native_window(
-                        self.addon, providers=Providers(), gui=self.xbmcgui,
-                        notification_dispatcher=lambda command: None,
-                        layout_notification_dispatcher=lambda command: window.setFocusId(59998),
-                    )
-                    self.addCleanup(window.close_resources)
-                    window.initialized = True
-                    window._reset_rails([
-                        Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
-                    ])
-                    window.setFocusId(starting_focus)
-                    window.getControl(1004).height = 82.25
-                    timers[-1].callback()
-
-                self.assertEqual(window._hero_layout_offset, 38)
-                self.assertEqual(window.getFocusId(), starting_focus)
-
-    def test_stale_dispatcher_cannot_apply_layout_after_newer_hero_document(self):
-        timers, timer_factory = self.controlled_timers()
-        old_dispatcher_started = threading.Event()
-        release_old_dispatcher = threading.Event()
-        commands = []
-        with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
-            def dispatch(command):
-                commands.append(command)
-                if len(commands) == 1:
-                    old_dispatcher_started.set()
-                    self.assertTrue(release_old_dispatcher.wait(2))
-
-            window = create_native_window(
-                self.addon, providers=Providers(), gui=self.xbmcgui,
-                notification_dispatcher=lambda command: None,
-                layout_notification_dispatcher=dispatch,
-            )
-            self.addCleanup(window.close_resources)
-            window.initialized = True
-            first = media_card(1, "First")
-            window._reset_rails([Rail("watchlist_movies", "Movies", (first,), status="content")])
-            window.setFocusId(5001)
-            stale_callback = timers[0].callback
-            stale_worker = threading.Thread(target=stale_callback)
-            stale_worker.start()
-            self.assertTrue(old_dispatcher_started.wait(2))
-
-            window.controller.rails = (
-                Rail("watchlist_movies", "Movies", (replace(first, plot="Newer plot"),), status="content"),
-            )
-            window._update_hero()
-            release_old_dispatcher.set()
-            stale_worker.join(2)
-            self.assertFalse(stale_worker.is_alive())
-            window.getControl(1004).height = 82.25
-            window.setFocusId(59998)
-
-            self.assertEqual(window._hero_layout_offset, 0)
-            self.assertEqual(window.getFocusId(), 5001)
-
-            timers[-1].callback()
-            window.setFocusId(59998)
-            self.assertEqual(window._hero_layout_offset, 38)
-
-    def test_window_closure_cancels_and_fences_native_layout_wakeup(self):
-        for closer in ("close", "close_resources"):
-            with self.subTest(closer=closer):
-                timers, timer_factory = self.controlled_timers()
-                commands = []
-                with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
-                    window = create_native_window(
-                        self.addon, providers=Providers(), gui=self.xbmcgui,
-                        notification_dispatcher=lambda command: None,
-                        layout_notification_dispatcher=commands.append,
-                    )
-                    window._reset_rails([
-                        Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
-                    ])
-                    self.assertEqual(len(timers), 1)
-                    timer = timers[0]
-                    getattr(window, closer)()
-                    timer.cancel.assert_called_once_with()
-                    timer.callback()
-                self.assertEqual(commands, [])
+                    self.assertEqual(window.getControl(control_id).position[1], baseline + offset)
+                self.assertEqual(window.getFocusId(), 5001)
+                timer.assert_not_called()
 
     def test_identical_hero_document_skips_all_hero_writes(self):
         self.window.doModal()
@@ -2451,7 +2289,7 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(widths, {1005: 175, 1006: 174, 1007: 174, 1008: 77, 1009: 69, 1010: 150, 1011: 140})
         self.assertEqual(text_widths, {1005: 113, 1006: 146, 1007: 146, 1008: 49, 1009: 41, 1010: 122, 1011: 112})
         self.assertEqual(offsets, {1005: 30, 1006: 0, 1007: 0, 1008: 0, 1009: 0, 1010: 0, 1011: 0})
-        self.assertEqual(positions, {1005: (32, 329), 1006: (213, 329), 1007: (393, 329), 1009: (573, 329)})
+        self.assertEqual(positions, {1005: (32, 352), 1006: (213, 352), 1007: (393, 352), 1009: (573, 352)})
         self.assertEqual(labels[1005], "Najít na Webshare")
         self.assertFalse(visibility[1013])
         for control_id in actions:
@@ -2459,8 +2297,8 @@ class PresentationInvalidationTests(unittest.TestCase):
             self.assertEqual(control.getWidth(), widths[control_id])
             self.assertGreaterEqual(control.getWidth(), text_widths[control_id])
             self.assertEqual(control.position, positions[control_id])
-        self.assertIn((1005, 175, 113, 30, (32, 329)), signature[2])
-        self.assertIn((1009, 69, 41, 0, (573, 329)), signature[2])
+        self.assertIn((1005, 175, 113, 30, (32, 352)), signature[2])
+        self.assertIn((1009, 69, 41, 0, (573, 352)), signature[2])
 
     def test_metric_change_invalidates_complete_action_signature_before_writes(self):
         from yawsp_app import nocturne_action_layout
@@ -2475,7 +2313,7 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertNotEqual(first[0], second[0])
         self.assertEqual(second[4][1005], 182)
         self.assertEqual(second[5][1005], 120)
-        self.assertEqual(second[7][1006], (220, 329))
+        self.assertEqual(second[7][1006], (220, 352))
 
     def test_action_output_invalidates_for_queue_origin_and_paging(self):
         from tests.test_netflix_webshare import file_card
@@ -2593,9 +2431,9 @@ class ResourceShapeTests(unittest.TestCase):
         for control_id in (5001, 5002, 5003, 5004, 5005, 5006):
             control = root.find(".//control[@id='{0}']".format(control_id))
             self.assertEqual(control.findtext("posx"), "32")
-        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["416", "576"])
-        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["385", "544"])
-        self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "329")
+        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["439", "599"])
+        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["408", "567"])
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "352")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("width"), "175")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("height"), "36")
         self.assertEqual(root.find(".//control[@id='1005']/texturenofocus").get("border"), "4")
@@ -2610,7 +2448,7 @@ class ResourceShapeTests(unittest.TestCase):
         self.assertEqual(root.find(".//control[@id='2005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30463]")
         play_icon = next((control for control in root.findall(".//control") if (control.findtext("texture") or "").endswith("/play-dark.png")), None)
         self.assertIsNotNone(play_icon)
-        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["46", "342", "8", "10"])
+        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["46", "365", "8", "10"])
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         self.assertTrue((resources / "media/play-dark.png").is_file())
 
@@ -2618,15 +2456,17 @@ class ResourceShapeTests(unittest.TestCase):
         from pathlib import Path
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         geometry = {
-            5401: ("34", "416", "190", "2"),
-            5402: ("34", "534", "190", "2"),
-            5403: ("32", "416", "2", "120"),
-            5404: ("224", "416", "2", "120"),
+            5401: ("34", "439", "190", "2"),
+            5402: ("34", "557", "190", "2"),
+            5403: ("32", "439", "2", "120"),
+            5404: ("224", "439", "2", "120"),
         }
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):
+                offset = 21 if filename == "NetflixFontsetHome.xml" else 23
                 root = ET.parse(str(resources / "720p" / filename)).getroot()
-                for control_id, dimensions in geometry.items():
+                for control_id, (x, y, width, height) in geometry.items():
+                    dimensions = (x, str(int(y) - 23 + offset), width, height)
                     frame = root.find(".//control[@id='{0}']".format(control_id))
                     self.assertIsNotNone(frame)
                     self.assertEqual([frame.findtext(name) for name in ("posx", "posy", "width", "height")], list(dimensions))

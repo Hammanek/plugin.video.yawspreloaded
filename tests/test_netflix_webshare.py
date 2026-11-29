@@ -549,7 +549,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.assertEqual(self.window.getControl(1009).label, "Odebrat z historie")
         self.assertEqual(self.window.getControl(1009).getWidth(), 150)
-        self.assertEqual(self.window.getControl(1009).position, (637, 329))
+        self.assertEqual(self.window.getControl(1009).position, (637, 352))
         self.window.onClick(2001)
         self.assertEqual(self.window.getControl(1009).getWidth(), 69)
         self.assertFalse(self.window.closed)

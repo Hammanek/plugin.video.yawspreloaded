@@ -1033,7 +1033,6 @@ class CurrentClientReadWindowTests(unittest.TestCase):
         self.window = create_window(
             Addon(), providers=self.providers, gui=self.gui,
             notification_dispatcher=dispatcher,
-            layout_notification_dispatcher=lambda command: None,
         )
         self.window.drain_after_init = False
         self.addCleanup(self.finish)

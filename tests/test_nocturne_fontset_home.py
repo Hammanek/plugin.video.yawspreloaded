@@ -38,31 +38,34 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         create_window(Addon(), providers=Providers(), gui=gui)
         self.assertEqual(arguments, ["NetflixHome.xml", "C:\\addon", "default", "720p"])
 
-    def test_nocturne_plot_auto_grows_above_the_two_row_minimum(self):
+    def test_nocturne_plot_auto_grows_only_within_three_rows(self):
         layouts = ROOT / "resources/skins/default/720p"
         paired = ET.parse(str(layouts / "NetflixFontsetHome.xml")).getroot()
         plot = paired.find(".//control[@id='1004']")
-        expected_height = math.ceil(18 * 1.136 * 2)
-        self.assertEqual(expected_height, 41)
+        minimum = math.ceil(18 * 1.136 * 2)
+        maximum = math.ceil(18 * 1.136 * 3)
+        self.assertEqual((minimum, maximum), (41, 62))
         self.assertEqual(plot.findtext("posy"), "278")
         self.assertEqual(plot.findtext("height"), "auto")
-        self.assertEqual(plot.find("height").get("min"), str(expected_height))
-        self.assertEqual(paired.find(".//control[@id='1005']").findtext("posy"), "329")
+        self.assertEqual(plot.find("height").get("min"), str(minimum))
+        self.assertEqual(plot.find("height").get("max"), str(maximum))
+        self.assertIsNotNone(plot.find("autoscroll"))
+        self.assertEqual(paired.find(".//control[@id='1005']").findtext("posy"), "350")
 
         classic = ET.parse(str(layouts / "NetflixHome.xml")).getroot()
         classic_plot = classic.find(".//control[@id='1004']")
         self.assertEqual(classic_plot.findtext("posy"), "282")
         self.assertEqual(classic_plot.findtext("height"), "auto")
         self.assertEqual(classic_plot.find("height").get("min"), "45")
-        self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "329")
+        self.assertEqual(classic_plot.find("height").get("max"), "68")
+        self.assertIsNotNone(classic_plot.find("autoscroll"))
+        self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "352")
 
-    def test_layout_reflow_has_dedicated_notification_control(self):
+    def test_bounded_layout_does_not_add_a_notification_control(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):
                 root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
-                control = root.find(".//control[@id='59998']")
-                self.assertIsNotNone(control)
-                self.assertEqual(control.get("type"), "button")
+                self.assertIsNone(root.find(".//control[@id='59998']"))
 
     def test_actions_have_complete_native_baselines_without_fixed_text_region(self):
         # Max of Default/Nocturne cs native extents, with primary 30+14 and
@@ -114,7 +117,8 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 icon = root.find(".//control[@id='1013']")
                 self.assertIsNotNone(icon)
                 self.assertEqual(icon.findtext("visible"), "Control.IsVisible(1005)")
-                self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("46", "342", "8", "10"))
+                expected_y = "363" if filename == "NetflixFontsetHome.xml" else "365"
+                self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("46", expected_y, "8", "10"))
 
     def test_navigation_focus_uses_existing_nocturne_geometry_not_red_outline(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
@@ -128,8 +132,9 @@ class PairedFontsetLayoutTests(unittest.TestCase):
 
     def test_hero_block_has_requested_gap_above_watchlist(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            offset = 21 if filename == "NetflixFontsetHome.xml" else 23
             expected = {
-                1012: "169", 5101: "385", 5102: "544",
+                1012: "169", 5101: str(385 + offset), 5102: str(544 + offset),
                 1003: "253" if filename == "NetflixFontsetHome.xml" else "254",
                 1004: "278" if filename == "NetflixFontsetHome.xml" else "282",
                 1002: "187" if filename == "NetflixFontsetHome.xml" else "190",
@@ -143,8 +148,8 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertEqual(kicker.findtext("visible"), "false")
                 self.assertIsNone(kicker.findtext("label"))
                 for identifier in range(1005, 1012):
-                    self.assertEqual(root.find(".//control[@id='{0}']".format(identifier)).findtext("posy"), "329")
-                self.assertEqual(root.find(".//control[visible='Control.IsVisible(1005)']").findtext("posy"), "342")
+                    self.assertEqual(root.find(".//control[@id='{0}']".format(identifier)).findtext("posy"), str(329 + offset))
+                self.assertEqual(root.find(".//control[visible='Control.IsVisible(1005)']").findtext("posy"), str(342 + offset))
 
     def test_live_rail_title_and_more_positions_follow_reference(self):
         window = create_window(Addon(), providers=Providers(), gui=mock.Mock(WindowXML=WindowXML, ListItem=ListItem))
@@ -152,9 +157,9 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         window._rail_slots = {5001: 0, 5002: 1}
         window._render_rail_controls()
         for control_id in (5101, 5301):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 385))
+            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 408))
         for control_id in (5102, 5302):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 544))
+            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 567))
 
     def test_more_links_use_readable_active_text_color(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
