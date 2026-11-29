@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.2.2-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.2.3-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -39,12 +39,12 @@ Ne všechno je přepracované od začátku. Pro vyhledávání, přihlášení, 
 
 - **Domů:** váš watchlist a návrhy filmů a seriálů v přehledných řadách.
 - **Filmy a seriály:** vyhledání podle názvu, popularity nebo hodnocení.
-- **Detail titulu:** popis, žánry, hodnocení, rok vydání, hledání na Webshare a trailer, pokud je dostupný. Delší popis má dynamickou výšku podle nativního zalomení Kodi; tlačítka a řady se pod něj posunou bez překrývání.
+- **Detail titulu:** popis, žánry, hodnocení, rok vydání, hledání na Webshare a trailer, pokud je dostupný. Popis má nativní automatickou výšku v mezích tří řádků a delší text se posouvá uvnitř textboxu, takže tlačítka a řady zůstávají bez překrývání.
 - **Moje filmy a Moje seriály:** obsah z TMDB Watchlist, filtrování, ruční řazení a označení jako zhlédnuté. Na úvodní stránce jsou nejnovější položky a přes **zobrazit vše ›** otevřete celou kolekci s vlastním řazením.
 - **Sezóny a epizody:** výběr konkrétní epizody bez hledání v dlouhém seznamu souborů.
 - **Hledání:** vlastní dotaz na Webshare a přehled nalezených souborů.
 - **Fronta a historie:** dostupné z akcí v detailu a navigačních prvků, včetně přidání či odebrání položky.
-- **Ovládání dálkou i klávesnicí:** výrazný fokus, čitelná tlačítka, návrat na předchozí výběr a možnost opakovat načtení po chybě. Přepočet rozložení podle délky popisu ponechává fokus na původním ovládacím prvku.
+- **Ovládání dálkou i klávesnicí:** výrazný fokus, čitelná tlačítka, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků.
 
 Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
 
@@ -60,15 +60,15 @@ Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README p
 
 ### Stabilní vydání
 
-Aktuální stabilní vydání je **[release v2.2.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.2)**.
+Aktuální stabilní vydání je **[release v2.2.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.3)**.
 
-1. Stáhněte **[instalační ZIP verze 2.2.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.2/plugin.video.yawspreloaded-2.2.2.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
+1. Stáhněte **[instalační ZIP verze 2.2.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.3/plugin.video.yawspreloaded-2.2.3.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.2.2` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Opravuje opětovné spuštění Nocturne po jeho předchozím zavření, překrývání delších popisů a zachování fokusu při přepočtu rozložení. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+**Obsah vydání:** instalační ZIP `v2.2.3` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Opravuje opětovné spuštění Nocturne po jeho předchozím zavření a překrývání delších popisů třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
 
 ### Připojení TMDB Watchlistu
 

@@ -19,3 +19,11 @@ Uživatel zvolil plně dynamický hero blok. Textbox popisu se roztáhne podle o
 
 ## Ověření
 Regresní testy pokryjí výchozí geometrii, krátký a víceřádkový popis, přechod zpět ke krátkému textu, všechny posouvané prvky a ignorování zastaralé notifikace. Poté proběhne kompletní testovací sada. Skutečné vykreslení v Kodi na PC je potřeba ověřit vizuálně; samotné mock testy netvrdí nativní vizuální potvrzení.
+
+## Finální oprava po nativní diagnostice — schválená omezená varianta
+Původní implementace ukázala v reálném Kodi `plot_height=438`, tedy celý zbývající viewport (`720−282`), a první reflow `393` posunul řadu mimo obrazovku. Python wrapper navíc drží počáteční hodnotu `getHeight()`, takže neposkytuje spolehlivou dynamickou geometrii po pozdějším textu. Uživatel proto následně schválil omezenou variantu:
+
+- nativní textbox má minimum dva a maximum tři řádky (`45/68` Default, `41/62` Nocturne) a `autoscroll` pro delší popis;
+- CTA, ikona, nadpisy, odkazy, karty i fokusový rámeček mají statickou rezervaci `+23` v Default a `+21` v Nocturne;
+- Timer, `59998`, runtime měření `getHeight()` i generační a fokusové kompenzace této cesty jsou odstraněny; operační `59999` zůstává beze změny;
+- nativní vizuální ověření se nepromítá do tvrzení o funglování na konkrétním PC bez dalšího uživatelského podkladu.
