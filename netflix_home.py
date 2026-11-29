@@ -1,4 +1,5 @@
 """On-demand Netflix GUI entry point; never a service."""
+from dataclasses import replace
 import inspect
 import logging
 from urllib.parse import parse_qs, urlsplit
@@ -88,6 +89,29 @@ def _destination_builtin_name(destination, addon_id=ADDON_ID):
     return "Container.Update"
 
 
+def _playback_resume_snapshot(snapshot):
+    """Return the file-list origin when owned Play consumed its file detail."""
+    current = getattr(snapshot, "current", None)
+    detail_card = getattr(current, "detail_card", None)
+    presentation_history = getattr(snapshot, "presentation_history", ())
+    controller_history = getattr(snapshot, "controller_history", ())
+    if (
+        getattr(current, "screen", None) == "detail"
+        and getattr(current, "detail_origin", None) == "files"
+        and getattr(detail_card, "media", None) == "file"
+        and presentation_history and controller_history
+        and presentation_history[-1].screen == "files"
+        and controller_history[-1].screen == "files"
+    ):
+        return replace(
+            snapshot,
+            current=replace(presentation_history[-1], detail_card=None),
+            presentation_history=presentation_history[:-1],
+            controller_history=controller_history[:-1],
+        )
+    return snapshot
+
+
 def run(
     addon=None, window_factory=None, properties=None, activation_id=None,
     lock_factory=None, fontset_scope=None, playback_waiter=None,
@@ -129,7 +153,7 @@ def run(
                     if destination and owned_play and resume_factory:
                         capture = getattr(window, "capture_presentation_snapshot", None)
                         if callable(capture):
-                            snapshot = capture()
+                            snapshot = _playback_resume_snapshot(capture())
                 finally:
                     if window is not None and hasattr(window, "close_resources"):
                         try:

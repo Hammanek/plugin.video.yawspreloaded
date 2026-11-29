@@ -1752,6 +1752,11 @@ def create_window(
                 else:
                     self._focus_after_actions(invoked_control)
 
+        def _repeat_saved_query(self, card):
+            self.search_category = None
+            self.search_sort = None
+            self._show_webshare_results(card.original_title)
+
         def _primary(self, card):
             if self._tmdb_matches(card):
                 if card.media == "tvshow":
@@ -1770,7 +1775,7 @@ def create_window(
                 self._show_webshare_results(BROWSING_SENTINEL)
                 return
             if card.media == "query":
-                self._show_webshare_results(card.original_title)
+                self._repeat_saved_query(card)
                 return
             if card.media in ("tvshow", "season"):
                 if card.media == "tvshow":
@@ -2182,9 +2187,7 @@ def create_window(
                         self.search_sort = "recent" if card.media == "browse_recent" else "largest"
                         self._show_webshare_results(BROWSING_SENTINEL)
                     elif card.media == "query":
-                        self.search_category = None
-                        self.search_sort = None
-                        self._show_webshare_results(card.original_title)
+                        self._repeat_saved_query(card)
                     elif card.media == "movie" and self._search_handoff(card.action):
                         pass
                     else:
@@ -2256,7 +2259,13 @@ def create_window(
             try:
                 previous_focus = self.getFocusId()
                 result = self._handle_click(controlId)
-                self._focus_after_actions(previous_focus)
+                preserve_file_detail_focus = (
+                    self.screen == "detail"
+                    and self.detail_card is not None and self.detail_card.media == "file"
+                    and self.getFocusId() in self._visible_actions
+                )
+                if not preserve_file_detail_focus:
+                    self._focus_after_actions(previous_focus)
                 return result
             except TMDBError:
                 self._tmdb_operation_failed = self._tmdb_operation is not None

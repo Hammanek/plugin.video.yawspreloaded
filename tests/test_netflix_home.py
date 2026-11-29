@@ -409,6 +409,108 @@ class PlaybackResumeTests(ActivationFenceTests):
         waiter.assert_not_called()
         self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + destination + ")")
 
+    def test_file_playback_stop_and_end_restore_origin_row_from_actual_capture(self):
+        from dataclasses import replace
+        from tests.test_netflix_window import (
+            Addon as NativeAddon, BASE, ListItem, Providers, WindowXML,
+            create_native_window, media_card,
+        )
+        from yawsp_app.netflix_data import Rail
+        from yawsp_app.nocturne_grid import scroll_to_target
+
+        for terminal in ("stop", "ended"):
+            with self.subTest(terminal=terminal):
+                self.setUp()
+                gui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+                source = create_native_window(
+                    NativeAddon(), providers=Providers(), gui=gui,
+                )
+                source.initialized = True
+                source.screen = "files"
+                source.search_query = "Long file result"
+                cards = tuple(
+                    media_card(
+                        index, "File {0}".format(index), "file",
+                        BASE + "?action=play&ident=file-{0}".format(index),
+                    ) for index in range(40)
+                )
+                source._reset_rails([Rail("files", "Files", cards, status="content")])
+                source._grid_offset = scroll_to_target(
+                    source._grid_document, 0, 24, 0,
+                    source._grid_renderer.viewport_top,
+                    source._grid_renderer.viewport_bottom,
+                    source._grid_renderer.bottom_margin,
+                )
+                source._render_rail_controls()
+                source.setFocusId(source._grid_control_for_target(0, 24))
+                selected = source.controller.hero
+                original_offset = source._grid_offset
+                source._open_detail(selected)
+                self.assertEqual(source.getFocusId(), 1005)
+                source.destination = selected.action
+                original_capture = source.capture_presentation_snapshot
+
+                def capture_with_remote_deletion():
+                    snapshot = original_capture()
+                    if terminal != "ended":
+                        return snapshot
+                    history = list(snapshot.presentation_history)
+                    origin = history[-1]
+                    history[-1] = replace(
+                        origin,
+                        rails=(Rail(
+                            "files", "Files",
+                            tuple(card for card in cards if card.media_id != 24),
+                            status="content",
+                        ),),
+                    )
+                    return replace(snapshot, presentation_history=tuple(history))
+
+                source.capture_presentation_snapshot = capture_with_remote_deletion
+                windows = []
+
+                def factory(addon, **kwargs):
+                    if not windows:
+                        windows.append(source)
+                        return source
+                    restored = create_native_window(
+                        NativeAddon(), providers=Providers(),
+                        gui=mock.Mock(WindowXML=WindowXML, ListItem=ListItem),
+                        presentation_snapshot=kwargs["presentation_snapshot"],
+                    )
+                    windows.append(restored)
+                    return restored
+
+                observed = []
+
+                def waiter(destination, start_playback):
+                    observed.append(terminal)
+                    start_playback(destination)
+                    return "restore"
+
+                with mock.patch.dict("sys.modules", {"xbmc": self.builtin}):
+                    result = netflix_home.run(
+                        addon=self.addon, properties=self.properties,
+                        window_factory=factory, activation_id="a", lock_factory=self.lock,
+                        fontset_scope=self.scope, playback_waiter=waiter,
+                    )
+
+                self.assertEqual(result, selected.action)
+                self.assertEqual(observed, [terminal])
+                self.assertEqual(len(windows), 2)
+                restored = windows[1]
+                self.assertEqual(restored.screen, "files")
+                self.assertIsNone(restored.detail_card)
+                self.assertIn(restored.getFocusId(), range(5800, 5812))
+                self.assertEqual(restored.getControl(restored.getFocusId()).getHeight(), 56)
+                self.assertEqual(restored._grid_offset, original_offset)
+                if terminal == "ended":
+                    self.assertNotEqual(restored.controller.hero.media_id, 24)
+                else:
+                    self.assertEqual(restored.controller.hero.media_id, 24)
+                self.assertIsNone(restored.destination)
+                self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + selected.action + ")")
+
     def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):
         result = self.run_windows(
             [self.destination, self.destination, None], ["restore", "restore"],

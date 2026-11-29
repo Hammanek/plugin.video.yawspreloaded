@@ -998,29 +998,33 @@ class NativeWindowTests(unittest.TestCase):
                 )
 
     def test_saved_query_activation_repeats_query_without_detail_or_stale_filters(self):
-        query = replace(
-            media_card(51, "Saved", "query", ""),
-            original_title="Saved", action="", original_action="",
-        )
-        queries = ["Saved"]
-        self.providers.search_menu = lambda: Rail("search", "Search", (query,), status="content")
-        self.providers.remember_query = lambda value: queries.append(value)
-        self.window.doModal()
-        self.window.onClick(2005)
-        self.window.search_category = "stale"
-        self.window.search_sort = "stale"
+        for activation in ("card", "primary"):
+            with self.subTest(activation=activation):
+                query = replace(
+                    media_card(51, "Saved", "query", ""),
+                    original_title="Saved", action="", original_action="",
+                )
+                queries = ["Saved"]
+                self.providers.search_menu = lambda: Rail("search", "Search", (query,), status="content")
+                self.providers.remember_query = lambda value: queries.append(value)
+                window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                window.doModal()
+                window.onClick(2005)
+                window.search_category = "stale"
+                window.search_sort = "stale"
 
-        self.window.onClick(5001)
+                window.onClick(5001 if activation == "card" else 1005)
 
-        self.assertEqual(self.window.screen, "files")
-        self.assertIsNone(self.window.detail_card)
-        self.assertEqual(self.window.search_query, "Saved")
-        self.assertIsNone(self.window.search_category)
-        self.assertIsNone(self.window.search_sort)
-        self.assertEqual(queries, ["Saved"])
-        self.assertEqual(
-            self.providers.calls[-1], ("webshare", "Saved", 0, None, None),
-        )
+                self.assertEqual(window.screen, "files")
+                self.assertIsNone(window.detail_card)
+                self.assertEqual(window.search_query, "Saved")
+                self.assertIsNone(window.search_category, activation)
+                self.assertIsNone(window.search_sort, activation)
+                self.assertEqual(queries, ["Saved"])
+                self.assertEqual(
+                    self.providers.calls[-1], ("webshare", "Saved", 0, None, None), activation,
+                )
 
     def test_movie_focus_updates_metadata_without_opening_detail_or_search(self):
         self.window.doModal()

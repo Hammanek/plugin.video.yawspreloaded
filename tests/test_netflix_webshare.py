@@ -830,6 +830,25 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertIn(retry, range(5650, 5656))
         self.assertEqual(self.window.getControl(retry).getHeight(), 120)
 
+    def test_file_row_enter_preserves_play_focus_and_one_play_handoff(self):
+        self.open_file()
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.window.setFocusId(5800)
+        primary = mock.Mock(wraps=self.window._primary)
+        close_once = mock.Mock(wraps=self.window._close_once)
+        self.window._primary = primary
+        self.window._close_once = close_once
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.getFocusId(), 1005)
+        primary.assert_not_called()
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        primary.assert_called_once()
+        close_once.assert_called_once()
+        self.assertEqual(self.window.destination, self.window.detail_card.action)
+
     def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
         self.providers.following = 500
         self.providers.files = tuple(
