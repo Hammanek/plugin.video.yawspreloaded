@@ -16,6 +16,7 @@ from yawsp_app.nocturne_grid import (
     BLOCK_GAP, CARD_ROW_HEIGHT, build_grid_document, clamp_scroll,
     move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
+from yawsp_app.nocturne_session import capture_snapshot, restore_controller_model
 from yawsp_app.nocturne_operation_coordinator import (
     NOTIFICATION_CONTROL_ID,
     Intent,
@@ -110,7 +111,7 @@ class _WindowReadLifecycle:
 def create_window(
     addon, providers=None, gui=None, layout_filename="NetflixHome.xml",
     operation_coordinator=None, notification_dispatcher=None,
-    nocturne_outcome_handler=None,
+    nocturne_outcome_handler=None, presentation_snapshot=None,
 ):
     """Create one native window; dependency-built resources are closed separately."""
     if gui is None:
@@ -150,6 +151,7 @@ def create_window(
             self._grid_screen = None
             self._grid_offset = 0
             self._grid_requested_sources = set()
+            self._grid_reads_enabled = True
             self._grid_presentation = 0
             self._presentation_focus_revision = 0
             self._native_focus_id = None
@@ -925,7 +927,7 @@ def create_window(
             self._request_visible_grid_sources()
 
         def _request_visible_grid_sources(self):
-            if self.closed or self._grid_document is None:
+            if self.closed or not self._grid_reads_enabled or self._grid_document is None:
                 return
             preload = CARD_ROW_HEIGHT + BLOCK_GAP
             viewport_top = self._grid_renderer.viewport_top - preload
@@ -1457,11 +1459,15 @@ def create_window(
             self._presentation_history.clear()
             self.controller._history.clear()
 
+        def capture_presentation_snapshot(self):
+            return capture_snapshot(self)
+
         def _capture_presentation(self):
             return {
                 "focus_id": self.getFocusId(),
                 "detail_card": self.detail_card,
                 "detail_origin": self.detail_origin,
+                "detail_source_key": self._detail_source_key,
                 "season_show_card": self._season_show_card,
                 "rail_positions": dict(self._rail_positions),
                 "visible_start": self._visible_start,
@@ -1473,6 +1479,97 @@ def create_window(
                 "previous_offset": self.previous_offset,
                 "next_offset": self.next_offset,
             }
+
+        @staticmethod
+        def _snapshot_presentation_values(view):
+            return {
+                "screen": view.screen,
+                "rails": view.rails,
+                "section_index": view.section_index,
+                "card_index": view.card_index,
+                "focus_id": view.focus_id,
+                "detail_card": view.detail_card,
+                "detail_origin": view.detail_origin,
+                "detail_source_key": view.detail_source_key,
+                "season_show_card": view.season_show_card,
+                "rail_positions": dict(view.rail_positions),
+                "visible_start": view.visible_start,
+                "grid_offset": view.grid_offset,
+                "search_query": view.search_query,
+                "search_offset": view.search_offset,
+                "search_category": view.search_category,
+                "search_sort": view.search_sort,
+                "previous_offset": view.previous_offset,
+                "next_offset": view.next_offset,
+            }
+
+        def _restore_presentation_snapshot(self, snapshot):
+            current = snapshot.current
+            previous_card = current.detail_card
+            if previous_card is None and (
+                0 <= current.section_index < len(current.rails)
+                and 0 <= current.card_index < len(current.rails[current.section_index].cards)
+            ):
+                previous_card = current.rails[current.section_index].cards[current.card_index]
+            self._grid_reads_enabled = False
+            restore_controller_model(snapshot, self.controller)
+            self.screen = current.screen
+            self.detail_card = current.detail_card
+            self.detail_origin = current.detail_origin
+            self._detail_source_key = current.detail_source_key
+            self._season_show_card = current.season_show_card
+            self._rail_positions = dict(current.rail_positions)
+            self.search_query = current.search_query
+            self.search_offset = current.search_offset
+            self.search_category = current.search_category
+            self.search_sort = current.search_sort
+            self.previous_offset = current.previous_offset
+            self.next_offset = current.next_offset
+            self._presentation_history = [
+                self._snapshot_presentation_values(view)
+                for view in snapshot.presentation_history
+            ]
+            self._reset_rails(
+                self.controller.rails,
+                previous=(previous_card, current.section_index, current.card_index),
+            )
+            if previous_card is None:
+                section = min(current.section_index, len(self.controller.rails) - 1)
+                if 0 <= section < len(self.controller.rails) and self.controller.rails[section].cards:
+                    index = min(current.card_index, len(self.controller.rails[section].cards) - 1)
+                    self.controller.focus(section, index)
+                    self._rail_positions[self.controller.rails[section].key] = index
+            self._synchronize_rail_slots(start=current.visible_start)
+            self._grid_offset = clamp_scroll(
+                self._new_grid_document(), current.grid_offset,
+                self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
+            )
+            self._render_rail_controls()
+            self._active_rail_control = self._grid_control_for_target(
+                self.controller.section_index, self.controller.card_index,
+            )
+            self._update_hero()
+            requested = self._snapshot_presentation_values(current)
+            if (
+                previous_card is None and self.controller.hero is not None
+                and type(current.focus_id) is int and 1005 <= current.focus_id <= 1011
+            ):
+                requested["focus_id"] = self._active_rail_control
+            self._restore_presentation_focus(requested, current.screen)
+            if self.getFocusId() is None:
+                fallback = self._active_rail_control or (
+                    self._visible_actions[0] if self._visible_actions else 2001
+                )
+                self.setFocusId(fallback)
+                self._focus_after_actions(fallback)
+            self._grid_offset = clamp_scroll(
+                self._new_grid_document(), current.grid_offset,
+                self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
+            )
+            self._render_rail_controls()
+            self._update_hero()
+            self._grid_reads_enabled = True
+            self._request_visible_grid_sources()
 
         def _push_screen(self, name, rails=()):
             self._presentation_history.append(self._capture_presentation())
@@ -1880,6 +1977,9 @@ def create_window(
             self._controls_initialized = True
             self.getControl(1012).setLabel("")
             self.getControl(1012).setVisible(False)
+            if presentation_snapshot is not None:
+                self._restore_presentation_snapshot(presentation_snapshot)
+                return
             self._show_home()
             initial_focus = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
             if initial_focus is None and self._grid_document is not None:

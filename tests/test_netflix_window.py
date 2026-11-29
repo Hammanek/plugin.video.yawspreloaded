@@ -2476,6 +2476,41 @@ class DelayedReadWindowTests(unittest.TestCase):
         primary.assert_not_called()
         self.assertEqual(window.screen, "home")
 
+    def test_old_read_lifetime_cannot_mutate_restored_window(self):
+        source = self.make_window()
+        source.initialized = True
+        source.screen = "movies"
+        source._reset_rails([
+            Rail("popular_movies", "Movies", (media_card(1, "Retained"),), status="content"),
+            Rail("top_rated_movies", "Top", status="cold"),
+        ])
+        retained = source.hero
+        snapshot = source.capture_presentation_snapshot()
+        source.close_resources()
+
+        restored = create_native_window(
+            Addon(), providers=Providers(), gui=self.xbmcgui,
+            presentation_snapshot=snapshot,
+        )
+        self.addCleanup(restored.close_resources)
+        restored._show_home = mock.Mock(wraps=restored._show_home)
+        restored.doModal()
+        self.assertIsNot(restored._operation_coordinator, source._operation_coordinator)
+        self.assertNotEqual(restored._nocturne_generation, source._nocturne_generation)
+        self.assertIs(restored.detail_card, None)
+        self.assertIs(restored.hero, retained)
+
+        self.providers.release.set()
+        for worker in source._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        source.onFocus(59999)
+        restored.onFocus(59999)
+
+        self.assertIs(restored.hero, retained)
+        self.assertEqual(restored.controller.rails, snapshot.current.rails)
+        restored._show_home.assert_not_called()
+
     def test_webshare_window_delivery_preserves_358_and_500_card_payloads(self):
         for count in (358, 500):
             with self.subTest(count=count):
@@ -2509,6 +2544,143 @@ class DelayedReadWindowTests(unittest.TestCase):
                 self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
                 window.close_resources()
                 del self.window
+
+
+class RestoredSnapshotWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.providers = Providers()
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.addon = Addon()
+
+    def make_window(self, snapshot=None, providers=None):
+        window = create_native_window(
+            self.addon, providers=self.providers if providers is None else providers,
+            gui=self.xbmcgui,
+        ) if snapshot is None else create_native_window(
+            self.addon, providers=self.providers if providers is None else providers,
+            gui=self.xbmcgui, presentation_snapshot=snapshot,
+        )
+        self.addCleanup(window.close_resources)
+        return window
+
+    def detailed_snapshot(self):
+        source = self.make_window()
+        source.initialized = True
+        source.screen = "movies"
+        source._reset_rails([
+            Rail("popular_movies", "Movies", tuple(
+                media_card(index, "Movie {0}".format(index)) for index in range(1, 13)
+            ), status="content"),
+            Rail("top_rated_movies", "Top", tuple(
+                media_card(20 + index, "Top {0}".format(index)) for index in range(12)
+            ), status="content"),
+        ])
+        source._scroll_grid(132)
+        selected = source.controller.rails[1].cards[1]
+        focus = source._grid_control_for_target(1, 1)
+        source.setFocusId(focus)
+        original_offset = source._grid_offset
+        source._open_detail(selected)
+        source.setFocusId(1009)
+        source._grid_offset = original_offset
+        source._render_rail_controls()
+        self.assertEqual(source.detail_origin, "movies")
+        self.assertTrue(source.getControl(1009).visible)
+        return source, selected, original_offset
+
+    def test_restored_detail_card_action_grid_offset_and_back_avoid_home_initialization(self):
+        source, selected, original_offset = self.detailed_snapshot()
+        snapshot = source.capture_presentation_snapshot()
+        source.close_resources()
+
+        restored = self.make_window(snapshot)
+        restored._show_home = mock.Mock(wraps=restored._show_home)
+        restored._primary = mock.Mock(wraps=restored._primary)
+        restored.doModal()
+
+        self.assertEqual(restored.screen, "detail")
+        self.assertIs(restored.detail_card, selected)
+        self.assertEqual(restored.hero, selected)
+        self.assertEqual(restored.detail_origin, "movies")
+        self.assertEqual(restored._grid_offset, original_offset)
+        self.assertGreater(original_offset, 0)
+        self.assertEqual(restored.getFocusId(), 1009)
+        self.assertTrue(restored.getControl(1009).visible)
+        self.assertEqual((restored.controller.section_index, restored.controller.card_index), (1, 1))
+        self.assertEqual(restored._grid_renderer.slot_target(restored._active_rail_control), (1, 1))
+        self.assertTrue(all(restored.getControl(part).visible for part in range(5401, 5405)))
+        restored._show_home.assert_not_called()
+        restored._primary.assert_not_called()
+        self.assertEqual(self.providers.calls, [])
+
+        restored.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(restored.screen, "movies")
+        self.assertIs(restored.hero, selected)
+        self.assertEqual(restored._grid_offset, original_offset)
+        self.assertEqual(
+            (restored.controller.section_index, restored.controller.card_index),
+            (1, 1),
+        )
+        restored._primary.assert_not_called()
+
+    def test_missing_snapshot_media_uses_nearest_grid_target_without_activation(self):
+        source, selected, original_offset = self.detailed_snapshot()
+        snapshot = source.capture_presentation_snapshot()
+        replacement = source.controller.rails[1].cards[0]
+        current = replace(
+            snapshot.current,
+            screen="movies",
+            rails=(source.controller.rails[0], Rail(
+                "top_rated_movies", "Top", (replacement,), status="content",
+            )),
+            detail_card=None,
+            detail_source_key=None,
+            season_show_card=None,
+        )
+        source.close_resources()
+        restored = self.make_window(replace(snapshot, current=current))
+        primary = mock.Mock(wraps=restored._primary)
+        restored._primary = primary
+        restored.doModal()
+
+        self.assertEqual(restored.screen, "movies")
+        self.assertIs(restored.hero, replacement)
+        self.assertIsNot(restored.hero, selected)
+        self.assertIsNone(restored.detail_card)
+        self.assertEqual(restored._grid_offset, original_offset)
+        self.assertEqual(restored._grid_renderer.slot_target(restored.getFocusId()), (1, 0))
+        self.assertTrue(all(restored.getControl(control_id).visible for control_id in range(5401, 5405)))
+        primary.assert_not_called()
+        self.assertIsNone(restored.destination)
+
+    def test_restored_empty_and_error_collections_choose_bounded_safe_focus(self):
+        source = self.make_window()
+        source.initialized = True
+        source.screen = "queue"
+        source._reset_rails([Rail("queue", "Queue", status="content")])
+        source.setFocusId(2005)
+        snapshot = source.capture_presentation_snapshot()
+        source.close_resources()
+
+        cases = (
+            ("empty", (), 2001),
+            ("error", (Rail("queue", "Queue", status="error"),), (5650, 5656)),
+        )
+        for label, rails, expected_focus in cases:
+            with self.subTest(case=label):
+                restored_snapshot = replace(snapshot, current=replace(snapshot.current, rails=rails))
+                restored = self.make_window(restored_snapshot)
+                primary = mock.Mock(wraps=restored._primary)
+                restored._primary = primary
+                restored.doModal()
+                if isinstance(expected_focus, tuple):
+                    self.assertIn(restored.getFocusId(), range(*expected_focus))
+                    self.assertEqual(restored.getControl(restored.getFocusId()).label, "Zkusit znovu")
+                else:
+                    self.assertEqual(restored.getFocusId(), expected_focus)
+                self.assertEqual(restored.controller.rails, rails)
+                primary.assert_not_called()
+                self.assertIsNone(restored.destination)
 
 
 class PresentationInvalidationTests(unittest.TestCase):
