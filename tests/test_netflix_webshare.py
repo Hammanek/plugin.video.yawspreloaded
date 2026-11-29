@@ -549,7 +549,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.assertEqual(self.window.getControl(1009).label, "Odebrat z historie")
         self.assertEqual(self.window.getControl(1009).getWidth(), 150)
-        self.assertEqual(self.window.getControl(1009).position, (637, 335))
+        self.assertEqual(self.window.getControl(1009).position, (621, 335))
         self.window.onClick(2001)
         self.assertEqual(self.window.getControl(1009).getWidth(), 69)
         self.assertFalse(self.window.closed)
@@ -760,6 +760,113 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertTrue(self.window.getControl(1010).visible)
         self.assertTrue(self.window.getControl(1011).visible)
+
+    def test_file_list_navigation_top_retry_and_partial_rows_use_visible_targets(self):
+        self.providers.files = tuple(
+            replace(
+                file_card("file-{0}".format(index), "Dlouhý soubor 😀 {0} ".format(index) + "x" * 150),
+                original_title="Dlouhý soubor 😀 {0} ".format(index) + "x" * 150,
+                size_label="1.00GB",
+            ) for index in range(40)
+        )
+        self.open_file()
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "files")
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+
+        self.assertTrue(all(block.kind != "cards" for block in self.window._grid_document.blocks))
+        first = self.window.getControl(5800)
+        self.assertEqual(first.label, self.providers.files[0].original_title)
+        self.assertEqual(first.label2, "1.00GB")
+        self.window.setFocusId(2001)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertIn(self.window.getFocusId(), range(5800, 5812))
+
+        self.window.onAction(mock.Mock(getId=lambda: 105))
+        self.assertEqual(self.window._grid_offset, 68)
+        for _ in range(20):
+            self.window.onAction(mock.Mock(getId=lambda: 4))
+        focus = self.window.getFocusId()
+        self.assertIn(focus, range(5800, 5812))
+        self.assertEqual(self.window._grid_renderer.slot_target(focus), (0, 20))
+        self.assertEqual(self.window.getControl(focus).getHeight(), 56)
+        self.assertGreaterEqual(self.window.getControl(focus).getY(), self.window._grid_renderer.viewport_top)
+        self.assertLessEqual(
+            self.window.getControl(focus).getY() + 56,
+            self.window._grid_renderer.viewport_bottom,
+        )
+
+        offset_before_pages = self.window._grid_offset
+        self.window.onAction(mock.Mock(getId=lambda: 6))
+        self.assertGreater(self.window._grid_offset, offset_before_pages)
+        self.assertLessEqual(self.window._grid_offset, self.window._grid_renderer.max_offset)
+        focus = self.window.getFocusId()
+        self.assertIn(focus, range(5800, 5812))
+        self.assertEqual(self.window.getControl(focus).getHeight(), 56)
+        self.window.onAction(mock.Mock(getId=lambda: 5))
+        self.assertEqual(self.window._grid_offset, offset_before_pages)
+        self.assertIn(self.window.getFocusId(), range(5800, 5812))
+        expected_detail = self.window.controller.hero
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.media_id, expected_detail.media_id)
+        self.assertFalse(self.window.closed)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.window.setFocusId(5703)
+        self.window.onAction(mock.Mock(getId=lambda: 100, getPosY=lambda: 381))
+        self.assertGreater(self.window._grid_offset, 0)
+        self.assertLess(self.window._grid_offset, self.window._grid_renderer.max_offset)
+        primary.assert_not_called()
+
+        self.providers.webshare_search = mock.Mock(side_effect=WebshareError("offline"))
+        self.open_search()
+        self.providers.runtime.answer = "Retry"
+        self.window.onClick(5001)
+        self.window.setFocusId(2001)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        retry = self.window.getFocusId()
+        self.assertIn(retry, range(5650, 5656))
+        self.assertEqual(self.window.getControl(retry).getHeight(), 120)
+
+    def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
+        self.providers.following = 500
+        self.providers.files = tuple(
+            replace(file_card("file-{0}".format(index)), size_label="1.00GB")
+            for index in range(1, 4)
+        )
+        self.open_file()
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.window._apply_grid_target((0, 1))
+        self.window.setFocusId(self.window._grid_control_for_target(0, 1))
+        expected = self.window.controller.hero
+
+        self.window.onClick(1010)
+        self.assertEqual(self.window.search_offset, 500)
+        self.window.onClick(1011)
+        self.assertEqual(self.window.search_offset, 0)
+        self.assertEqual(
+            (self.window.controller.hero.media, self.window.controller.hero.media_id),
+            (expected.media, expected.media_id),
+        )
+        focus = self.window._grid_control_for_target(
+            self.window.controller.section_index, self.window.controller.card_index,
+        )
+        self.assertIn(focus, range(5800, 5812))
+        self.assertEqual(self.window.getControl(focus).label, expected.original_title)
+        self.assertEqual(self.window.getControl(focus).label2, "1.00GB")
+
+        self.window.setFocusId(focus)
+        self.window.onClick(focus)
+        self.assertEqual(self.window.detail_card.media_id, expected.media_id)
+        self.assertIsNone(self.window.destination)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.window.controller.hero.media_id, expected.media_id)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.window.search_offset, 500)
 
     def test_back_between_result_pages_restores_the_page_offsets_and_retry_arguments(self):
         self.providers.following = 500

@@ -14,7 +14,7 @@ from yawsp_app.netflix_data import CATALOG_LABEL_IDS, WATCHLIST_LABEL_IDS, Card,
 from yawsp_app.netflix_grid_view import NativeGridRenderer
 from yawsp_app import nocturne_action_layout as action_layout
 from yawsp_app.nocturne_grid import (
-    BLOCK_GAP, CARD_ROW_HEIGHT, build_grid_document, clamp_scroll,
+    BLOCK_GAP, CARD_ROW_HEIGHT, FILE_ROW_HEIGHT, build_grid_document, clamp_scroll,
     move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
 from yawsp_app.nocturne_session import capture_snapshot, restore_controller_model
@@ -38,6 +38,7 @@ _SOURCES = (
     "top_rated_movies",
     "top_rated_shows",
 )
+_GRID_CONTROL_IDS = tuple(range(5600, 5636)) + tuple(range(5650, 5656)) + tuple(range(5800, 5812))
 _NAVIGATION = {
     2001: "home",
     2002: "movies",
@@ -467,7 +468,7 @@ def create_window(
             else:
                 card = 0
             return next((
-                control_id for control_id in list(range(5600, 5636)) + list(range(5650, 5656))
+                control_id for control_id in _GRID_CONTROL_IDS
                 if self._grid_renderer.slot_target(control_id) == (section, card)
             ), None)
 
@@ -876,6 +877,7 @@ def create_window(
                 tuple(self.controller.rails[index] for index in indices),
                 hero_bottom,
                 sections=tuple(indices),
+                file_rows=self.screen == "files",
             )
 
         def _position_grid_hero(self):
@@ -962,7 +964,7 @@ def create_window(
         def _grid_slot_fully_visible(self, control_id):
             return (
                 self._grid_renderer.slot_target(control_id) is not None
-                and self.getControl(control_id).getHeight() == CARD_ROW_HEIGHT
+                and self.getControl(control_id).getHeight() == self._grid_renderer.slot_height(control_id)
             )
 
         def _grid_selection_visible(self):
@@ -994,7 +996,7 @@ def create_window(
 
             candidates = [
                 (control_id, self._grid_renderer.slot_target(control_id))
-                for control_id in list(range(5600, 5636)) + list(range(5650, 5656))
+                for control_id in _GRID_CONTROL_IDS
                 if self._grid_slot_fully_visible(control_id)
                 and self._rail_has_action(self._grid_renderer.slot_target(control_id)[0])
             ]
@@ -1239,7 +1241,7 @@ def create_window(
             previous_grid_target = self._grid_renderer.slot_target(previous_focus)
             previous_was_grid = (
                 self._active_rail_control == previous_focus
-                or 5600 <= previous_focus <= 5635 or 5650 <= previous_focus <= 5655
+                or previous_focus in _GRID_CONTROL_IDS
             )
             selected_target = (self.controller.section_index, self.controller.card_index)
             if previous_grid_target is not None:
@@ -1268,7 +1270,7 @@ def create_window(
                     target = None
                 if target is None:
                     target = next(
-                        (control_id for control_id in list(range(5600, 5636)) + list(range(5650, 5656))
+                        (control_id for control_id in _GRID_CONTROL_IDS
                          if self._grid_renderer.slot_target(control_id) is not None
                          and self._rail_has_action(self._grid_renderer.slot_target(control_id)[0])),
                         2001,
@@ -1535,7 +1537,7 @@ def create_window(
         def _restore_presentation_snapshot(self, snapshot):
             current = snapshot.current
             grid_focus = type(current.focus_id) is int and (
-                5600 <= current.focus_id <= 5635 or 5650 <= current.focus_id <= 5655
+                current.focus_id in _GRID_CONTROL_IDS
             )
             previous_card = current.detail_card
             if previous_card is None and (
@@ -2038,7 +2040,7 @@ def create_window(
                 initial_focus = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
             if initial_focus is None:
                 initial_focus = next((
-                    control_id for control_id in list(range(5600, 5636)) + list(range(5650, 5656))
+                    control_id for control_id in _GRID_CONTROL_IDS
                     if self._grid_renderer.slot_target(control_id) is not None
                     and self._rail_has_action(self._grid_renderer.slot_target(control_id)[0])
                 ), None)
@@ -2084,7 +2086,7 @@ def create_window(
                 return
             if action_id in (5, 6, 104, 105):
                 if action_id in (104, 105):
-                    delta = CARD_ROW_HEIGHT + BLOCK_GAP
+                    delta = (FILE_ROW_HEIGHT if self.screen == "files" else CARD_ROW_HEIGHT) + BLOCK_GAP
                     if action_id == 104:
                         delta = -delta
                 else:
@@ -2164,7 +2166,7 @@ def create_window(
             if controlId == 2008:
                 self._open_settings()
                 return
-            if 5600 <= controlId <= 5635 or 5650 <= controlId <= 5655:
+            if controlId in _GRID_CONTROL_IDS:
                 if self.screen in ("seasons", "episodes") and not self.controller.rails[0].cards:
                     return
                 card = self._retry_or_focus(controlId)

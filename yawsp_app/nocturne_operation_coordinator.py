@@ -529,7 +529,7 @@ def _clone(value):
             plot=value.plot,
             art={key: _clone(item) for key, item in value.art.items()}, action=value.action,
             original_action=value.original_action, season=value.season,
-            episode=value.episode, duration=value.duration,
+            episode=value.episode, duration=value.duration, size_label=value.size_label,
         )
     if _is_frozen_record(value):
         return replace(value, **{

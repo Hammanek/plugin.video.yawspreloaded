@@ -2870,6 +2870,63 @@ class RestoredSnapshotWindowTests(unittest.TestCase):
         primary.assert_not_called()
         self.assertIsNone(restored.destination)
 
+    def test_file_restore_and_late_result_use_generation_and_nearest_visible_fallback(self):
+        source = self.make_window()
+        source.initialized = True
+        source.screen = "files"
+        cards = tuple(
+            replace(
+                media_card(index, "File {0} 😀 ".format(index) + "x" * 140, "file", BASE + "?action=play&ident=file-{0}".format(index)),
+                original_title="File {0} 😀 ".format(index) + "x" * 140,
+                size_label="1.00GB",
+            ) for index in range(40)
+        )
+        source._reset_rails([Rail("files", "Files", cards, status="content")])
+        source._grid_offset = scroll_to_target(
+            source._grid_document, 0, 24, 0,
+            source._grid_renderer.viewport_top, source._grid_renderer.viewport_bottom,
+            source._grid_renderer.bottom_margin,
+        )
+        source._render_rail_controls()
+        source.setFocusId(source._grid_control_for_target(0, 24))
+        selected = source.controller.hero
+        self.assertEqual(selected.media_id, 24)
+        self.assertGreater(source._grid_offset, 0)
+        snapshot = source.capture_presentation_snapshot()
+        source_coordinator = source._operation_coordinator
+        current = replace(
+            snapshot.current,
+            rails=(Rail("files", "Files", tuple(card for card in cards if card.media_id != 24), status="content"),),
+            detail_card=None,
+            detail_source_key=None,
+            season_show_card=None,
+        )
+        source.close_resources()
+
+        restored = self.make_window(replace(snapshot, current=current))
+        primary = mock.Mock(wraps=restored._primary)
+        restored._primary = primary
+        restored.doModal()
+        self.assertIsNot(restored._operation_coordinator, source_coordinator)
+
+        from yawsp_app.nocturne_operation_coordinator import Intent, Outcome
+        source_coordinator.submit(Outcome(
+            Intent(999, 1, "webshare_search", ("stale", 0, None, None, "Stale")),
+            (Rail("files", "Stale", status="content"), None, None), (),
+        ))
+
+        focus = restored.getFocusId()
+        self.assertIn(focus, range(5800, 5812))
+        self.assertEqual(restored.controller.rails, current.rails)
+        self.assertNotEqual(restored.controller.hero.media_id, 24)
+        self.assertEqual(restored.getControl(focus).getHeight(), 56)
+        self.assertGreaterEqual(restored.getControl(focus).getY(), restored._grid_renderer.viewport_top)
+        self.assertLessEqual(restored.getControl(focus).getY() + 56, restored._grid_renderer.viewport_bottom)
+        self.assertTrue(all(restored.getControl(control_id).visible for control_id in range(5401, 5405)))
+        self.assertEqual(restored.controller.rails, current.rails)
+        primary.assert_not_called()
+        self.assertIsNone(restored.destination)
+
     def test_restored_empty_and_error_collections_choose_bounded_safe_focus(self):
         source = self.make_window()
         source.initialized = True
