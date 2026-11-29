@@ -21,7 +21,7 @@ class NaturalNocturneTextTests(unittest.TestCase):
         title = window.getControl(1002)
         self.assertTrue(title.visible)
         self.assertEqual(title.label, "Tiché místo")
-        self.assertEqual(window.getControl(1009).position, (199, 350))
+        self.assertEqual(window.getControl(1009).position, (199, 333))
         self.assertFalse(hasattr(window, "_tracked_title_metrics"))
 
     def test_watch_progress_kicker_is_absent(self):

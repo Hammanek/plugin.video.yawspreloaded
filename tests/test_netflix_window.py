@@ -584,13 +584,13 @@ class NativeWindowTests(unittest.TestCase):
         self.assertIn("backdrop-1", self.window.getControl(1001).image)
         self.assertEqual(self.window.getControl(5001).size(), 2)
         self.assertTrue(self.window.getControl(5401).visible)
-        self.assertEqual(self.window.getControl(5401).position, (34, 439))
+        self.assertEqual(self.window.getControl(5401).position, (34, 422))
         self.assertEqual((self.window.getControl(5401).getWidth(), self.window.getControl(5401).getHeight()), (190, 2))
         self.assertEqual(self.window.getControl(5401).position[0], self.window.getControl(5403).position[0] + self.window.getControl(5403).getWidth())
         self.assertEqual(self.window.getControl(5401).position[0] + self.window.getControl(5401).getWidth(), self.window.getControl(5404).position[0])
-        self.assertEqual(self.window.getControl(5402).position, (34, 557))
-        self.assertEqual(self.window.getControl(5403).position, (32, 439))
-        self.assertEqual(self.window.getControl(5404).position, (224, 439))
+        self.assertEqual(self.window.getControl(5402).position, (34, 540))
+        self.assertEqual(self.window.getControl(5403).position, (32, 422))
+        self.assertEqual(self.window.getControl(5404).position, (224, 422))
 
     def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
@@ -611,9 +611,9 @@ class NativeWindowTests(unittest.TestCase):
         self.window.getControl(5001).selectItem(1)
         self.window.onFocus(5001)
         self.assertEqual(self.window.controller.hero.title, "Beta")
-        self.assertEqual(self.window.getControl(5401).position, (238, 439))
+        self.assertEqual(self.window.getControl(5401).position, (238, 422))
         self.window.onFocus(2001)
-        self.assertEqual(self.window.getControl(5401).position, (238, 439))
+        self.assertEqual(self.window.getControl(5401).position, (238, 422))
         self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
 
         self.window.getControl(5001).selectItem(0)
@@ -800,7 +800,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.getControl(5001).selectItem(5)
         self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getControl(5401).position, (1056, 439))
+        self.assertEqual(self.window.getControl(5401).position, (1056, 422))
 
     def test_native_click_and_select_action_open_one_detail(self):
         self.window.doModal()
@@ -848,9 +848,9 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.onClick(2004)
         self.assertEqual(self.window._visible_actions, [1005, 1008, 1009])
-        self.assertEqual(self.window.getControl(1005).position, (32, 352))
-        self.assertEqual(self.window.getControl(1008).position, (213, 352))
-        self.assertEqual(self.window.getControl(1009).position, (296, 352))
+        self.assertEqual(self.window.getControl(1005).position, (32, 335))
+        self.assertEqual(self.window.getControl(1008).position, (213, 335))
+        self.assertEqual(self.window.getControl(1009).position, (296, 335))
         self.window.setFocusId(1005)
         self.window.onAction(mock.Mock(getId=lambda: 2))
         self.assertEqual(self.window.getFocusId(), 1008)
@@ -882,7 +882,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(5001)
         self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
         for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1009, 573)):
-            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 352))
+            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 335))
 
     def test_show_opens_seasons_then_canonical_episode_search(self):
         self.window.doModal()
@@ -2173,8 +2173,28 @@ class PresentationInvalidationTests(unittest.TestCase):
         reset.assert_called_once_with()
         title.assert_called_once_with("One")
 
+    def test_focus_frame_uses_native_visible_column_after_horizontal_scroll(self):
+        rail = Rail(
+            "watchlist_movies", "Movies",
+            tuple(media_card(index, "Movie {0}".format(index)) for index in range(8)),
+            status="content",
+        )
+        self.install_rail(rail)
+        self.window.initialized = True
+        self.window.getControl(5001).selectItem(6)
+        info = mock.Mock()
+        info.getInfoLabel.side_effect = lambda label: (
+            "2" if label == "Container(5001).Column" else ""
+        )
+        with mock.patch.dict("sys.modules", {"xbmc": info}):
+            self.window._sync_focus(5001)
+
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 6))
+        self.assertEqual(self.window.getControl(5401).position, (443, 422))
+        self.assertEqual(self.window.getControl(5402).position, (443, 540))
+
     def test_three_row_hero_reserve_reflows_all_content_without_layout_timer(self):
-        for layout_filename, offset in (("NetflixHome.xml", 23), ("NetflixFontsetHome.xml", 21)):
+        for layout_filename, offset in (("NetflixHome.xml", 6), ("NetflixFontsetHome.xml", 4)):
             with self.subTest(layout=layout_filename), mock.patch("yawsp_app.netflix_window.threading.Timer") as timer:
                 window = create_window(
                     self.addon, providers=Providers(), gui=self.xbmcgui,
@@ -2289,7 +2309,7 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(widths, {1005: 175, 1006: 174, 1007: 174, 1008: 77, 1009: 69, 1010: 150, 1011: 140})
         self.assertEqual(text_widths, {1005: 113, 1006: 146, 1007: 146, 1008: 49, 1009: 41, 1010: 122, 1011: 112})
         self.assertEqual(offsets, {1005: 30, 1006: 0, 1007: 0, 1008: 0, 1009: 0, 1010: 0, 1011: 0})
-        self.assertEqual(positions, {1005: (32, 352), 1006: (213, 352), 1007: (393, 352), 1009: (573, 352)})
+        self.assertEqual(positions, {1005: (32, 335), 1006: (213, 335), 1007: (393, 335), 1009: (573, 335)})
         self.assertEqual(labels[1005], "Najít na Webshare")
         self.assertFalse(visibility[1013])
         for control_id in actions:
@@ -2297,8 +2317,8 @@ class PresentationInvalidationTests(unittest.TestCase):
             self.assertEqual(control.getWidth(), widths[control_id])
             self.assertGreaterEqual(control.getWidth(), text_widths[control_id])
             self.assertEqual(control.position, positions[control_id])
-        self.assertIn((1005, 175, 113, 30, (32, 352)), signature[2])
-        self.assertIn((1009, 69, 41, 0, (573, 352)), signature[2])
+        self.assertIn((1005, 175, 113, 30, (32, 335)), signature[2])
+        self.assertIn((1009, 69, 41, 0, (573, 335)), signature[2])
 
     def test_metric_change_invalidates_complete_action_signature_before_writes(self):
         from yawsp_app import nocturne_action_layout
@@ -2313,7 +2333,7 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertNotEqual(first[0], second[0])
         self.assertEqual(second[4][1005], 182)
         self.assertEqual(second[5][1005], 120)
-        self.assertEqual(second[7][1006], (220, 352))
+        self.assertEqual(second[7][1006], (220, 335))
 
     def test_action_output_invalidates_for_queue_origin_and_paging(self):
         from tests.test_netflix_webshare import file_card
@@ -2403,20 +2423,20 @@ class ResourceShapeTests(unittest.TestCase):
         from pathlib import Path
         root = ET.parse(str(Path(__file__).resolve().parents[1] / "resources/skins/default/720p/NetflixHome.xml")).getroot()
         self.assertEqual(root.find(".//control[@id='1002']").findtext("font"), "font52_title")
-        self.assertEqual(root.find(".//control[@id='1002']").findtext("posy"), "190")
+        self.assertEqual(root.find(".//control[@id='1002']").findtext("posy"), "173")
         kicker = root.find(".//control[@id='1012']")
         self.assertIsNotNone(kicker)
-        self.assertEqual(kicker.findtext("posy"), "169")
+        self.assertEqual(kicker.findtext("posy"), "152")
         self.assertEqual(kicker.get("id"), "1012")
         self.assertEqual(kicker.findtext("visible"), "false")
         self.assertEqual(kicker.findtext("font"), "font_flag")
         self.assertEqual(kicker.findtext("textcolor"), "FFB5B5B5")
         self.assertEqual(root.find(".//control[@id='1003']").findtext("font"), "font_flag")
         self.assertEqual(root.find(".//control[@id='1003']").findtext("textcolor"), "FFCDCDCD")
-        self.assertEqual(root.find(".//control[@id='1003']").findtext("posy"), "254")
+        self.assertEqual(root.find(".//control[@id='1003']").findtext("posy"), "237")
         self.assertEqual(root.find(".//control[@id='1004']").findtext("font"), "font_flag")
         self.assertEqual(root.find(".//control[@id='1004']").findtext("textcolor"), "FFA7A7A7")
-        self.assertEqual(root.find(".//control[@id='1004']").findtext("posy"), "282")
+        self.assertEqual(root.find(".//control[@id='1004']").findtext("posy"), "265")
         self.assertEqual(root.find(".//control[@id='1004']").findtext("width"), "535")
         navigation = []
         for control_id in range(2001, 2006):
@@ -2431,9 +2451,9 @@ class ResourceShapeTests(unittest.TestCase):
         for control_id in (5001, 5002, 5003, 5004, 5005, 5006):
             control = root.find(".//control[@id='{0}']".format(control_id))
             self.assertEqual(control.findtext("posx"), "32")
-        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["439", "599"])
-        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["408", "567"])
-        self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "352")
+        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["422", "582"])
+        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["391", "550"])
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "335")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("width"), "175")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("height"), "36")
         self.assertEqual(root.find(".//control[@id='1005']/texturenofocus").get("border"), "4")
@@ -2448,7 +2468,7 @@ class ResourceShapeTests(unittest.TestCase):
         self.assertEqual(root.find(".//control[@id='2005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30463]")
         play_icon = next((control for control in root.findall(".//control") if (control.findtext("texture") or "").endswith("/play-dark.png")), None)
         self.assertIsNotNone(play_icon)
-        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["46", "365", "8", "10"])
+        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["46", "348", "8", "10"])
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         self.assertTrue((resources / "media/play-dark.png").is_file())
 
@@ -2456,10 +2476,10 @@ class ResourceShapeTests(unittest.TestCase):
         from pathlib import Path
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         geometry = {
-            5401: ("34", "439", "190", "2"),
-            5402: ("34", "557", "190", "2"),
-            5403: ("32", "439", "2", "120"),
-            5404: ("224", "439", "2", "120"),
+            5401: ("34", "422", "190", "2"),
+            5402: ("34", "540", "190", "2"),
+            5403: ("32", "422", "2", "120"),
+            5404: ("224", "422", "2", "120"),
         }
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):

@@ -45,21 +45,21 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         minimum = math.ceil(18 * 1.136 * 2)
         maximum = math.ceil(18 * 1.136 * 3)
         self.assertEqual((minimum, maximum), (41, 62))
-        self.assertEqual(plot.findtext("posy"), "278")
+        self.assertEqual(plot.findtext("posy"), "261")
         self.assertEqual(plot.findtext("height"), "auto")
         self.assertEqual(plot.find("height").get("min"), str(minimum))
         self.assertEqual(plot.find("height").get("max"), str(maximum))
         self.assertIsNotNone(plot.find("autoscroll"))
-        self.assertEqual(paired.find(".//control[@id='1005']").findtext("posy"), "350")
+        self.assertEqual(paired.find(".//control[@id='1005']").findtext("posy"), "333")
 
         classic = ET.parse(str(layouts / "NetflixHome.xml")).getroot()
         classic_plot = classic.find(".//control[@id='1004']")
-        self.assertEqual(classic_plot.findtext("posy"), "282")
+        self.assertEqual(classic_plot.findtext("posy"), "265")
         self.assertEqual(classic_plot.findtext("height"), "auto")
         self.assertEqual(classic_plot.find("height").get("min"), "45")
         self.assertEqual(classic_plot.find("height").get("max"), "68")
         self.assertIsNotNone(classic_plot.find("autoscroll"))
-        self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "352")
+        self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "335")
         for textbox in (plot, classic_plot):
             autoscroll = textbox.find("autoscroll")
             self.assertEqual(autoscroll.text, "true")
@@ -123,7 +123,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 icon = root.find(".//control[@id='1013']")
                 self.assertIsNotNone(icon)
                 self.assertEqual(icon.findtext("visible"), "Control.IsVisible(1005)")
-                expected_y = "363" if filename == "NetflixFontsetHome.xml" else "365"
+                expected_y = "346" if filename == "NetflixFontsetHome.xml" else "348"
                 self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("46", expected_y, "8", "10"))
 
     def test_navigation_focus_uses_existing_nocturne_geometry_not_red_outline(self):
@@ -138,12 +138,12 @@ class PairedFontsetLayoutTests(unittest.TestCase):
 
     def test_hero_block_has_requested_gap_above_watchlist(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
-            offset = 21 if filename == "NetflixFontsetHome.xml" else 23
+            offset = 4 if filename == "NetflixFontsetHome.xml" else 6
             expected = {
-                1012: "169", 5101: str(385 + offset), 5102: str(544 + offset),
-                1003: "253" if filename == "NetflixFontsetHome.xml" else "254",
-                1004: "278" if filename == "NetflixFontsetHome.xml" else "282",
-                1002: "187" if filename == "NetflixFontsetHome.xml" else "190",
+                1012: "152", 5101: str(385 + offset), 5102: str(544 + offset),
+                1003: "236" if filename == "NetflixFontsetHome.xml" else "237",
+                1004: "261" if filename == "NetflixFontsetHome.xml" else "265",
+                1002: "170" if filename == "NetflixFontsetHome.xml" else "173",
             }
             with self.subTest(layout=filename):
                 root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
@@ -163,9 +163,9 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         window._rail_slots = {5001: 0, 5002: 1}
         window._render_rail_controls()
         for control_id in (5101, 5301):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 408))
+            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 391))
         for control_id in (5102, 5302):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 567))
+            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 550))
 
     def test_more_links_use_readable_active_text_color(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
@@ -196,9 +196,9 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         paired_ids = [control.get("id") for control in paired.findall(".//control")]
         self.assertEqual(original_ids, [identifier for identifier in paired_ids if identifier in original_ids])
         body = paired.find(".//control[@id='1003']")
-        self.assertEqual((body.findtext("font"), body.findtext("posy")), ("nocturne_body", "253"))
+        self.assertEqual((body.findtext("font"), body.findtext("posy")), ("nocturne_body", "236"))
         plot = paired.find(".//control[@id='1004']")
-        self.assertEqual((plot.findtext("font"), plot.findtext("posy"), plot.findtext("width")), ("nocturne_plot", "278", "420"))
+        self.assertEqual((plot.findtext("font"), plot.findtext("posy"), plot.findtext("width")), ("nocturne_plot", "261", "420"))
         self.assertEqual(paired.find(".//control[@id='1012']/font").text, "nocturne_caption")
         self.assertEqual(paired.find(".//control[@id='1002']/font").text, "font52_title")
         for identifier in range(1005, 1012):

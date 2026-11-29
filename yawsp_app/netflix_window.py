@@ -837,8 +837,18 @@ def create_window(
                 return
             if rail.cards and rail.cards[selected] is not self.controller.hero:
                 return
+            visible_column = selected
+            try:
+                import xbmc
+                native_column = xbmc.getInfoLabel(
+                    "Container({0}).Column".format(control_id)
+                )
+                if native_column:
+                    visible_column = int(native_column)
+            except (ImportError, TypeError, ValueError):
+                pass
             frame_x = (32, 236, 441, 645, 849, 1054)
-            x = frame_x[min(selected, 5)]
+            x = frame_x[min(visible_column, 5)]
             y = action_layout.plot_reflow_offset(self._action_layout_family) + (416 if position == 0 else 576)
             for part_id, (dx, dy, width, height) in {
                 5401: (2, 0, 190, 2),
@@ -851,7 +861,6 @@ def create_window(
                 part.setWidth(width)
                 part.setHeight(height)
                 part.setVisible(True)
-
         def _is_queued(self, card):
             return self._queue_membership is not None and str(card.media_id) in self._queue_membership
 

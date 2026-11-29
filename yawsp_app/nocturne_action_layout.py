@@ -16,7 +16,7 @@ PLOT_HEIGHT = {"default": (45, 68), "nocturne": (41, 62)}
 def plot_reflow_offset(layout_family):
     """Reserve exactly three native text rows below the two-row short baseline."""
     minimum, maximum = PLOT_HEIGHT[layout_family]
-    return maximum - minimum
+    return maximum - minimum - 17
 
 ACTION_GAP = 6
 PRIMARY_TEXT_OFFSET_X = 30
