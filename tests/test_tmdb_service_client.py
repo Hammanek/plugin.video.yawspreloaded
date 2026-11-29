@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.json_cache import AtomicJsonCache
@@ -672,11 +673,34 @@ class RealStoreTests(unittest.TestCase):
         return "%032x" % next(self.identifiers)
 
     def manifest(self):
-        with open(
-            os.path.join(self.root, "tmdb_service_state", "manifest.json"),
-            encoding="utf-8",
-        ) as handle:
-            return json.load(handle)
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                with open(
+                    os.path.join(self.root, "tmdb_service_state", "manifest.json"),
+                    encoding="utf-8",
+                ) as handle:
+                    return json.load(handle)
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+
+    def test_manifest_read_retries_transient_windows_sharing_violation(self):
+        original_open = open
+        attempts = []
+
+        def transient_lock(*args, **kwargs):
+            attempts.append((args, kwargs))
+            if len(attempts) == 1:
+                raise PermissionError(13, "simulated Windows sharing violation")
+            return original_open(*args, **kwargs)
+
+        with mock.patch("builtins.open", new=transient_lock):
+            document = self.manifest()
+
+        self.assertIn("jobs", document)
+        self.assertEqual(len(attempts), 2)
 
     def wait_for_waiters(self, count):
         deadline = time.monotonic() + 5
