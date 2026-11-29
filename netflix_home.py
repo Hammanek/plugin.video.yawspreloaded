@@ -49,10 +49,15 @@ def _accepts_keyword(factory, name):
         parameters = inspect.signature(factory).parameters.values()
     except (TypeError, ValueError):
         return False
-    return any(
-        parameter.kind == inspect.Parameter.VAR_KEYWORD or parameter.name == name
-        for parameter in parameters
-    )
+    for parameter in parameters:
+        if parameter.name == name:
+            return parameter.kind in (
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.KEYWORD_ONLY,
+            )
+        if parameter.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return False
 
 
 def _accepts_layout_filename(factory):

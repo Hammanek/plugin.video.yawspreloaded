@@ -1,5 +1,6 @@
 """Nocturne WindowXML: focus-driven hero, independent rails and media details."""
 
+import math
 import threading
 
 try:
@@ -891,7 +892,7 @@ def create_window(
             for control_id, (x, y) in positions.items():
                 self.getControl(control_id).setPosition(x, y - offset)
             for control_id, height in heights.items():
-                y -= offset
+                y = positions[control_id][1] - offset
                 fully_visible = viewport_top <= y and y + height <= viewport_bottom
                 if control_id == 1002:
                     fully_visible = fully_visible and bool(self._hero_signature and self._hero_signature[1])
@@ -1046,13 +1047,16 @@ def create_window(
         def _pointer_y(self, action):
             get_y = getattr(action, "getPosY", None)
             value = get_y() if callable(get_y) else None
-            if type(value) in (int, float):
+            if type(value) in (int, float) and math.isfinite(value):
                 self._grid_pointer_y = value
             elif self._grid_pointer_y is None:
                 import xbmc
-                value = xbmc.getInfoLabel("System.Pointer(y)")
-                if type(value) in (int, float):
-                    self._grid_pointer_y = value
+                try:
+                    value = float(xbmc.getInfoLabel("System.Pointer(y)"))
+                except (TypeError, ValueError, OverflowError):
+                    value = None
+                if value is not None and math.isfinite(value):
+                    self._grid_pointer_y = int(value)
             return self._grid_pointer_y
 
         def _update_focus_frame(self, control_id):
@@ -1272,6 +1276,30 @@ def create_window(
                 target = 2001
             if target != previous_focus:
                 self.setFocusId(target)
+
+        def _cta_fully_visible(self, control_id):
+            y = self.getControl(control_id).getY()
+            return (
+                self._grid_renderer.viewport_top <= y
+                and y + self.getControl(control_id).getHeight() <= self._grid_renderer.viewport_bottom
+            )
+
+        def _enter_grid_from_navigation(self):
+            self._reconcile_grid_focus(1)
+
+        def _navigate_from_more(self, control_id, direction):
+            if direction == 3 and self._visible_actions and self._cta_fully_visible(self._visible_actions[0]):
+                self.setFocusId(self._visible_actions[0])
+                return
+            if direction == 4:
+                section = self._grid_renderer.more_target(control_id)
+                if section is not None and self._rail_has_action(section):
+                    target = self._grid_control_for_target(section)
+                    if target is not None:
+                        self._active_rail_control = target
+                        self.setFocusId(target)
+                        return
+            self._reconcile_grid_focus(1 if direction == 4 else -1)
 
         def _step_actions(self, control_id, action_id):
             if control_id not in range(1005, 1012) or action_id not in (1, 2) or not self._visible_actions:
@@ -1505,6 +1533,9 @@ def create_window(
 
         def _restore_presentation_snapshot(self, snapshot):
             current = snapshot.current
+            grid_focus = type(current.focus_id) is int and (
+                5600 <= current.focus_id <= 5635 or 5650 <= current.focus_id <= 5655
+            )
             previous_card = current.detail_card
             if previous_card is None and (
                 0 <= current.section_index < len(current.rails)
@@ -1545,11 +1576,24 @@ def create_window(
                 self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
             )
             self._render_rail_controls()
+            if grid_focus:
+                self._grid_offset = scroll_to_target(
+                    self._grid_document,
+                    self.controller.section_index, self.controller.card_index,
+                    self._grid_offset,
+                    self._grid_renderer.viewport_top,
+                    self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
+                )
+                self._render_rail_controls()
             self._active_rail_control = self._grid_control_for_target(
                 self.controller.section_index, self.controller.card_index,
             )
             self._update_hero()
             requested = self._snapshot_presentation_values(current)
+            if grid_focus and self._active_rail_control is not None and self._rail_has_action(
+                self.controller.section_index,
+            ):
+                requested["focus_id"] = self._active_rail_control
             if (
                 previous_card is None and self.controller.hero is not None
                 and type(current.focus_id) is int and 1005 <= current.focus_id <= 1011
@@ -1562,10 +1606,11 @@ def create_window(
                 )
                 self.setFocusId(fallback)
                 self._focus_after_actions(fallback)
-            self._grid_offset = clamp_scroll(
-                self._new_grid_document(), current.grid_offset,
-                self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
-            )
+            if not grid_focus:
+                self._grid_offset = clamp_scroll(
+                    self._new_grid_document(), current.grid_offset,
+                    self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
+                )
             self._render_rail_controls()
             self._update_hero()
             self._grid_reads_enabled = True
@@ -2056,6 +2101,12 @@ def create_window(
             if action_id in (1, 2, 3, 4, 9, 10, 92):
                 self._native_select_control = None
             if self._step_actions(self.getFocusId(), action_id):
+                return
+            if 2001 <= self.getFocusId() <= 2008 and action_id == 4:
+                self._enter_grid_from_navigation()
+                return
+            if 5301 <= self.getFocusId() <= 5306 and action_id in (3, 4):
+                self._navigate_from_more(self.getFocusId(), action_id)
                 return
             if action_id in (9, 10, 92):
                 destination = self.controller.back()

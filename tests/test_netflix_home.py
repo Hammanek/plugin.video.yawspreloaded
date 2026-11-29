@@ -375,6 +375,40 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.assertEqual(self.factory_snapshots, [])
         self.builtin.executebuiltin.assert_not_called()
 
+    def test_positional_only_factory_does_not_claim_snapshot_compatibility(self):
+        windows = []
+        destination = self.destination
+
+        class Window:
+            def doModal(self):
+                return None
+
+            def capture_presentation_snapshot(self):
+                return object()
+
+            def close_resources(self):
+                return None
+
+        Window.destination = destination
+
+        def factory(addon, presentation_snapshot=None, /, **kwargs):
+            self.assertNotIn("presentation_snapshot", kwargs)
+            windows.append(Window())
+            return windows[-1]
+
+        waiter = mock.Mock(return_value="restore")
+        with mock.patch.dict("sys.modules", {"xbmc": self.builtin}):
+            result = netflix_home.run(
+                addon=self.addon, properties=self.properties,
+                window_factory=factory, activation_id="a", lock_factory=self.lock,
+                fontset_scope=self.scope, playback_waiter=waiter,
+            )
+
+        self.assertEqual(result, destination)
+        self.assertEqual(len(windows), 1)
+        waiter.assert_not_called()
+        self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + destination + ")")
+
     def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):
         result = self.run_windows(
             [self.destination, self.destination, None], ["restore", "restore"],

@@ -148,6 +148,9 @@ class Control:
     def getWidth(self):
         return self.width
 
+    def getY(self):
+        return self.position[1]
+
     def setHeight(self, value):
         self.height = value
 
@@ -1843,6 +1846,27 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(native.hero.title, "Native position")
         self.assertEqual(native._grid_offset, 0)
 
+    def test_scrolled_hero_visibility_is_independent_for_each_control(self):
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                window = create_native_window(
+                    Addon(), providers=Providers(), gui=self.xbmcgui, layout_filename=filename,
+                )
+                self.addCleanup(window.close_resources)
+                window.initialized = True
+                window._reset_rails([Rail(
+                    "popular_movies", "Movies", (media_card(1, "Scrolled hero"),), status="content",
+                )])
+                window._grid_offset = 160
+                window._position_grid_hero()
+
+                self.assertEqual(window.getControl(1002).getY(), (170 if filename == "NetflixFontsetHome.xml" else 173) - 160)
+                self.assertFalse(window.getControl(1002).visible)
+                self.assertEqual(window.getControl(1003).getY(), (236 if filename == "NetflixFontsetHome.xml" else 237) - 160)
+                self.assertTrue(window.getControl(1003).visible)
+                self.assertEqual(window.getControl(1004).getY(), (261 if filename == "NetflixFontsetHome.xml" else 265) - 160)
+                self.assertTrue(window.getControl(1004).visible)
+
     def test_reopening_current_screen_requests_each_visible_cold_source_once(self):
         self.window.doModal()
         for source in ("popular_movies", "popular_shows", "top_rated_movies"):
@@ -1927,6 +1951,66 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(focus)
         self.assertEqual(self.providers.calls.count(("discover", retry_key)), 1)
         self.assertEqual(self.window.controller.rails[target[0]].status, "content")
+
+    def test_native_navigation_enters_retry_from_top_navigation(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        self.window._reset_rails([Rail("popular_movies", "Failed", status="error")])
+        self.window.setFocusId(2001)
+        self.assertGreater(len(self.window.controller.rails), 0)
+
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+
+        focus = self.window.getFocusId()
+        self.assertIn(focus, range(5650, 5656))
+        self.assertEqual(self.window._grid_renderer.slot_target(focus), (0, 0))
+        self.assertEqual(self.window.getControl(focus).getHeight(), 120)
+        self.assertEqual(self.window.getControl(1002).label, "Chyba")
+
+    def test_show_more_up_uses_cta_or_reveals_grid_not_a_hidden_action(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 6))
+        self.window.setFocusId(5301)
+        self.window._scroll_grid(396)
+        self.window.setFocusId(5301)
+        self.assertLess(self.window.getControl(1005).getY(), self.window._grid_renderer.viewport_top)
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+
+        focus = self.window.getFocusId()
+        self.assertNotEqual(focus, 1005)
+        self.assertIn(focus, range(5600, 5636))
+        self.assertEqual(self.window.getControl(focus).getHeight(), 120)
+        self.assertEqual(
+            self.window._grid_renderer.slot_target(focus),
+            (self.window.controller.section_index, self.window.controller.card_index),
+        )
+        self.assertNotEqual(self.window.screen, "detail")
+
+    def test_scrollbar_info_label_string_is_accepted_without_media_activation(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(5600)
+        xbmc = mock.Mock()
+        xbmc.getInfoLabel.return_value = "381"
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        with mock.patch.dict("sys.modules", {"xbmc": xbmc}):
+            self.window.setFocusId(5703)
+            self.window.onAction(mock.Mock(getId=lambda: 100))
+
+        self.assertGreater(self.window._grid_offset, 0)
+        self.assertLess(self.window._grid_offset, self.window._grid_renderer.max_offset)
+        self.assertEqual(self.window.getControl(self.window.getFocusId()).getHeight(), 120)
+        primary.assert_not_called()
+        self.assertEqual(self.window.screen, "home")
 
     def test_scrollbar_click_and_drag_clamp_offset_without_media_activation(self):
         self.window.initialized = True
@@ -2649,6 +2733,56 @@ class RestoredSnapshotWindowTests(unittest.TestCase):
         self.assertIsNone(restored.detail_card)
         self.assertEqual(restored._grid_offset, original_offset)
         self.assertEqual(restored._grid_renderer.slot_target(restored.getFocusId()), (1, 0))
+        self.assertTrue(all(restored.getControl(control_id).visible for control_id in range(5401, 5405)))
+        primary.assert_not_called()
+        self.assertIsNone(restored.destination)
+
+    def test_deep_deleted_category_reveals_nearest_controller_and_focus(self):
+        source = self.make_window()
+        source.initialized = True
+        source.screen = "movies"
+        source._reset_rails([
+            Rail("popular_movies", "Movies", tuple(
+                media_card(index, "Movie {0}".format(index)) for index in range(60)
+            ), status="content"),
+            Rail("top_rated_movies", "Played category", tuple(
+                media_card(100 + index, "Played {0}".format(index)) for index in range(6)
+            ), status="content"),
+        ])
+        selected = source.controller.rails[1].cards[2]
+        source._grid_offset = 1211
+        source._render_rail_controls()
+        source.setFocusId(source._grid_control_for_target(1, 2))
+        original_offset = source._grid_offset
+        source.setFocusId(source._active_rail_control)
+        snapshot = source.capture_presentation_snapshot()
+        self.assertGreater(original_offset, 900)
+        self.assertIsNotNone(snapshot.current.focus_id)
+        self.assertIn(snapshot.current.focus_id, range(5600, 5636))
+        current = replace(
+            snapshot.current,
+            rails=(source.controller.rails[0],),
+            detail_card=None,
+            detail_source_key=None,
+            season_show_card=None,
+        )
+        source.close_resources()
+
+        restored = self.make_window(replace(snapshot, current=current))
+        primary = mock.Mock(wraps=restored._primary)
+        restored._primary = primary
+        restored.doModal()
+
+        focus = restored.getFocusId()
+        selected_target = (restored.controller.section_index, restored.controller.card_index)
+        self.assertEqual(restored._grid_renderer.slot_target(focus), selected_target)
+        self.assertIs(restored.hero, restored.controller.rails[selected_target[0]].cards[selected_target[1]])
+        self.assertEqual(restored.getControl(focus).getHeight(), 120)
+        self.assertGreaterEqual(restored.getControl(focus).getY(), restored._grid_renderer.viewport_top)
+        self.assertLessEqual(
+            restored.getControl(focus).getY() + restored.getControl(focus).getHeight(),
+            restored._grid_renderer.viewport_bottom,
+        )
         self.assertTrue(all(restored.getControl(control_id).visible for control_id in range(5401, 5405)))
         primary.assert_not_called()
         self.assertIsNone(restored.destination)
