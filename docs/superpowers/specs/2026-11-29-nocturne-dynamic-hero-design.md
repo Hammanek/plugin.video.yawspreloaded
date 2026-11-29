@@ -26,5 +26,5 @@ Původní implementace ukázala v reálném Kodi `plot_height=438`, tedy celý z
 - nativní textbox má minimum dva a maximum tři řádky (`45/68` Default, `41/62` Nocturne) a `autoscroll` pro delší popis;
 - CTA, ikona, nadpisy, odkazy, karty i fokusový rámeček mají po dalším uživatelském posunu nahoru o 17 layout pixelů statickou rezervaci `+6` v Default a `+4` v Nocturne. Plot, metadata a titulek se posunou o stejných 17 pixelů. Druhá řada končí na `y=702` v Default a `y=700` v Nocturne, takže pod ní zbývá 18/20 layout pixelů;
 - Timer, `59998`, runtime měření `getHeight()` i generační a fokusové kompenzace této cesty jsou odstraněny; operační `59999` zůstává beze změny;
-- nativní vizuální ověření potvrdilo shodu `getSelectedPosition()` s controllerem. Rámeček používá `Container(<id>).Column`, tedy skutečný viditelný slot v horizontálně posunutém listu, nikoli absolutní index položky;
+- nativní diagnostika a indexové logy potvrdily shodu `getSelectedPosition()` s controllerem. Rámeček používá `Container(<id>).Column`, tedy skutečný viditelný slot v horizontálně posunutém listu, nikoli absolutní index položky;
 - nativní vizuální ověření geometrie se nepromítá do tvrzení o funglování na konkrétním PC bez dalšího uživatelského podkladu.

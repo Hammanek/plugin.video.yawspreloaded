@@ -844,7 +844,9 @@ def create_window(
                     "Container({0}).Column".format(control_id)
                 )
                 if native_column:
-                    visible_column = int(native_column)
+                    candidate = int(native_column)
+                    if candidate >= 0:
+                        visible_column = candidate
             except (ImportError, TypeError, ValueError):
                 pass
             frame_x = (32, 236, 441, 645, 849, 1054)

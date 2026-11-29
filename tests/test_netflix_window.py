@@ -2193,6 +2193,26 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(5401).position, (443, 422))
         self.assertEqual(self.window.getControl(5402).position, (443, 540))
 
+    def test_invalid_native_visible_column_retains_absolute_selection_fallback(self):
+        for native_value in ("-7", "not-an-index"):
+            with self.subTest(native_value=native_value):
+                rail = Rail(
+                    "watchlist_movies", "Movies",
+                    tuple(media_card(index, "Movie {0}".format(index)) for index in range(8)),
+                    status="content",
+                )
+                self.install_rail(rail)
+                self.window.initialized = True
+                self.window.getControl(5001).selectItem(6)
+                info = mock.Mock()
+                info.getInfoLabel.side_effect = lambda label: (
+                    native_value if label == "Container(5001).Column" else ""
+                )
+                with mock.patch.dict("sys.modules", {"xbmc": info}):
+                    self.window._sync_focus(5001)
+
+                self.assertEqual(self.window.getControl(5401).position, (1056, 422))
+
     def test_three_row_hero_reserve_reflows_all_content_without_layout_timer(self):
         for layout_filename, offset in (("NetflixHome.xml", 6), ("NetflixFontsetHome.xml", 4)):
             with self.subTest(layout=layout_filename), mock.patch("yawsp_app.netflix_window.threading.Timer") as timer:
