@@ -41,6 +41,8 @@ _AUTH_POLL_INTERVAL = 4
 def kodi_language(language):
     """Map Kodi's current language to the TMDB locale without OS locale state."""
     normalized = (language or "").strip().casefold().replace("_", "-")
+    if normalized.startswith("resource.language."):
+        normalized = normalized[len("resource.language."):]
     if normalized.startswith("cs") or normalized.startswith("czech"):
         return "cs-CZ"
     if normalized.startswith("sk") or normalized.startswith("slovak"):

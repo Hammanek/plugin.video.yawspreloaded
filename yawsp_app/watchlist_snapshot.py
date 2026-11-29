@@ -265,15 +265,36 @@ class WatchlistSnapshotStore:
 
     def refresh_state(self, scope, now):
         """Capture a compatible snapshot, generation and refresh decision in one load."""
-        if not _timestamp(now):
+        return self.refresh_states((scope,), now)[0]
+
+    def refresh_states(self, scopes, now):
+        """Validate scopes against one document with independent deadline times.
+
+        ``now`` is normally a timestamp, or a zero-argument clock for a bounded
+        multi-scope read. A supplied clock runs once per scope at its deadline
+        evaluation, after the document read, never as an additional probe.
+        """
+        clock = now if callable(now) else None
+        if clock is None and not _timestamp(now):
             raise ValueError("current time must be finite")
-        record = self.cache.load().get(self._key(scope))
-        snapshot = self._snapshot(scope, record)
-        return SnapshotRefreshState(
-            snapshot,
-            self._generation(record),
-            snapshot is None or now - snapshot.created_at >= self.refresh_interval,
-        )
+        reader = getattr(self.cache, "read_document", None)
+        document = reader() if callable(reader) else self.cache.load()
+        states = []
+        for scope in scopes:
+            record = document.get(self._key(scope))
+            snapshot = self._snapshot(scope, record)
+            current_time = clock() if clock is not None else now
+            if not _timestamp(current_time):
+                raise ValueError("current time must be finite")
+            states.append(
+                SnapshotRefreshState(
+                    snapshot,
+                    self._generation(record),
+                    snapshot is None
+                    or current_time - snapshot.created_at >= self.refresh_interval,
+                )
+            )
+        return tuple(states)
 
     def refresh_due(self, scope, now):
         return self.refresh_state(scope, now).refresh_due

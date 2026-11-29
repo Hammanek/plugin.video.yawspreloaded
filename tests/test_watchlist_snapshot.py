@@ -116,6 +116,102 @@ class WatchlistSnapshotTests(unittest.TestCase):
         self.assertEqual(missing.generation, 0)
         self.assertTrue(missing.refresh_due)
 
+    def test_invocation_refresh_states_share_one_document_and_detach_every_view(self):
+        movie_scope = self.scope(media="movies", language="en-US")
+        show_scope = self.scope(media="tv", language="en-US")
+        store = self.store()
+        movie = store.save_complete(
+            movie_scope, [MOVIE], 90.0, increment_generation=True
+        )
+        show = store.save_complete(
+            show_scope, [dict(MOVIE, id=2, title="Show")], -200.0
+        )
+
+        with patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            states = store.refresh_states((movie_scope, show_scope), 100.0)
+            repeated = store.refresh_states((movie_scope, movie_scope), 100.0)
+
+        self.assertEqual(load.call_count, 2)
+        self.assertEqual(states[0].snapshot, movie)
+        self.assertEqual(states[1].snapshot, show)
+        self.assertEqual(states[0].generation, 1)
+        self.assertEqual(states[1].generation, 0)
+        self.assertFalse(states[0].refresh_due)
+        self.assertTrue(states[1].refresh_due)
+        states[0].snapshot.results[0]["title"] = "Changed movie"
+        repeated[0].snapshot.results.append(dict(MOVIE, id=3))
+        self.assertEqual(states[1].snapshot.results, show.results)
+        self.assertEqual(repeated[1].snapshot.results, movie.results)
+        self.assertEqual(store.load(movie_scope), movie)
+        self.assertEqual(store.load(show_scope), show)
+
+    def test_deadline_clock_follows_validation_when_first_scope_crosses_threshold(self):
+        movie_scope = self.scope(media="movies", language="en-US")
+        show_scope = self.scope(media="tv", language="en-US")
+        store = self.store()
+        movie = store.save_complete(movie_scope, [MOVIE], 0.0)
+        show = store.save_complete(show_scope, [dict(MOVIE, id=2)], 0.0)
+        current_time = [299.0]
+        events = []
+        original_load = self.cache.load
+        original_snapshot = store._snapshot
+
+        def checked_load():
+            events.append("document")
+            return original_load()
+
+        def advancing_snapshot(scope, record):
+            events.append("validate:" + scope.media)
+            value = original_snapshot(scope, record)
+            if scope.media == "movies":
+                current_time[0] = 300.0
+                events.append("advance:300")
+            return value
+
+        def clock():
+            events.append("clock:{0:.0f}".format(current_time[0]))
+            return current_time[0]
+
+        with patch.object(self.cache, "load", side_effect=checked_load) as load, patch.object(
+            store, "_snapshot", side_effect=advancing_snapshot
+        ):
+            states = store.refresh_states((movie_scope, show_scope), clock)
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(
+            events,
+            [
+                "document",
+                "validate:movies",
+                "advance:300",
+                "clock:300",
+                "validate:tv",
+                "clock:300",
+            ],
+        )
+        self.assertEqual([state.refresh_due for state in states], [True, True])
+        self.assertEqual(states[0].snapshot, movie)
+        self.assertEqual(states[1].snapshot, show)
+        states[0].snapshot.results[0]["title"] = "Detached mutation"
+        self.assertEqual(store.load(movie_scope), movie)
+        self.assertEqual(store.load(show_scope), show)
+
+    def test_invocation_refresh_states_keep_independent_scope_validation(self):
+        movie_scope = self.scope(media="movies", language="en-US")
+        show_scope = self.scope(media="tv", language="en-US")
+        other_language = self.scope(media="tv", language="cs-CZ")
+        store = self.store()
+        movie = store.save_complete(movie_scope, [MOVIE], 90.0)
+        store.save_complete(other_language, [dict(MOVIE, id=2)], 90.0)
+
+        states = store.refresh_states((movie_scope, show_scope, other_language), 100.0)
+
+        self.assertEqual(states[0].snapshot, movie)
+        self.assertIsNone(states[1].snapshot)
+        self.assertTrue(states[1].refresh_due)
+        self.assertEqual(states[2].generation, 0)
+        self.assertEqual(states[2].snapshot.results[0]["id"], 2)
+
     def test_accepted_save_uses_one_transactional_load_and_preserves_peer_and_copies(self):
         scope = self.scope()
         peer_scope = self.scope(account_id="account-2")

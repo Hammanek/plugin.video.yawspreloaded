@@ -113,9 +113,38 @@ APPEARANCE_IDS = {entry[0] for entry in APPEARANCE_STRINGS}
 NOCTURNE_STRINGS = (
     (30450, "Home", "Domů", "Domov"),
     (30452, "Find on Webshare", "Najít na Webshare", "Nájsť na Webshare"),
-    (30456, "View all", "Zobrazit vše", "Zobraziť všetko"),
+    (30456, "view all ›", "zobrazit vše ›", "zobraziť všetko ›"),
     (30457, "No titles", "Žádné tituly", "Žiadne tituly"),
     (30458, "Play", "Přehrát", "Prehrať"),
+    (30459, "My list", "Můj seznam", "Môj zoznam"),
+    (30460, "CONTINUE WATCHING", "POKRAČOVAT VE SLEDOVÁNÍ", "POKRAČOVAŤ V SLEDOVANÍ"),
+    (30461, "My watchlist", "Můj watchlist", "Môj watchlist"),
+    (30462, "Trailer", "Trailer", "Trailer"),
+    (30463, "Search", "Hledat", "Hľadať"),
+    (30464, "Popular movies", "Populární filmy", "Populárne filmy"),
+    (30465, "Show seasons", "Zobrazit sezóny", "Zobraziť série"),
+    (30466, "Loading…", "Načítám…", "Načítavam…"),
+    (30467, "S{0:02d}E{1:02d}", "S{0:02d}E{1:02d}", "S{0:02d}E{1:02d}"),
+    (30468, "{0} min", "{0} min", "{0} min"),
+    (30469, "{0} episode", "{0} epizoda", "{0} epizóda"),
+    (30470, "{0} episodes", "{0} epizody", "{0} epizódy"),
+    (30471, "{0} episodes", "{0} epizod", "{0} epizód"),
+    (30473, "Queue is empty", "Fronta je prázdná", "Fronta je prázdna"),
+    (30474, "History is empty", "Historie je prázdná", "História je prázdna"),
+)
+NOCTURNE_STRINGS += (
+    (30475, "Show episodes", "Zobrazit epizody", "Zobraziť epizódy"),
+)
+NOCTURNE_STRINGS += (
+    (30476, "Try again", "Zkusit znovu", "Skúsiť znova"),
+    (30477, "TMDB communication failed", "Chyba při komunikaci s TMDB API", "Chyba komunikácie s TMDB API"),
+    (30478, "Added to queue", "Přidáno do fronty", "Pridané do fronty"),
+    (30479, "Removed from queue", "Odebráno z fronty", "Odobrané z fronty"),
+    (30480, "Top-rated movies", "Nejlépe hodnocené filmy", "Najlepšie hodnotené filmy"),
+    (30481, "Popular shows", "Populární seriály", "Populárne seriály"),
+    (30482, "Top-rated shows", "Nejlépe hodnocené seriály", "Najlepšie hodnotené seriály"),
+    (30483, "Add to queue", "Přidat do fronty", "Pridať do fronty"),
+    (30484, "Remove from queue", "Odebrat z fronty", "Odobrať z fronty"),
 )
 NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}
 
@@ -148,21 +177,39 @@ def production_trees():
         yield path, ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
 
 
+def production_mapping_names():
+    names = {}
+    for path, tree in production_trees():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+                continue
+            value = node.value
+            if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "MappingProxyType" and len(value.args) == 1 and isinstance(value.args[0], ast.Dict)):
+                continue
+            values = {item.value for item in value.args[0].values if isinstance(item, ast.Constant) and isinstance(item.value, int)}
+            names.setdefault(node.targets[0].id, set()).update(values)
+    return names
+
+
 def numeric_argument(node, static_names):
     if isinstance(node, ast.Constant) and isinstance(node.value, int):
         return {node.value}
     if isinstance(node, ast.Name):
         return static_names.get(node.id, set())
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        return static_names.get(node.value.id, set())
     return set()
 
 
-def localization_references(tree):
+def localization_references(tree, mapping_names=None):
     """Resolve direct Kodi calls and calls through KodiRuntime.localized."""
-    static_names = {}
+    static_names = dict(mapping_names or {})
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target, value = node.targets[0], node.value
-            if isinstance(target, ast.Name):
+            if isinstance(target, ast.Name) and isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "MappingProxyType" and len(value.args) == 1 and isinstance(value.args[0], ast.Dict):
+                values = set().union(*(numeric_argument(item, static_names) for item in value.args[0].values))
+            elif isinstance(target, ast.Name):
                 values = numeric_argument(value, static_names)
                 if values:
                     static_names.setdefault(target.id, set()).update(values)
@@ -286,7 +333,7 @@ class ResourceContractTests(unittest.TestCase):
                         self.assertEqual(entries[string_id]["msgstr"], expected)
 
     def test_nocturne_ids_have_exact_native_wording(self):
-        self.assertEqual(NOCTURNE_IDS, {30450, 30452, 30456, 30457, 30458})
+        self.assertEqual(NOCTURNE_IDS, set(NOCTURNE_STRINGS[index][0] for index in range(len(NOCTURNE_STRINGS))))
         for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
             with self.subTest(language=language):
                 _, entries = load_catalog(language)
@@ -317,11 +364,25 @@ class ResourceContractTests(unittest.TestCase):
                 _, entries = load_catalog(language)
                 self.assertEqual(set(), references - set(entries))
 
+    def test_nocturne_is_default_ui_mode(self):
+        settings = ET.parse(str(ROOT / "resources/settings.xml")).getroot()
+        ui_mode = next(setting for setting in settings.iter("setting") if setting.get("id") == "ui_mode")
+        self.assertEqual(ui_mode.get("default"), "1")
+
+    def test_original_branding_and_icon_are_preserved(self):
+        addon = ET.parse(str(ROOT / "addon.xml")).getroot()
+        self.assertEqual(addon.get("name"), "YAWsP Reloaded")
+        self.assertEqual(addon.get("id"), "plugin.video.yawspreloaded")
+        icon = (ROOT / "resources/icon.png").read_bytes()[:24]
+        self.assertEqual(icon[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(icon[16:24], (512).to_bytes(4, "big") * 2)
+
     def test_static_localization_references_resolve_through_existing_adapter(self):
         references = set()
         unresolved = []
+        mapping_names = production_mapping_names()
         for path, tree in production_trees():
-            file_references, file_unresolved = localization_references(tree)
+            file_references, file_unresolved = localization_references(tree, mapping_names)
             references.update(file_references)
             unresolved.extend((str(path),) + item for item in file_unresolved)
         self.assertEqual([], unresolved)

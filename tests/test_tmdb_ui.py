@@ -26,7 +26,14 @@ from yawsp_app.tmdb import (
     TrailerRepository,
     WATCHLIST_PREFETCH_LIMIT,
 )
-from yawsp_app.tmdb_ui import _next_episode_suffix, build_tmdb_handlers
+from yawsp_app.tmdb_ui import _next_episode_suffix, build_tmdb_handlers, kodi_language
+
+
+class KodiLanguageTests(unittest.TestCase):
+    def test_resource_locale_ids_map_to_service_languages(self):
+        self.assertEqual(kodi_language("resource.language.cs_cz"), "cs-CZ")
+        self.assertEqual(kodi_language("resource.language.sk_sk"), "sk-SK")
+        self.assertEqual(kodi_language("resource.language.en_gb"), "en-US")
 
 
 class ListItem:

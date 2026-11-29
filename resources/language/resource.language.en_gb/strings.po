@@ -434,7 +434,7 @@ msgid "Find on Webshare"
 msgstr ""
 
 msgctxt "#30456"
-msgid "View all"
+msgid "view all ›"
 msgstr ""
 
 msgctxt "#30457"
@@ -443,5 +443,105 @@ msgstr ""
 
 msgctxt "#30458"
 msgid "Play"
+msgstr ""
+
+msgctxt "#30459"
+msgid "My list"
+msgstr ""
+
+msgctxt "#30460"
+msgid "CONTINUE WATCHING"
+msgstr ""
+
+msgctxt "#30461"
+msgid "My watchlist"
+msgstr ""
+
+msgctxt "#30462"
+msgid "Trailer"
+msgstr ""
+
+msgctxt "#30463"
+msgid "Search"
+msgstr ""
+
+msgctxt "#30464"
+msgid "Popular movies"
+msgstr ""
+
+msgctxt "#30465"
+msgid "Show seasons"
+msgstr ""
+
+msgctxt "#30466"
+msgid "Loading…"
+msgstr ""
+
+msgctxt "#30467"
+msgid "S{0:02d}E{1:02d}"
+msgstr ""
+
+msgctxt "#30468"
+msgid "{0} min"
+msgstr ""
+
+msgctxt "#30469"
+msgid "{0} episode"
+msgstr ""
+
+msgctxt "#30470"
+msgid "{0} episodes"
+msgstr ""
+
+msgctxt "#30471"
+msgid "{0} episodes"
+msgstr ""
+
+msgctxt "#30473"
+msgid "Queue is empty"
+msgstr ""
+
+msgctxt "#30474"
+msgid "History is empty"
+msgstr ""
+
+msgctxt "#30475"
+msgid "Show episodes"
+msgstr ""
+
+msgctxt "#30476"
+msgid "Try again"
+msgstr ""
+
+msgctxt "#30477"
+msgid "TMDB communication failed"
+msgstr ""
+
+msgctxt "#30478"
+msgid "Added to queue"
+msgstr ""
+
+msgctxt "#30479"
+msgid "Removed from queue"
+msgstr ""
+
+msgctxt "#30480"
+msgid "Top-rated movies"
+msgstr ""
+
+msgctxt "#30481"
+msgid "Popular shows"
+msgstr ""
+
+msgctxt "#30482"
+msgid "Top-rated shows"
+msgstr ""
+
+msgctxt "#30483"
+msgid "Add to queue"
+msgstr ""
+
+msgctxt "#30484"
+msgid "Remove from queue"
 msgstr ""
 

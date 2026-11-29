@@ -1,6 +1,7 @@
 from datetime import date
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.netflix_providers import NetflixProviders
@@ -50,6 +51,8 @@ class Runtime:
             30410: "Season {0}", 30409: "Season {0} ({1} episodes)",
             30402: "Loading error", 30441: "Discover",
             30442: "Popular", 30443: "Top rated",
+            30464: "Popular movies", 30480: "Top-rated movies", 30481: "Popular shows", 30482: "Top-rated shows",
+            30476: "Try again", 30477: "TMDB communication failed", 30478: "Added to queue", 30479: "Removed from queue",
         }[string_id]
 
     def addon_info(self, key):
@@ -200,6 +203,13 @@ class NetflixProviderTests(ProvidersFixture):
     def setUp(self):
         self.build()
 
+    def test_discovery_titles_share_one_canonical_source_mapping(self):
+        from yawsp_app.netflix_data import CATALOG_LABEL_IDS
+
+        for source, label_id in CATALOG_LABEL_IDS.items():
+            with self.subTest(source=source):
+                self.assertEqual(self.provider._discovery_label(source), self.runtime.localized(label_id))
+
     def test_all_four_discovery_sources_are_one_typed_page_and_cached_per_session(self):
         for source in ("popular_movies", "popular_shows", "top_rated_movies", "top_rated_shows"):
             with self.subTest(source=source):
@@ -238,6 +248,26 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(self.background.watchlist_ops, [])
         self.assertEqual(len(self.background.watchlist_submissions), 1)
         self.assertEqual(self.genres.calls, [("movie", "en-US")])
+
+    def test_bounded_pair_helpers_keep_legacy_store_and_manual_refresh_sequential(self):
+        self.assertIsNone(self.provider.read_watchlist_previews())
+        self.assertIsNone(self.provider.open_watchlists())
+
+        self.store.refresh_states = mock.Mock(
+            side_effect=AssertionError("manual refresh used an early document")
+        )
+        self.assertIsNone(self.provider.open_watchlists(manual_refresh=True))
+        self.store.refresh_states.assert_not_called()
+        self.assertEqual(self.background.watchlist_ops, [])
+
+    def test_missing_account_does_not_eagerly_resolve_or_read_the_second_scope(self):
+        self.runtime.settings["tmdb_account_id"] = ""
+
+        self.assertIsNone(self.provider.open_watchlists())
+
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual(self.background.operations, [])
+        self.assertEqual(self.metadata_reads, [])
 
     def test_missing_configuration_never_resolves_personal_account_or_network(self):
         self.runtime.settings["tmdb_access_token"] = ""

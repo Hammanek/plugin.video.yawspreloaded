@@ -50,6 +50,14 @@ class AtomicJsonCache:
             self._data = data
             return copy.deepcopy(data)
 
+    def read_document(self):
+        """Return the current whole document as a detached value.
+
+        This names the read-phase boundary explicitly; it retains no iterator or
+        live view and has exactly the same loading and failure semantics as load().
+        """
+        return self.load()
+
     def save(self, mapping):
         """Atomically replace the cache with *mapping*, preserving it on failure."""
         with self._lock:

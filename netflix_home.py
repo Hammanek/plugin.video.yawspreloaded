@@ -1,6 +1,9 @@
 """On-demand Netflix GUI entry point; never a service."""
+import inspect
 import logging
+from urllib.parse import parse_qs, urlsplit
 
+from yawsp_app.nocturne_fontset import NocturneFontScope
 from yawsp_app.netflix_launcher import (
     LIFECYCLE_PROPERTY,
     _ACTIVATION_ID,
@@ -41,7 +44,32 @@ def _publish_exit(properties, activation_id, profile, lock_factory):
             properties.setProperty(LIFECYCLE_PROPERTY, "exited")
 
 
-def run(addon=None, window_factory=None, properties=None, activation_id=None, lock_factory=None):
+def _accepts_layout_filename(factory):
+    try:
+        parameters = inspect.signature(factory).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.kind == inspect.Parameter.VAR_KEYWORD
+        or parameter.name == "layout_filename"
+        for parameter in parameters
+    )
+
+
+def _destination_builtin_name(destination, addon_id=ADDON_ID):
+    if not isinstance(destination, str):
+        return "Container.Update"
+    try:
+        parsed = urlsplit(destination)
+        is_owned_play = parsed.scheme == "plugin" and parsed.netloc == addon_id and parse_qs(parsed.query, keep_blank_values=True).get("action") == ["play"]
+    except ValueError:
+        return "Container.Update"
+    if is_owned_play:
+        return "PlayMedia"
+    return "Container.Update"
+
+
+def run(addon=None, window_factory=None, properties=None, activation_id=None, lock_factory=None, fontset_scope=None):
     """Claim one activation before constructing GUI and publish only its owned exit."""
     if properties is None:
         import xbmcgui
@@ -57,24 +85,30 @@ def run(addon=None, window_factory=None, properties=None, activation_id=None, lo
         properties.setProperty(LIFECYCLE_PROPERTY, "running")
     owned = False if legacy else True
     try:
+        default_factory = window_factory is None
         if window_factory is None:
             from yawsp_app.netflix_window import create_window
             window_factory = create_window
-        window = None
-        try:
-            window = window_factory(addon)
-            window.doModal()
-            destination = getattr(window, "destination", None)
-            if destination:
-                import xbmc
-                xbmc.executebuiltin("Container.Update({0})".format(destination))
-            return destination
-        finally:
-            if window is not None and hasattr(window, "close_resources"):
-                try:
-                    window.close_resources()
-                except Exception:
-                    _LOGGER.exception("Unable to close Nocturne resources")
+        scope = fontset_scope if fontset_scope is not None else NocturneFontScope(addon)
+        with scope:
+            window = None
+            try:
+                if default_factory or _accepts_layout_filename(window_factory):
+                    window = window_factory(addon, layout_filename=scope.layout_filename)
+                else:
+                    window = window_factory(addon)
+                window.doModal()
+                destination = getattr(window, "destination", None)
+                if destination:
+                    import xbmc
+                    xbmc.executebuiltin("{0}({1})".format(_destination_builtin_name(destination), destination))
+                return destination
+            finally:
+                if window is not None and hasattr(window, "close_resources"):
+                    try:
+                        window.close_resources()
+                    except Exception:
+                        _LOGGER.exception("Unable to close Nocturne resources")
     finally:
         if legacy:
             properties.setProperty(LIFECYCLE_PROPERTY, "exited")

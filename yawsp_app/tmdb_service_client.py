@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from typing import NamedTuple
 
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.tmdb_youtube import valid_youtube_id
@@ -61,6 +62,23 @@ class _EmptyCache:
 
     def save_merged(self, _updates, prefer_update=None):
         raise protocol.ProtocolError("parent metadata cache is read-only")
+
+
+class PendingRead(NamedTuple):
+    """Literal ownership of one service job/waiter registration."""
+
+    job_id: str
+    waiter_id: str
+    state: str
+
+
+class DecodedRead(NamedTuple):
+    """A detached terminal value or its protocol-sanitized error document."""
+
+    job_id: str
+    outcome: str
+    value: object
+    error: object
 
 
 class TMDBServiceClient:
@@ -174,6 +192,12 @@ class TMDBServiceClient:
                 "job_id": None,
                 "acknowledged": False,
                 "joining": True,
+                "store_registered": True,
+                "pending": None,
+                "authoritative_read_required": True,
+                "terminal_consumed": False,
+                "polling": False,
+                "acknowledging": False,
             }
         try:
             row = self._store_call(self.store.join, request, waiter_id)
@@ -200,35 +224,258 @@ class TMDBServiceClient:
             raise TMDBAbortError("TMDB operation aborted")
         return job_id, waiter_id
 
-    def _acknowledge(self, waiter_id):
+    @staticmethod
+    def _read_request(operation, arguments):
+        if type(operation) is dict:
+            if arguments is not None:
+                raise protocol.ProtocolError(
+                    "a complete service request cannot have separate arguments"
+                )
+            return protocol.validate_job(operation)
+        if type(operation) is not str or type(arguments) is not dict:
+            raise protocol.ProtocolError("read requires an operation and argument object")
+        if "params" in arguments:
+            document = copy.deepcopy(arguments)
+            if "operation" in document and document["operation"] != operation:
+                raise protocol.ProtocolError("read operation disagrees with its request")
+            document["operation"] = operation
+            return protocol.validate_job(document)
+        arguments = copy.deepcopy(arguments)
+        try:
+            if operation == "metadata.trailer":
+                return protocol.trailer_request(
+                    arguments["media"], arguments["media_id"]
+                )
+            if operation == "metadata.show":
+                return protocol.show_request(arguments["show_id"])
+            if operation == "discovery.catalog":
+                return protocol.catalog_request(
+                    arguments["source"],
+                    arguments["language"],
+                    arguments.get("retry_generation", 0),
+                )
+            if operation == "watchlist.refresh":
+                return protocol.watchlist_request(
+                    arguments["scope"],
+                    arguments["generation"],
+                    arguments["force"],
+                    arguments["allow_missing_account"],
+                    arguments["session_binding"],
+                )
+            if operation == "watchlist.watched":
+                return protocol.watched_request(
+                    arguments["scope"],
+                    arguments["media_id"],
+                    arguments["session_binding"],
+                )
+            if operation == "details.seasons":
+                return protocol.seasons_request(
+                    arguments["show_id"],
+                    arguments["language"],
+                    arguments["session_binding"],
+                )
+            if operation == "details.episodes":
+                return protocol.episodes_request(
+                    arguments["show_id"],
+                    arguments["season"],
+                    arguments["language"],
+                    arguments["session_binding"],
+                )
+            if operation == "identity.invalidate":
+                return protocol.invalidate_identity_request(
+                    arguments["account_id"], arguments["session_binding"]
+                )
+        except protocol.ProtocolError:
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            raise protocol.ProtocolError("invalid TMDB read arguments") from error
+        raise protocol.ProtocolError("unknown TMDB service operation")
+
+    def begin_read(self, operation, arguments=None):
+        """Register a normal service job and return only its literal read handle."""
+        request = self._read_request(operation, arguments)
+        job_id, waiter_id = self._register(request)
+        pending = PendingRead(job_id, waiter_id, "pending")
         with self._lock:
             record = self._waiters.get(waiter_id)
-            if record is None or record["acknowledged"]:
-                return
+            if self._closed or record is None:
+                raise TMDBAbortError("TMDB operation aborted")
+            record["pending"] = pending
+            # A validated registration pins its job until this waiter detaches.
+            # New nonblocking callers can therefore use only the path probe while
+            # pending; the compatibility reader retains its first authority read.
+            record["authoritative_read_required"] = False
+        return pending
+
+    @staticmethod
+    def _validate_pending(pending):
+        if type(pending) is not PendingRead or pending.state != "pending":
+            raise protocol.ProtocolError("invalid TMDB pending read handle")
+
+    def _record_for_pending(self, pending):
+        self._validate_pending(pending)
+        with self._lock:
+            if self._closed:
+                raise TMDBAbortError("TMDB operation aborted")
+            record = self._waiters.get(pending.waiter_id)
+            if (
+                record is None
+                or record["pending"] is not pending
+                or record["job_id"] != pending.job_id
+            ):
+                raise protocol.ProtocolError("stale or foreign TMDB pending read")
+            if record["terminal_consumed"]:
+                raise protocol.ProtocolError("TMDB terminal result was already consumed")
+            if record["polling"]:
+                raise protocol.ProtocolError("TMDB pending read is already being polled")
+            record["polling"] = True
+            return record
+
+    def _require_authoritative_read(self, pending):
+        self._validate_pending(pending)
+        with self._lock:
+            record = self._waiters.get(pending.waiter_id)
+            if record is None or record["pending"] is not pending:
+                raise protocol.ProtocolError("stale or foreign TMDB pending read")
+            record["authoritative_read_required"] = True
+
+    def _assert_poll_owner_locked(self, pending, record):
+        if self._closed:
+            raise TMDBAbortError("TMDB operation aborted")
+        current = self._waiters.get(pending.waiter_id)
+        if (
+            current is not record
+            or current["pending"] is not pending
+            or current["job_id"] != pending.job_id
+            or current["acknowledged"]
+            or current["acknowledging"]
+        ):
+            raise protocol.ProtocolError("stale or detached TMDB pending read")
+
+    def _assert_poll_owner(self, pending, record):
+        with self._lock:
+            self._assert_poll_owner_locked(pending, record)
+
+    def poll_if_terminal(self, pending):
+        """Return only an actually decoded terminal, never wait for one to arrive."""
+        record = self._record_for_pending(pending)
+        try:
+            if self.abort():
+                raise TMDBAbortError("TMDB operation aborted")
+            try:
+                candidate_probe = getattr(self.store, "result_candidate", None)
+                if (
+                    not record["authoritative_read_required"]
+                    and candidate_probe is not None
+                    and not self._store_call(candidate_probe, pending.job_id)
+                ):
+                    document = None
+                else:
+                    # An ACK/close may have detached and allowed ID reuse while a
+                    # candidate probe was outside the lock. Never read with stale
+                    # ownership; the final check also covers detachment during IO.
+                    self._assert_poll_owner(pending, record)
+                    document = self._store_call(
+                        self.store.read_wait_result,
+                        pending.job_id,
+                        pending.waiter_id,
+                    )
+                    record["authoritative_read_required"] = False
+            except protocol.ProtocolError as error:
+                with self._lock:
+                    closed = self._closed
+                if closed and str(error) == (
+                    "waiter is not registered for this terminal result"
+                ):
+                    raise TMDBAbortError("TMDB operation aborted") from None
+                raise
+            if document is None:
+                self._assert_poll_owner(pending, record)
+                return None
+            self._assert_poll_owner(pending, record)
+            validated = protocol.validate_result(document)
+            if validated["job_id"] != pending.job_id:
+                raise protocol.ProtocolError("result belongs to another waiter job")
+            if validated["outcome"] == "succeeded":
+                decoded = DecodedRead(
+                    pending.job_id,
+                    "succeeded",
+                    copy.deepcopy(validated["value"]),
+                    None,
+                )
+            else:
+                decoded = DecodedRead(
+                    pending.job_id,
+                    validated["outcome"],
+                    None,
+                    copy.deepcopy(validated["error"]),
+                )
+            with self._lock:
+                self._assert_poll_owner_locked(pending, record)
+                record["terminal_consumed"] = True
+                return decoded
+        finally:
+            with self._lock:
+                record["polling"] = False
+
+    def _acknowledge(self, waiter_id, pending=None):
+        with self._lock:
+            record = self._waiters.get(waiter_id)
+            if (
+                record is None
+                or record["acknowledged"]
+                or record["acknowledging"]
+            ):
+                return False
+            if pending is not None and (
+                record["pending"] is not pending or record["job_id"] != pending.job_id
+            ):
+                raise protocol.ProtocolError("stale or foreign TMDB pending read")
             job_id = record["job_id"]
             if job_id is None and record["joining"]:
                 # close() cannot ACK before join reveals the exact job ID. Keep
                 # this pending handoff registered without joining its invocation.
-                return
+                return False
+            # Claim this record before releasing the lock for transport IO. A
+            # concurrent caller is a duplicate, never a second fresh ACK owner.
+            record["acknowledging"] = True
         try:
-            if job_id is None:
+            if not record.get("store_registered", True):
+                matched_job_id = job_id
+            elif job_id is None:
                 matched_job_id = self.store.reconcile_waiter(waiter_id)
             else:
                 self.store.acknowledge(job_id, waiter_id)
                 matched_job_id = job_id
         except Exception:
+            with self._lock:
+                if self._waiters.get(waiter_id) is record:
+                    record["acknowledging"] = False
             # ACK is reconciliation after the validated outcome. Its failure can
             # neither revoke a valid result nor authorize another submission.
             self.logger.warning("Unable to acknowledge TMDB service waiter", exc_info=True)
-            return
+            return False
+        except BaseException:
+            # SystemExit/other legacy unwinds retain the established close/retry
+            # handoff rather than leaving a permanently in-flight record.
+            with self._lock:
+                if self._waiters.get(waiter_id) is record:
+                    record["acknowledging"] = False
+            raise
         with self._lock:
-            record = self._waiters.get(waiter_id)
-            if record is None:
-                return
+            current = self._waiters.get(waiter_id)
+            if current is not record:
+                return False
             if matched_job_id is not None:
-                record["job_id"] = matched_job_id
-            record["acknowledged"] = True
+                current["job_id"] = matched_job_id
+            current["acknowledged"] = True
             self._waiters.pop(waiter_id, None)
+            return True
+
+    def acknowledge_terminal(self, pending):
+        """Detach this waiter once; duplicates are visibly not fresh ACKs."""
+        self._validate_pending(pending)
+        return self._acknowledge(pending.waiter_id, pending=pending)
 
     def _wait_slice(self):
         if self.abort():
@@ -239,56 +486,81 @@ class TMDBServiceClient:
             return True
         return self.abort()
 
+    def _pending_for_legacy_read(self, job_id, waiter_id):
+        with self._lock:
+            record = self._waiters.get(waiter_id)
+            if record is None:
+                pending = PendingRead(job_id, waiter_id, "pending")
+                self._waiters[waiter_id] = {
+                    "job_id": job_id,
+                    "acknowledged": False,
+                    "joining": False,
+                    "store_registered": False,
+                    "pending": pending,
+                    "authoritative_read_required": True,
+                    "terminal_consumed": False,
+                    "polling": False,
+                    "acknowledging": False,
+                }
+                return pending
+            if record["job_id"] not in (None, job_id):
+                raise protocol.ProtocolError("waiter belongs to another service job")
+            pending = record["pending"]
+            if pending is None:
+                pending = PendingRead(job_id, waiter_id, "pending")
+                record["pending"] = pending
+            elif pending.job_id != job_id:
+                raise protocol.ProtocolError("pending read belongs to another job")
+            record["job_id"] = job_id
+            # Preserve legacy unknown/tombstone classification on the first read.
+            record["authoritative_read_required"] = True
+            return pending
+
+    @staticmethod
+    def _legacy_document(decoded):
+        if decoded.outcome == "succeeded":
+            return {
+                "job_id": decoded.job_id,
+                "outcome": decoded.outcome,
+                "value": copy.deepcopy(decoded.value),
+            }
+        return {
+            "job_id": decoded.job_id,
+            "outcome": decoded.outcome,
+            "error": copy.deepcopy(decoded.error),
+        }
+
     def _read_result(self, job_id, waiter_id):
-        authoritative_read_required = True
+        # Established private callers that only have IDs still share the exact
+        # nonblocking one-step implementation, with its original blocking loop.
+        pending = self._pending_for_legacy_read(job_id, waiter_id)
         try:
             while True:
-                with self._lock:
-                    if self._closed:
-                        raise TMDBAbortError("TMDB operation aborted")
-                if self.abort():
+                decoded = self.poll_if_terminal(pending)
+                if decoded is not None:
+                    return self._legacy_document(decoded)
+                if self._wait_slice():
                     raise TMDBAbortError("TMDB operation aborted")
-                try:
-                    candidate_probe = getattr(self.store, "result_candidate", None)
-                    if (
-                        not authoritative_read_required
-                        and candidate_probe is not None
-                        and not self._store_call(candidate_probe, job_id)
-                    ):
-                        document = None
-                    else:
-                        # The first authoritative read distinguishes a genuine
-                        # nonterminal job from unknown/expired state. A candidate
-                        # merely triggers later locked result/waiter/digest reads.
-                        document = self._store_call(
-                            self.store.read_wait_result, job_id, waiter_id
-                        )
-                        authoritative_read_required = False
-                except protocol.ProtocolError as error:
-                    with self._lock:
-                        closed = self._closed
-                    if closed and str(error) == (
-                        "waiter is not registered for this terminal result"
-                    ):
-                        raise TMDBAbortError("TMDB operation aborted") from None
-                    raise
-                if document is None:
-                    if self._wait_slice():
-                        raise TMDBAbortError("TMDB operation aborted")
-                    continue
-                validated = protocol.validate_result(document)
-                if validated["job_id"] != job_id:
-                    raise protocol.ProtocolError("result belongs to another waiter job")
-                return validated
         finally:
             self._acknowledge(waiter_id)
 
     def _execute(self, request):
-        job_id, waiter_id = self._register(request)
-        document = self._read_result(job_id, waiter_id)
-        if document["outcome"] == "succeeded":
-            return copy.deepcopy(document["value"])
-        self._raise_code(document["error"]["code"])
+        pending = self.begin_read(request)
+        try:
+            # The legacy path's first authoritative read distinguishes an
+            # unknown/expired job. Public begin_read registrations do not need it.
+            self._require_authoritative_read(pending)
+            while True:
+                decoded = self.poll_if_terminal(pending)
+                if decoded is None:
+                    if self._wait_slice():
+                        raise TMDBAbortError("TMDB operation aborted")
+                    continue
+                if decoded.outcome == "succeeded":
+                    return copy.deepcopy(decoded.value)
+                self._raise_code(decoded.error["code"])
+        finally:
+            self.acknowledge_terminal(pending)
 
     @staticmethod
     def _scope_value(scope, name):

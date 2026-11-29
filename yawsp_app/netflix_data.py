@@ -14,6 +14,13 @@ from yawsp_app.webshare_ui import _sizelize
 
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
 
+CATALOG_LABEL_IDS = MappingProxyType({
+    "popular_movies": 30464,
+    "popular_shows": 30481,
+    "top_rated_movies": 30480,
+    "top_rated_shows": 30482,
+})
+
 
 @dataclass(frozen=True)
 class Card:

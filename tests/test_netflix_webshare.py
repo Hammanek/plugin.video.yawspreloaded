@@ -2,10 +2,10 @@ from dataclasses import replace
 from unittest import mock
 
 from tests.test_netflix_window import (
-    BASE, Addon, ListItem, NativeWindowTests, Providers, WindowXML, media_card,
+    BASE, Addon, KodiOnlyControl, ListItem, NativeWindowTests, Providers, WindowXML, create_window, media_card,
 )
-from yawsp_app.netflix_data import Card
-from yawsp_app.netflix_window import create_window
+from yawsp_app.netflix_data import Card, Rail
+from yawsp_app.netflix_providers import NetflixProviders
 from yawsp_app.webshare import WebshareError
 from yawsp_app.webshare_operations import SearchResult
 
@@ -39,6 +39,12 @@ class Runtime:
             callback, self.reentry = self.reentry, None
             callback()
 
+    def localized(self, string_id):
+        return {
+            30104: "Historie upravena", 30105: "Přidáno staré", 30106: "Odebráno staré", 30107: "Chyba Webshare",
+            30478: "Přidáno do fronty", 30479: "Odebráno z fronty",
+        }.get(string_id, str(string_id))
+
     def notify(self, message):
         self.notifications.append(message)
 
@@ -54,6 +60,11 @@ class WebshareProviders(Providers):
         self.mutations = []
         self.following = None
         self.files = (file_card(),)
+        self.webshare = mock.Mock()
+        self.webshare.queue_file.return_value = True
+        self.webshare.dequeue_file.return_value = True
+        self.webshare.remove_history.return_value = True
+        self._webshare_token = lambda: "synthetic-token"
 
     def search_menu(self):
         cards = [media_card(0, "New search", "new_query", "")]
@@ -86,7 +97,7 @@ class WebshareProviders(Providers):
 
     def webshare_mutation(self, operation, ident):
         self.mutations.append((operation, ident))
-        return True
+        return NetflixProviders.webshare_mutation(self, operation, ident)
 
     def trailer_action(self, card):
         return BASE + "?action=tmdb_trailer&media=" + card.media + "&id=" + str(card.media_id)
@@ -110,6 +121,66 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.window.onClick(5001)
 
+    def test_action_only_native_select_opens_new_search(self):
+        self.open_search()
+        self.providers.runtime.answer = "NopeNoMatch"
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.runtime.ask_calls, [("", "Nové hledání")])
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.providers.searches[-1], ("NopeNoMatch", 0, None, None))
+
+    def test_primary_actions_of_empty_search_cards_use_existing_commands(self):
+        original_menu = self.providers.search_menu
+        self.providers.search_menu = lambda: Rail(
+            "search", "Search",
+            tuple(replace(card, action="", original_action="") if card.media in ("new_query", "browse_recent", "browse_largest") else card for card in original_menu().cards),
+        )
+        self.open_search()
+        for media in ("new_query", "browse_recent", "browse_largest"):
+            with self.subTest(media=media):
+                index = next(index for index, card in enumerate(self.window.controller.rails[0].cards) if card.media == media)
+                self.assertEqual(self.window.controller.rails[0].cards[index].action, "")
+                self.window.getControl(5001).selectItem(index)
+                self.window.onFocus(5001)
+                self.assertFalse(self.window.closed)
+                self.window.onClick(1005)
+                self.assertFalse(self.window.closed)
+                self.assertIsNone(self.window.destination)
+                if media == "new_query":
+                    self.assertEqual(self.providers.runtime.ask_calls[-1], ("", "Nové hledání"))
+                    self.assertEqual(self.window.screen, "search")
+                else:
+                    self.assertEqual(self.providers.searches[-1], ("%#NONE#%", 0, None, "recent" if media == "browse_recent" else "largest"))
+                    self.assertEqual(self.window.screen, "files")
+                self.window.onClick(2005)
+
+    def test_fresh_query_failure_does_not_inherit_another_query_offset(self):
+        self.window.doModal()
+        self.providers.following = 500
+        self.window.onClick(5001)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.next_offset, 500)
+        self.assertEqual(self.window.search_query, "Alpha")
+        self.window.onClick(2001)
+        self.window.onClick(5001)
+        original_search = self.providers.webshare_search
+        attempts = []
+
+        def failing_then_recover(what, offset=0, category=None, sort=None):
+            attempts.append((what, offset, category, sort))
+            if len(attempts) == 1:
+                raise WebshareError("offline")
+            return original_search(what, offset, category, sort)
+
+        self.providers.webshare_search = failing_then_recover
+        self.window.onClick(1006)
+        self.assertEqual(self.window.search_query, "Alpha Original")
+        self.assertIsNone(self.window.next_offset)
+        self.assertIsNone(self.window.previous_offset)
+        self.assertFalse(self.window.getControl(1010).visible)
+        self.window.onClick(5001)
+        self.assertEqual(attempts, [("Alpha Original", 0, None, "largest")] * 2)
+
     def test_keyboard_cancel_keeps_menu_and_confirm_searches_unicode(self):
         self.open_search()
         self.window.onClick(5001)
@@ -132,6 +203,160 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.assertEqual(self.providers.searches[-1], ("%#NONE#%", 0, None, "largest"))
 
+    def test_webshare_loading_is_replaced_and_error_retry_preserves_the_query(self):
+        states = []
+        attempts = []
+        original_search = self.providers.webshare_search
+
+        def search(what, offset=0, category=None, sort=None):
+            attempts.append((what, offset, category, sort))
+            states.append((self.window.controller.rails[0].status, self.window.getControl(5001).items[0].label))
+            if len(states) == 1:
+                raise WebshareError("secret transport details must not be shown")
+            return original_search(what, offset, category, sort)
+
+        self.providers.webshare_search = search
+        self.providers.category = "videos"
+        self.providers.following = 500
+        self.open_search()
+        self.providers.runtime.answer = "Duna"
+        self.providers.search_category = "videos"
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1002).label, "Chyba")
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+        self.assertNotIn("secret", self.window.getControl(5001).items[0].label)
+        self.window.onClick(5001)
+        self.assertEqual(states, [("loading", "Načítám…"), ("loading", "Načítám…")])
+        self.assertEqual(attempts, [("Duna", 0, None, None)] * 2)
+        self.assertEqual(self.window.next_offset, 500)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_origin, "files")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.controller.rails[0].status, "content")
+
+    def test_queue_and_history_errors_offer_retry(self):
+        base_collection = self.providers.webshare_collection
+        for name in ("queue", "history"):
+            with self.subTest(collection=name):
+                self.open_search()
+                original_collection = base_collection
+                outcome = iter((WebshareError("offline"), None))
+                attempts = []
+
+                def collection(kind, original=original_collection):
+                    attempts.append(kind)
+                    error = next(outcome)
+                    if error is not None:
+                        raise error
+                    return original(kind)
+
+                self.providers.webshare_collection = collection
+                index = next(index for index, card in enumerate(self.window.controller.rails[0].cards) if card.media == name)
+                self.window.getControl(5001).selectItem(index)
+                self.window.onClick(5001)
+                self.assertEqual(self.window.getControl(1002).label, "Chyba")
+                self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+                self.window.onClick(5001)
+                self.assertEqual(attempts, [name, name])
+                self.window.onClick(5001)
+                self.assertEqual(self.window.screen, "detail")
+                self.assertEqual(self.window.detail_origin, name)
+                self.assertEqual(self.window.detail_card.media, "file")
+
+    def test_loading_never_leaves_a_failed_public_rail_in_loading_state(self):
+        self.providers.load_discovery = lambda source, retry_generation=0: (
+            Rail("popular_movies", "Filmy / Populární", status="error", error="Chyba")
+            if source == "popular_movies" else Rail(source, source, ())
+        )
+        self.window.doModal()
+        self.providers.load_discovery = lambda source, retry_generation=0: (_ for _ in ()).throw(WebshareError("offline"))
+        self.window._synchronize_rail_slots(start=2)
+        self.window._render_rail_controls()
+        self.window.setFocusId(5001)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.controller.rails[2].status, "error")
+        error_control = next(control_id for control_id, index in self.window._rail_slots.items() if index == 2)
+        self.assertEqual(self.window.getControl(error_control).items[0].label, "Zkusit znovu")
+
+    def test_queue_and_history_empty_states_name_the_actual_collection(self):
+        self.providers.files = ()
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.assertEqual(self.window.getControl(1002).label, "Fronta je prázdná")
+        self.window.onClick(2007)
+        self.assertEqual(self.window.getControl(1002).label, "Historie je prázdná")
+
+    def test_empty_collection_text_never_replaces_loading_or_error(self):
+        self.providers.files = ()
+        self.window.doModal()
+        observations = []
+        original_collection = self.providers.webshare_collection
+
+        def collection(kind):
+            observations.append(self.window.getControl(5001).items[0].label)
+            raise WebshareError("private error details")
+
+        self.providers.webshare_collection = collection
+        self.window.onClick(2006)
+        self.assertEqual(observations, ["Načítám…"])
+        self.assertEqual(self.window.getControl(1002).label, "Chyba")
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+
+
+    def test_error_rail_shows_localized_headline_and_a_focused_retry(self):
+        original_collection = self.providers.webshare_collection
+        attempts = []
+        failed_once = [False]
+        def flaky_collection(kind):
+            attempts.append(kind)
+            if not failed_once[0]:
+                failed_once[0] = True
+                raise WebshareError("private failure path")
+            return original_collection(kind)
+        self.providers.webshare_collection = flaky_collection
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.assertEqual(self.window.getControl(1002).label, "Chyba")
+        self.assertEqual(self.window.getControl(5101).label, "Fronta")
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+        self.assertTrue(self.window.getControl(5401).visible)
+        self.window.onClick(5001)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(attempts, ["queue", "queue"])
+
+    def test_empty_collections_are_display_only_and_focus_navigation(self):
+        self.providers.files = ()
+        self.window.doModal()
+        for control_id, label in ((2006, "Fronta je prázdná"), (2007, "Historie je prázdná")):
+            with self.subTest(control_id=control_id):
+                self.window.onClick(control_id)
+                self.assertEqual(self.window.getControl(5001).size(), 0)
+                self.assertEqual(self.window.getControl(1002).label, label)
+                self.assertFalse(self.window.getControl(1005).visible)
+                self.assertEqual(self.window.getFocusId(), 2001)
+                self.assertFalse(self.window.getControl(5401).visible)
+
+    def test_empty_files_offer_new_search_and_cancel_preserves_query(self):
+        self.open_search()
+        self.providers.files = ()
+        self.providers.runtime.answer = "NopeNoMatch"
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1002).label, "Žádné výsledky")
+        self.assertEqual(self.window.getControl(5101).label, "NopeNoMatch")
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Nové hledání")
+        self.assertFalse(self.window.getControl(5401).visible)
+        before = list(self.providers.searches)
+        self.providers.runtime.answer = None
+        self.window.onClick(5001)
+        self.assertEqual(self.providers.searches, before)
+        self.assertEqual(self.window.search_query, "NopeNoMatch")
+        self.assertEqual(self.window.search_offset, 0)
+        self.providers.runtime.answer = "AnotherQuery"
+        self.window.onClick(5001)
+        self.assertEqual(self.providers.searches[-1], ("AnotherQuery", 0, None, None))
+
     def test_visible_empty_preserves_following_page_and_paging(self):
         self.open_search()
         self.providers.files = ()
@@ -144,6 +369,138 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1010)
         self.assertEqual(self.providers.searches[-1][1], 500)
         self.assertFalse(self.window.closed_by_kodi)
+
+    def test_original_detail_survives_webshare_back(self):
+        self.window.doModal()
+        self.window.getControl(5001).selectItem(1)
+        self.window.onFocus(5001)
+        self.window.onClick(5001)
+        original_card = self.window.detail_card
+        self.window.setFocusId(1005)
+
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "files")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+
+        self.assertEqual(self.window.screen, "detail")
+        self.assertIs(self.window.detail_card, original_card)
+        self.assertEqual(self.window.detail_origin, "home")
+        self.assertEqual(self.window.getControl(1002).label, "Beta")
+        self.assertEqual(self.window.getFocusId(), 1005)
+
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "home")
+        self.assertEqual(self.window.hero, original_card)
+        self.assertIsNot(self.window.hero, original_card)  # coordinator payloads are detached
+        self.assertEqual(self.window.getControl(5001).getSelectedPosition(), 1)
+
+    def test_original_detail_native_rails_survive_entry_and_webshare_back_in_both_layouts(self):
+        for layout_filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=layout_filename):
+                self.setUp()
+                self.window = create_window(
+                    Addon(), providers=self.providers, gui=self.xbmcgui,
+                    layout_filename=layout_filename,
+                )
+                self.window.doModal()
+                self.window._synchronize_rail_slots(start=0)
+                self.window._render_rail_controls()
+                self.window.getControl(5001).selectItem(1)
+                self.window.onFocus(5001)
+                original_rails = self.window.controller.rails
+                expected = tuple(
+                    (rail.key, tuple((card.media, card.media_id) for card in rail.cards))
+                    for rail in original_rails[:2]
+                )
+                original_section = self.window.controller.section_index
+                original_index = self.window.controller.card_index
+                original_positions = dict(self.window._rail_positions)
+
+                def assert_native_origin_rails():
+                    self.assertEqual(self.window.controller.rails, original_rails)
+                    self.assertTrue(all(
+                        current is original
+                        for current, original in zip(self.window.controller.rails, original_rails)
+                    ))
+                    self.assertEqual(len(self.window._rail_slots), 2)
+                    self.assertEqual(
+                        tuple(
+                            (self.window.controller.rails[index].key, control_id)
+                            for control_id, index in sorted(self.window._rail_slots.items())
+                        ),
+                        ((expected[0][0], 5001), (expected[1][0], 5002)),
+                    )
+                    for control_id, index in sorted(self.window._rail_slots.items()):
+                        control = self.window.getControl(control_id)
+                        rail = self.window.controller.rails[index]
+                        self.assertTrue(control.visible)
+                        self.assertTrue(self.window.getControl(control_id + 100).visible)
+                        self.assertEqual(control.size(), len(rail.cards))
+                        self.assertEqual(
+                            tuple(item.label for item in control.items),
+                            tuple(card.title for card in rail.cards),
+                        )
+                        self.assertEqual(
+                            control.getSelectedPosition(),
+                            original_positions.get(rail.key, 0),
+                        )
+                    self.assertEqual(self.window.controller.section_index, original_section)
+                    self.assertEqual(self.window.controller.card_index, original_index)
+
+                self.window.onClick(5001)
+                original_card = self.window.detail_card
+                self.window.setFocusId(1005)
+                assert_native_origin_rails()
+                self.assertEqual(expected, (
+                    ("watchlist_movies", (("movie", 1), ("movie", 2))),
+                    ("watchlist_shows", (("tvshow", 3),)),
+                ))
+
+                self.window.onClick(1005)
+                self.assertEqual(self.window.screen, "files")
+                self.window.onAction(mock.Mock(getId=lambda: 92))
+
+                self.assertEqual(self.window.screen, "detail")
+                self.assertIs(self.window.detail_card, original_card)
+                self.assertEqual(self.window.getFocusId(), 1005)
+                assert_native_origin_rails()
+
+    def test_webshare_primary_uses_search_except_real_file_play(self):
+        for media in ("movie", "episode", "query", "file"):
+            with self.subTest(media=media):
+                self.setUp()
+                if media == "movie":
+                    self.window.doModal()
+                    self.window.onClick(5001)
+                elif media == "episode":
+                    self.window.doModal()
+                    self.window.onClick(2003)
+                    self.window.onFocus(5002)
+                    self.window.onClick(5002)
+                    self.window.onClick(1005)
+                    self.window.onClick(5001)
+                    self.window.onClick(5001)
+                elif media == "query":
+                    self.open_search()
+                    self.window.getControl(5001).selectItem(1)
+                    self.window.onClick(5001)
+                else:
+                    self.open_file()
+
+                self.assertEqual(self.window.detail_card.media, media)
+                self.assertEqual(self.window.getControl(1013).visible, media == "file")
+                if media == "file":
+                    continue
+
+                self.window.onClick(1005)
+                self.assertEqual(self.window.screen, "files")
+                self.assertIsNone(self.window.destination)
+                self.assertFalse(self.window.closed)
+                if media == "movie":
+                    self.assertEqual(
+                        self.providers.searches[-1], ("Alpha", 0, None, "largest"),
+                    )
+                    self.assertEqual(self.window.getControl(1013).visible, True)
 
     def test_file_play_closes_once_while_info_download_and_trailer_stay_open(self):
         self.open_file()
@@ -166,6 +523,36 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1005)
         self.assertEqual(self.window.closed_by_kodi, 1)
         self.assertIn("action=play", self.window.destination)
+
+    def test_action_geometry_uses_kodi_integer_dimensions_and_positions(self):
+        for origin in ("home", "files", "history"):
+            with self.subTest(origin=origin):
+                self.setUp()
+                self.providers.following = 500
+                if origin == "home":
+                    self.window.doModal()
+                elif origin == "files":
+                    self.open_file()
+                else:
+                    self.window.doModal()
+                    self.window.onClick(2007)
+                    self.window.onClick(5001)
+                for control_id in self.window._visible_actions:
+                    control = self.window.getControl(control_id)
+                    self.assertIsInstance(control.getWidth(), int)
+                    self.assertIsInstance(control.position[0], int)
+                    self.assertIsInstance(control.position[1], int)
+
+    def test_history_remove_action_has_room_for_the_full_label(self):
+        self.window.doModal()
+        self.window.onClick(2007)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1009).label, "Odebrat z historie")
+        self.assertEqual(self.window.getControl(1009).getWidth(), 150)
+        self.assertEqual(self.window.getControl(1009).position, (637, 329))
+        self.window.onClick(2001)
+        self.assertEqual(self.window.getControl(1009).getWidth(), 69)
+        self.assertFalse(self.window.closed)
 
     def test_queue_history_and_query_mutations_refresh_without_closing(self):
         self.open_file()
@@ -194,6 +581,251 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1006)
         self.assertEqual(self.providers.removed_queries, ["Old query"])
         self.assertFalse(self.window.closed_by_kodi)
+
+    def test_queue_retry_restores_verified_membership_before_toggle(self):
+        original_collection = self.providers.webshare_collection
+        attempts = []
+        def collection(kind):
+            attempts.append(kind)
+            if len(attempts) == 1:
+                raise WebshareError("initial retry failure")
+            return original_collection(kind)
+        self.providers.webshare_collection = collection
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.assertIsNone(self.window._queue_membership)
+        self.window.onClick(5001)
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.window.onClick(1008)
+        self.assertEqual(self.providers.mutations, [("dequeue", "file-1")])
+        self.assertEqual(attempts, ["queue", "queue", "queue"])
+
+    def test_stale_queue_reload_and_retry_invalidate_rows_after_settings(self):
+        for mode in ("reload", "retry"):
+            with self.subTest(mode=mode):
+                self.setUp()
+                original_collection = self.providers.webshare_collection
+                fail_initial = [mode == "retry"]
+                reset_during_load = [False]
+                def collection(kind):
+                    if fail_initial[0]:
+                        fail_initial[0] = False
+                        raise WebshareError("initial retry failure")
+                    if reset_during_load[0]:
+                        self.window._open_settings()
+                    return original_collection(kind)
+                self.providers.webshare_collection = collection
+                self.window.doModal()
+                self.window.onClick(2006)
+                reset_during_load[0] = True
+                if mode == "retry":
+                    self.window.onClick(5001)
+                else:
+                    self.window._show_collection("queue")
+                self.assertIsNone(self.window._queue_membership)
+                self.assertEqual(self.window.screen, "queue")
+                self.assertEqual(self.window.controller.rails[0].status, "loading")
+                self.assertFalse(any(card.media == "file" for rail in self.window.controller.rails for card in rail.cards))
+                self.window.onClick(5001)
+                self.assertEqual(self.providers.mutations, [])
+
+    def test_empty_webshare_has_primary_new_search_and_preserves_cancel(self):
+        self.open_search()
+        self.providers.files = ()
+        self.providers.runtime.answer = "NopeNoMatch"
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1002).label, "Žádné výsledky")
+        self.assertTrue(self.window.getControl(1005).visible)
+        self.assertEqual(self.window.getControl(1005).label, "Nové hledání")
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onClick(5001)
+        before = list(self.providers.searches)
+        self.providers.runtime.answer = None
+        self.window.onClick(1005)
+        self.assertEqual(self.providers.searches, before)
+        self.assertEqual(self.window.search_query, "NopeNoMatch")
+        self.providers.runtime.answer = "AnotherQuery"
+        self.window.onClick(1005)
+        self.assertEqual(self.providers.searches[-1], ("AnotherQuery", 0, None, None))
+
+    def test_history_removal_keeps_remove_action_focus_with_a_surviving_file(self):
+        self.providers.files = (file_card("first"), file_card("second"))
+        self.window.doModal()
+        self.window.onClick(2007)
+        self.window.onClick(5001)
+        original_mutate = self.providers.webshare_mutation
+        def mutate(operation, ident):
+            result = original_mutate(operation, ident)
+            if result and operation == "remove_history":
+                self.providers.files = self.providers.files[1:]
+            return result
+        self.providers.webshare_mutation = mutate
+        self.window.setFocusId(1009)
+        self.window.onClick(1009)
+        self.assertEqual(self.window.screen, "history")
+        self.assertTrue(self.window.getControl(1009).visible)
+        self.assertEqual(self.window.getFocusId(), 1009)
+
+    def test_verified_queue_membership_drives_toggle_without_detail_queue_fetch(self):
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.open_file()
+        self.assertEqual(self.providers.collection_calls, ["queue"])
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.window.onClick(1008)
+        self.assertEqual(self.providers.mutations[-1], ("dequeue", "file-1"))
+        self.assertEqual(self.window._queue_membership, set())
+        self.assertEqual(self.window.getControl(1008).label, "Přidat do fronty")
+        self.window.onClick(1008)
+        self.assertEqual(self.providers.mutations[-1], ("queue", "file-1"))
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.assertEqual(self.window.getFocusId(), 1008)
+        self.assertEqual(self.providers.collection_calls, ["queue"])
+        self.assertEqual(self.providers.runtime.notifications, ["Odebráno z fronty", "Přidáno do fronty"])
+
+    def test_unknown_membership_does_not_prevent_normal_queue_addition(self):
+        self.open_file()
+        self.assertIsNone(self.window._queue_membership)
+        self.window.onClick(1008)
+        self.assertEqual(self.providers.mutations, [("queue", "file-1")])
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.assertEqual(self.providers.runtime.notifications, ["Přidáno do fronty"])
+
+    def test_failed_queue_reload_preserves_verified_membership_and_settings_resets_it(self):
+        self.window.doModal()
+        self.window.onClick(2006)
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.providers.webshare_collection = lambda kind: (_ for _ in ()).throw(WebshareError("offline reload"))
+        self.window._show_collection("queue")
+        self.assertEqual(self.window._queue_membership, {"file-1"})
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+        original_open_settings = self.window._open_settings
+        self.window._open_settings = mock.Mock(wraps=original_open_settings)
+        self.window.onClick(2008)
+        self.assertIsNone(self.window._queue_membership)
+        self.window._open_settings.assert_called_once_with()
+
+    def test_failed_page_clears_stale_pagination_and_retry_reuses_failed_offset(self):
+        self.providers.following = 500
+        self.open_file()
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(
+            (self.window.search_offset, self.window.previous_offset, self.window.next_offset),
+            (0, None, 500),
+        )
+        original_search = self.providers.webshare_search
+        observations = []
+
+        def fail_then_recover(what, offset=0, category=None, sort=None):
+            observations.append((
+                offset,
+                self.window.previous_offset,
+                self.window.next_offset,
+                self.window.controller.rails[0].status,
+            ))
+            if len(observations) == 1:
+                raise WebshareError("offline page transition")
+            return original_search(what, offset, category, sort)
+
+        self.providers.webshare_search = fail_then_recover
+        self.window.onClick(1010)
+
+        self.assertEqual(self.window.search_offset, 500)
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+        self.assertIsNone(self.window.previous_offset)
+        self.assertIsNone(self.window.next_offset)
+        self.assertFalse(self.window.getControl(1010).visible)
+        self.assertFalse(self.window.getControl(1011).visible)
+
+        self.window.onClick(5001)
+        self.assertEqual(observations, [
+            (500, None, 500, "loading"),
+            (500, None, None, "loading"),
+        ])
+        self.assertEqual(
+            (self.window.previous_offset, self.window.next_offset),
+            (0, 500),
+        )
+        self.assertEqual(
+            self.providers.searches[-1],
+            ("Příliš žluťoučký kůň", 500, None, None),
+        )
+        self.window.onClick(5001)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertTrue(self.window.getControl(1010).visible)
+        self.assertTrue(self.window.getControl(1011).visible)
+
+    def test_back_between_result_pages_restores_the_page_offsets_and_retry_arguments(self):
+        self.providers.following = 500
+        self.open_file()
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "files")
+        self.window.onClick(1010)
+        self.assertEqual(self.window.search_offset, 500)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(
+            (self.window.search_offset, self.window.previous_offset, self.window.next_offset),
+            (0, None, 500),
+        )
+        original_search = self.providers.webshare_search
+        calls = []
+        self.providers.webshare_search = lambda *args, **kwargs: calls.append((args, kwargs)) or original_search(*args, **kwargs)
+        self.window.controller.replace_rail(Rail("files", self.window.controller.rails[0].title, status="error", error="Chyba"))
+        self.window.onClick(5001)
+        self.assertEqual(calls, [(("Příliš žluťoučký kůň", 0, None, None), {})])
+        retry_before_history = list(self.providers.searches)
+        self.window.onClick(1011)
+        self.assertEqual(self.providers.searches, retry_before_history)
+
+    def test_three_card_watched_removal_keeps_hero_and_selected_card_in_agreement(self):
+        third = media_card(3, "Third")
+        self.providers.watchlist_values = list(self.providers.watchlist_values) + [third]
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.getControl(5001).selectItem(2)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.detail_card.media_id, 3)
+        self.window.onClick(1007)
+        selected = self.window.getControl(5001).getSelectedPosition()
+        self.assertEqual(selected, 1)
+        self.assertEqual(self.window.controller.hero.media_id, 2)
+        self.window.setFocusId(5001)
+        self.assertEqual(self.window.getControl(5001).items[selected].label, self.window.controller.hero.title)
+
+    def test_watchlist_error_retry_to_empty_performs_only_one_read(self):
+        calls = []
+        self.providers.open_watchlist = lambda category, manual_refresh=False: calls.append((category, manual_refresh)) or Rail("watchlist_" + category, category, ())
+        self.window.doModal()
+        self.window.screen = "watchlist"
+        self.window._reset_rails([Rail("watchlist_movies", "movies", status="error", error="Chyba")])
+        self.window.setFocusId(5001)
+        self.window.onClick(5001)
+        self.assertEqual(calls, [("movies", False)])
+        self.assertFalse(self.window.closed)
+
+    def test_home_watchlist_error_retry_to_empty_restores_a_visible_public_rail(self):
+        self.window.doModal()
+        self.window.screen = "home"
+        self.window._reset_rails([
+            Rail("watchlist_movies", "Můj watchlist", status="error", error="Chyba"),
+            Rail("popular_movies", "Populární filmy", (media_card(20, "Public"),), status="content"),
+        ])
+        self.providers.open_watchlist = lambda category, manual_refresh=False: Rail("watchlist_" + category, category, ())
+        self.window._synchronize_rail_slots(start=0)
+        self.window._render_rail_controls()
+        self.window.controller.section_index = 0
+        self.window.setFocusId(5001)
+        self.window.onClick(5001)
+        control_id = self.window.getFocusId()
+        self.assertTrue(self.window.getControl(control_id).visible)
+        self.assertEqual(self.window._rail_slots[control_id], self.window.controller.section_index)
+        self.assertEqual(self.window.controller.hero.title, "Public")
 
     def test_back_restores_results_and_paging_without_stale_detail_context(self):
         self.providers.following = 500
@@ -239,6 +871,88 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1008)
         self.assertEqual(len(self.providers.runtime.notifications), 1)
         self.assertEqual(self.window.screen, "detail")
+        self.assertFalse(self.window.closed)
+
+    def test_watched_moves_focus_from_the_hidden_button_to_a_visible_action(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.onClick(5001)
+        self.window.setFocusId(1007)
+        self.window.onClick(1007)
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertTrue(self.window.getControl(self.window.getFocusId()).visible)
+
+    def test_removing_last_collection_card_does_not_leave_focus_on_a_hidden_action(self):
+        self.window.doModal()
+        self.window.onClick(2006)
+        original_collection = self.providers.webshare_collection
+
+        def collection(kind):
+            result = original_collection(kind)
+            return result.__class__(result.key, result.title, (), status="content")
+
+        self.window.onClick(5001)
+        self.providers.webshare_collection = collection
+        self.window.setFocusId(1008)
+        self.window.onClick(1008)
+        self.assertEqual(self.window.getFocusId(), 2001)
+        self.assertFalse(self.window.getControl(1008).visible)
+
+    def test_focus_fallback_does_not_require_a_python_visible_attribute(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.onClick(5001)
+        self.window.setFocusId(1007)
+        self.window.controls[1007] = KodiOnlyControl(1007)
+        self.window.onClick(1007)
+        self.assertEqual(self.window.getFocusId(), 1005)
+
+    def test_empty_collection_focus_does_not_require_a_list_visible_attribute(self):
+        self.window.doModal()
+        self.window.onClick(2006)
+        original_collection = self.providers.webshare_collection
+        self.providers.webshare_collection = lambda kind: original_collection(kind).__class__(kind, kind, (), status="content")
+        self.window.onClick(5001)
+        self.window.setFocusId(1008)
+        self.window.controls[5001] = KodiOnlyControl(5001)
+        self.window.onClick(1008)
+        self.assertEqual(self.window.getFocusId(), 2001)
+
+    def test_native_action_and_click_do_not_duplicate_trailer_handoff(self):
+        self.window.doModal()
+        self.window.onClick(5001)
+        original_trailer = self.providers.trailer_action
+        reentered = [False]
+
+        def trailer(card):
+            if not reentered[0]:
+                reentered[0] = True
+                self.window.onClick(1009)
+            return original_trailer(card)
+
+        self.providers.trailer_action = trailer
+        self.window.setFocusId(1009)
+        self.window.onClick(1009)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.runtime.builtins.count(
+            "RunPlugin(" + BASE + "?action=tmdb_trailer&media=movie&id=1)"
+        ), 1)
+
+    def test_watched_focus_recovery_overrides_an_inadvertent_row_focus(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.onClick(5001)
+        original_mark = self.providers.mark_watched
+
+        def mark(media_id, category):
+            result = original_mark(media_id, category)
+            self.window.setFocusId(5001)
+            return result
+
+        self.providers.mark_watched = mark
+        self.window.setFocusId(1007)
+        self.window.onClick(1007)
+        self.assertEqual(self.window.getFocusId(), 1005)
         self.assertFalse(self.window.closed)
 
     def test_watched_uses_nearest_surviving_card_instead_of_first(self):

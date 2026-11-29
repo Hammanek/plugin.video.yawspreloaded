@@ -1,9 +1,18 @@
+import os
+import tempfile
+import threading
 import unittest
+from dataclasses import replace
 from unittest import mock
 import xml.etree.ElementTree as ET
 
+from tests.test_netflix_providers import Background, Genres, Runtime, result
+from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.netflix_data import Card, Rail, episode_search, largest_search
-from yawsp_app.netflix_window import create_window
+from yawsp_app.netflix_providers import NetflixProviders
+from yawsp_app.netflix_window import create_window as create_native_window
+from yawsp_app.tmdb import TMDBError
+from yawsp_app.watchlist_snapshot import SnapshotScope, WatchlistSnapshotStore
 from yawsp_app.webshare_operations import SearchResult
 
 
@@ -31,12 +40,24 @@ class Addon:
     def getSetting(self, key):
         return self.settings.get(key, "")
 
+    def openSettings(self):
+        self.settings_opened = True
+
     def getLocalizedString(self, string_id):
         return {
             30421: "Filmy", 30422: "Seriály", 30418: "Můj seznam", 30450: "Domů",
             30201: "Hledat", 30202: "Fronta", 30203: "Historie", 30204: "Nastavení",
             30438: "Obnovit", 30452: "Najít na Webshare", 30415: "Trailer", 30414: "Původní název",
-            30416: "Zhlédnuto", 30456: "Zobrazit vše", 30457: "Žádné tituly",
+            30416: "Zhlédnuto", 30456: "zobrazit vše ›", 30457: "Žádné tituly",
+            30459: "Můj seznam", 30460: "POKRAČOVAT VE SLEDOVÁNÍ", 30461: "Můj watchlist", 30462: "Trailer",
+            30463: "Hledat", 30464: "Populární filmy", 30465: "Zobrazit sezóny",
+            30466: "Načítám…", 30473: "Fronta je prázdná", 30474: "Historie je prázdná",
+            30467: "S{0:02d}E{1:02d}", 30468: "{0} min",
+            30469: "{0} epizoda", 30470: "{0} epizody", 30471: "{0} epizod", 30475: "Zobrazit epizody",
+            30476: "Zkusit znovu", 30477: "Chyba při komunikaci s TMDB API",
+            30478: "Přidáno do fronty", 30479: "Odebráno z fronty",
+            30480: "Nejlépe hodnocené filmy", 30481: "Populární seriály", 30482: "Nejlépe hodnocené seriály",
+            30483: "Přidat do fronty", 30484: "Odebrat z fronty",
             30448: "Načítám", 30402: "Chyba", 30408: "Neznámý název", 30410: "Sezóna {0}",
             30440: "Žádné výsledky", 30458: "Přehrát", 30205: "Nové hledání",
             30211: "Informace", 30213: "Odebrat z historie", 30212: "Stáhnout",
@@ -58,7 +79,9 @@ class ListItem:
 class Control:
     def __init__(self, control_id):
         self.control_id, self.items, self.selected = control_id, [], -1
+        self.width, self.height = 100, 20
         self.label, self.image, self.visible, self.enabled = "", "", True, True
+        self.textcolor = None
 
     def reset(self):
         self.items = []
@@ -77,8 +100,24 @@ class Control:
     def getSelectedPosition(self):
         return self.selected
 
-    def setLabel(self, value):
+    def setWidth(self, value):
+        self.width = value
+
+    def getWidth(self):
+        return self.width
+
+    def setHeight(self, value):
+        self.height = value
+
+    def getHeight(self):
+        return self.height
+
+    def setLabel(self, value, **kwargs):
         self.label = value
+        if "textColor" in kwargs:
+            self.textcolor = kwargs["textColor"]
+        if "focusedColor" in kwargs:
+            self.focusedcolor = kwargs["focusedColor"]
 
     def setImage(self, value, *args):
         self.image = value
@@ -96,7 +135,16 @@ class Control:
         self.label = value
 
 
+class KodiOnlyControl(Control):
+    def __getattribute__(self, name):
+        if name == "visible":
+            raise AttributeError(name)
+        return Control.__getattribute__(self, name)
+
+
 class WindowXML:
+    drain_after_init = True  # legacy native-event pump; delayed tests opt out explicitly
+
     def __init__(self, *args):
         self.controls = {}
         self.focus = None
@@ -115,6 +163,8 @@ class WindowXML:
 
     def doModal(self):
         self.onInit()
+        if self.drain_after_init:
+            OwnerDrainedWindow.drain(self)
 
     def close(self):
         self.closed_by_kodi += 1
@@ -152,17 +202,363 @@ class Providers:
 
     def open_episodes(self, show_id, season, title):
         self.calls.append(("episodes", show_id, season, title))
-        return (media_card(show_id, "Pilot", "episode", episode_search(BASE, title, season, 4)),)
+        card = media_card(show_id, "Pilot", "episode", episode_search(BASE, title, season, 4))
+        return (replace(card, season=season, episode=4, duration=1440, genres=()),)
 
     def mark_watched(self, media_id, category):
         self.watched.append(media_id)
         self.watchlist_values = [value for value in self.watchlist_values if value.media_id != media_id]
         return self.open_watchlist(category)
 
+    def search_menu(self):
+        return Rail("search", "Search", (media_card(0, "New search", "new_query", ""),))
+
+    def webshare_collection(self, kind):
+        self.calls.append(("collection", kind))
+        return Rail(kind, kind, (media_card(90, "Collection file", "file"),), status="content")
+
     def webshare_search(self, what, offset=0, category=None, sort=None):
         self.calls.append(("webshare", what, offset, category, sort))
         result = media_card(90, "Webshare result", "file", "plugin://file")
         return SearchResult((result,), 1, None, None)
+
+
+class OwnerDrainedWindow:
+    """Drive native operators, then explicitly drain their real worker outcomes."""
+
+    OPERATORS = {
+        "doModal", "onClick", "onAction", "onFocus", "setFocusId",
+        "_show_home", "_show_media", "_show_watchlist", "_show_collection",
+        "_show_webshare_results", "_open_detail", "_show_seasons",
+        "_retry_or_focus", "_sync_focus",
+    }
+
+    def __init__(self, window):
+        object.__setattr__(self, "_window", window)
+
+    @staticmethod
+    def drain(window):
+        coordinator = window._operation_coordinator
+        joined = set()
+        while True:
+            workers = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
+            if not workers:
+                break
+            for worker in workers:
+                worker.join(2)
+                if worker.is_alive():
+                    raise AssertionError("read worker did not finish within the test budget")
+                joined.add(worker.ident)
+        window.initialized = True  # programmatic operator tests use the same native owner gate
+        window.onFocus(59999)
+
+    def __getattr__(self, name):
+        value = getattr(self._window, name)
+        if name not in self.OPERATORS or not callable(value) or isinstance(value, mock.Mock):
+            return value
+
+        def operator(*args, **kwargs):
+            result = value(*args, **kwargs)
+            self.drain(self._window)
+            return result
+
+        return operator
+
+    def __setattr__(self, name, value):
+        setattr(self._window, name, value)
+
+
+def create_window(*args, **kwargs):
+    kwargs.setdefault("notification_dispatcher", lambda command: None)
+    return OwnerDrainedWindow(create_native_window(*args, **kwargs))
+
+
+class DocumentBackground(Background):
+    def bind(self, runtime):
+        self.runtime = runtime
+
+    def run_watchlist(self, request):
+        self.watchlist_ops.append(request)
+        raw_scope = dict(request["params"]["scope"])
+        raw_scope["account_id"] = raw_scope.get("account_id") or "42"
+        scope = SnapshotScope(**raw_scope)
+        saved = self.store.save_complete(
+            scope, list(self.watchlist_results[scope.media]), self.runtime.clock()
+        )
+        self.runtime.settings["tmdb_account_id"] = scope.account_id
+        self.runtime.language = scope.language
+        return {"scope": dict(scope.__dict__), "revision": saved.revision}
+
+    def run_operation(self, request):
+        if request["operation"] != "watchlist.watched":
+            return super().run_operation(request)
+        self.operations.append(request)
+        params = request["params"]
+        scope = SnapshotScope(**params["scope"])
+        current = self.store.load(scope)
+        saved = self.store.save_complete(
+            scope,
+            [value for value in current.results if value["id"] != int(params["media_id"])],
+            current.created_at,
+            expected_generation=current.generation,
+            increment_generation=True,
+        )
+        return {"scope": dict(scope.__dict__), "revision": saved.revision}
+
+
+class BoundedDocumentWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.cache = AtomicJsonCache(
+            os.path.join(self.temporary_directory.name, "watchlist.json")
+        )
+        self.store = WatchlistSnapshotStore(self.cache)
+        self.runtime = Runtime()
+        self.background = DocumentBackground(self.store)
+        self.background.bind(self.runtime)
+        self.genres = Genres()
+        self.metadata_reads = []
+
+        def metadata_reader(media, ids):
+            self.metadata_reads.append((media, list(ids)))
+            return ({}, [], self.background.next_shows if media == "tv" else {}, [])
+
+        self.provider = NetflixProviders(
+            self.runtime,
+            self.background,
+            self.genres,
+            snapshot_store=self.store,
+            language=lambda: self.runtime.language,
+            metadata_reader=metadata_reader,
+        )
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.window = create_window(Addon(), providers=self.provider, gui=self.xbmcgui)
+
+    def save(self, media, values, created_at=90.0, generation=False):
+        scope = SnapshotScope("42", media, "en-US")
+        return self.store.save_complete(
+            scope, values, created_at, increment_generation=generation
+        )
+
+    def validation_clock(self, events, advance_category):
+        current_time = [299.0]
+        original_snapshot = self.store._snapshot
+
+        def advancing_snapshot(scope, record):
+            events.append("validate:" + scope.media)
+            value = original_snapshot(scope, record)
+            if scope.media == advance_category:
+                current_time[0] = 300.0
+                events.append("advance:300")
+            return value
+
+        def clock():
+            events.append("clock:{0:.0f}".format(current_time[0]))
+            return current_time[0]
+
+        return advancing_snapshot, clock
+
+    def test_home_previews_use_one_document_and_keep_independent_scope_state(self):
+        self.save("movies", [result(1, "Movie")], generation=True)
+        self.save("tv", [result(2, "Show", media="tv")], created_at=-200.0)
+        self.save("tv", [result(2, "Show", media="tv")], created_at=-200.0)
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.window._show_home()
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual(self.metadata_reads, [("movie", [1]), ("tv", [2])])
+        submissions = self.background.watchlist_submissions
+        self.assertEqual([item[0].media for item in submissions], ["movies", "tv"])
+        self.assertEqual([item[0].language for item in submissions], ["en-US", "en-US"])
+        self.assertEqual([item[1]["generation"] for item in submissions], [1, 0])
+        self.assertEqual([item[1]["refresh_due"] for item in submissions], [False, True])
+        self.assertEqual(self.genres.calls, [("movie", "en-US"), ("tv", "en-US")])
+        self.assertEqual(
+            [rail.cards[0].title for rail in self.window.controller.rails[:2]],
+            ["Movie", "Show"],
+        )
+
+    def test_preview_deadlines_use_each_category_clock_after_one_document_read(self):
+        movie = self.save("movies", [result(1, "Movie")], created_at=0.0)
+        show = self.save("tv", [result(2, "Show", media="tv")], created_at=0.0)
+        events = []
+        advancing_snapshot, self.runtime.clock = self.validation_clock(events, "tv")
+        original_load = self.cache.load
+
+        def checked_load():
+            events.append("document")
+            return original_load()
+
+        with mock.patch.object(self.cache, "load", side_effect=checked_load) as load, mock.patch.object(
+            self.store, "_snapshot", side_effect=advancing_snapshot
+        ):
+            self.window._show_home()
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(
+            events,
+            [
+                "document",
+                "validate:movies",
+                "clock:299",
+                "validate:tv",
+                "advance:300",
+                "clock:300",
+            ],
+        )
+        self.assertEqual(
+            [item[1]["refresh_due"] for item in self.background.watchlist_submissions],
+            [False, True],
+        )
+        self.assertEqual(
+            [(card.media_id, card.title, card.genres) for rail in self.window.controller.rails[:2] for card in rail.cards],
+            [(1, "Movie", ("Drama",)), (2, "Show", ("Drama",))],
+        )
+        self.assertEqual(self.store.load(movie.scope), movie)
+        self.assertEqual(self.store.load(show.scope), show)
+
+    def test_second_deadline_crossing_declines_full_pair_without_expiring_first(self):
+        self.save("movies", [result(1, "Movie")], created_at=0.0)
+        self.save("tv", [result(2, "Show", media="tv")], created_at=0.0)
+        events = []
+        advancing_snapshot, self.runtime.clock = self.validation_clock(events, "tv")
+        states = []
+        original_refresh_states = self.store.refresh_states
+
+        def observed_refresh_states(scopes, now):
+            value = original_refresh_states(scopes, now)
+            states.extend(value)
+            return value
+
+        with mock.patch.object(
+            self.store, "refresh_states", side_effect=observed_refresh_states
+        ), mock.patch.object(self.cache, "load", wraps=self.cache.load) as load, mock.patch.object(
+            self.store, "_snapshot", side_effect=advancing_snapshot
+        ):
+            pair = self.provider.open_watchlists()
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(
+            [event for event in events if event.startswith("clock:")],
+            ["clock:299", "clock:300"],
+        )
+        self.assertEqual(
+            events,
+            [
+                "validate:movies",
+                "clock:299",
+                "validate:tv",
+                "advance:300",
+                "clock:300",
+            ],
+        )
+        self.assertEqual([state.refresh_due for state in states], [False, True])
+        self.assertIsNone(pair)
+        self.assertEqual(self.metadata_reads, [])
+        self.assertEqual(self.background.watchlist_submissions, [])
+        self.assertEqual(self.background.watchlist_ops, [])
+
+    def test_incomplete_peer_disables_preview_fast_path(self):
+        self.save("movies", [result(1, "Movie")])
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.assertIsNone(self.provider.read_watchlist_previews())
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(self.metadata_reads, [])
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.window._show_home()
+        # One declined pair probe plus the original two sequential reads.
+        self.assertEqual(load.call_count, 3)
+        self.assertEqual([rail.status for rail in self.window.controller.rails[:2]], ["cache", "cold"])
+        self.assertEqual(self.metadata_reads, [("movie", [1])])
+
+    def test_language_change_during_shared_read_disables_fast_path(self):
+        self.save("movies", [result(1, "Movie")])
+        self.save("tv", [result(2, "Show", media="tv")])
+        original_load = self.cache.load
+
+        def changed_language_load():
+            document = original_load()
+            self.runtime.language = "cs-CZ"
+            return document
+
+        with mock.patch.object(self.cache, "load", side_effect=changed_language_load) as load:
+            self.assertIsNone(self.provider.open_watchlists())
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(self.metadata_reads, [])
+        self.assertEqual(self.background.watchlist_submissions, [])
+
+    def test_two_valid_full_categories_use_one_document_without_service(self):
+        self.save("movies", [result(1, "Movie")])
+        self.save("tv", [result(2, "Show", media="tv")])
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.window._show_watchlist()
+
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual([rail.status for rail in self.window.controller.rails], ["cache", "cache"])
+        self.assertEqual(
+            [(item[0].media, item[1]["refresh_due"]) for item in self.background.watchlist_submissions],
+            [("movies", False), ("tv", False)],
+        )
+
+    def test_expired_peer_disables_full_category_fast_path(self):
+        self.save("movies", [result(1, "Movie")])
+        self.save("tv", [result(2, "Show", media="tv")], created_at=-200.0)
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.assertIsNone(self.provider.open_watchlists())
+        self.assertEqual(load.call_count, 1)
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.window._show_watchlist()
+        # One declined pair probe plus the original two sequential reads.
+        self.assertEqual(load.call_count, 3)
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.assertEqual(
+            [item[1]["refresh_due"] for item in self.background.watchlist_submissions],
+            [False, True],
+        )
+
+    def test_missing_account_resolves_movie_before_reading_existing_show_scope(self):
+        self.save("tv", [result(2, "Show", media="tv")])
+        self.runtime.settings["tmdb_account_id"] = ""
+
+        self.assertIsNone(self.provider.open_watchlists())
+        self.assertEqual(self.background.watchlist_ops, [])
+        self.window._show_watchlist()
+
+        self.assertEqual(len(self.background.watchlist_ops), 1)
+        request = self.background.watchlist_ops[0]
+        self.assertEqual(request["params"]["scope"]["media"], "movies")
+        self.assertEqual(request["params"]["scope"]["account_id"], "")
+        self.assertEqual(self.runtime.settings["tmdb_account_id"], "42")
+        self.assertEqual(self.metadata_reads, [("movie", [1]), ("tv", [2])])
+
+    def test_post_service_operations_do_not_reuse_an_early_shared_document(self):
+        self.save("movies", [result(1, "Old")])
+        self.save("tv", [result(2, "Show", media="tv")])
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            self.assertIsNotNone(self.provider.open_watchlists())
+        self.assertEqual(load.call_count, 1)
+
+        self.background.watchlist_results["movies"] = [result(9, "New")]
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            manual = self.provider.open_watchlist("movies", manual_refresh=True)
+        self.assertEqual(load.call_count, 3)
+        self.assertEqual([card.media_id for card in manual.cards], [9])
+
+        with mock.patch.object(self.cache, "load", wraps=self.cache.load) as load:
+            watched = self.provider.mark_watched(9, "movies")
+        self.assertEqual(load.call_count, 4)
+        self.assertEqual(watched.cards, ())
+        self.assertEqual(self.store.load(SnapshotScope("42", "movies", "en-US")).results, [])
 
 
 class NativeWindowTests(unittest.TestCase):
@@ -179,8 +575,153 @@ class NativeWindowTests(unittest.TestCase):
         self.assertNotIn(("discover", "popular_shows"), self.providers.calls)
         self.assertEqual(self.window.hero.title, "Alpha")
         self.assertEqual(self.window.getControl(1002).label, "Alpha")
+        self.assertEqual(self.window.getControl(1005).label, "Najít na Webshare")
+        self.assertEqual(self.window.getControl(1012).label, "")
+        self.assertFalse(self.window.getControl(1012).visible)
         self.assertIn("backdrop-1", self.window.getControl(1001).image)
         self.assertEqual(self.window.getControl(5001).size(), 2)
+        self.assertTrue(self.window.getControl(5401).visible)
+        self.assertEqual(self.window.getControl(5401).position, (34, 416))
+        self.assertEqual((self.window.getControl(5401).getWidth(), self.window.getControl(5401).getHeight()), (190, 2))
+        self.assertEqual(self.window.getControl(5401).position[0], self.window.getControl(5403).position[0] + self.window.getControl(5403).getWidth())
+        self.assertEqual(self.window.getControl(5401).position[0] + self.window.getControl(5401).getWidth(), self.window.getControl(5404).position[0])
+        self.assertEqual(self.window.getControl(5402).position, (34, 534))
+        self.assertEqual(self.window.getControl(5403).position, (32, 416))
+        self.assertEqual(self.window.getControl(5404).position, (224, 416))
+
+    def test_more_is_visible_only_for_rails_with_a_real_destination(self):
+        self.window.doModal()
+        self.assertTrue(self.window.getControl(5301).visible)
+        self.window.onClick(2004)
+        self.assertTrue(self.window.getControl(5301).visible)
+        self.window.onClick(5001)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "files")
+        self.assertFalse(self.window.getControl(5301).visible)
+        self.window.onClick(2005)
+        self.assertEqual([self.window.getControl(control_id).visible for control_id in range(5301, 5307)], [False] * 6)
+        for control_id in (2006, 2007):
+            self.window.onClick(control_id)
+            self.assertFalse(self.window.getControl(5301).visible)
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertFalse(self.window.getControl(5301).visible)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "episodes")
+        self.assertFalse(self.window.getControl(5301).visible)
+
+    def test_czech_rating_uses_decimal_comma_while_english_keeps_dot(self):
+        self.providers.language = lambda: "cs-CZ"
+        self.window.doModal()
+        self.assertEqual(self.window.getControl(1003).label, "2024  •  8,4  •  Drama")
+        self.providers.language = lambda: "en-US"
+        self.window._show_home()
+        self.assertEqual(self.window.getControl(1003).label, "2024  •  8.4  •  Drama")
+
+    def test_home_has_five_nav_items_and_utilities_remain_in_search(self):
+        self.window.doModal()
+        for control_id in (2001, 2002, 2003, 2004, 2005):
+            self.assertTrue(self.window.getControl(control_id).visible)
+        for control_id in (2006, 2007, 2008):
+            self.assertFalse(self.window.getControl(control_id).visible)
+        self.window.onClick(2005)
+        commands = {card.media for card in self.window.controller.rails[0].cards}
+        self.assertEqual({"queue", "history", "settings"}, commands & {"queue", "history", "settings"})
+
+    def test_utility_cards_do_not_offer_an_empty_primary_action(self):
+        self.window.doModal()
+        self.window.onClick(2005)
+        for index, card in enumerate(self.window.controller.rails[0].cards):
+            if card.media not in ("queue", "history", "settings"):
+                continue
+            self.window.getControl(5001).selectItem(index)
+            self.window.onFocus(5001)
+            self.assertEqual(self.window.controller.hero.media, card.media)
+            self.assertFalse(self.window.getControl(1005).visible)
+            self.assertEqual(self.window._visible_actions, [])
+
+    def test_empty_secondary_watchlist_does_not_displace_populated_home_rail(self):
+        def preview(category):
+            cards = (media_card(1, "Alpha"),) if category == "movies" else ()
+            return Rail("watchlist_" + category, category, cards, status="cache")
+        self.providers.read_watchlist_preview = preview
+        self.window.doModal()
+
+        self.assertEqual(self.window._rail_slots[5001], 0)
+        self.assertEqual(self.window._rail_slots[5002], 2)
+        self.assertEqual(self.window.getControl(5101).label, "Můj watchlist")
+        self.assertEqual(self.window.getControl(5102).label, "Populární filmy")
+        self.assertTrue(self.window.getControl(5002).visible)
+        self.assertEqual(self.window.getControl(5002).size(), 1)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertEqual(self.window._visible_start, 1)
+        self.assertEqual(self.window._rail_slots[5001], 2)
+        self.assertEqual(self.window.getControl(5101).label, "Populární filmy")
+        self.assertTrue(self.window.getControl(5001).visible)
+        self.assertEqual(self.window.controller.hero.title, "Discovery movie")
+
+    def test_init_with_only_empty_rails_uses_action_navigation(self):
+        self.providers.read_watchlist_preview = lambda category: Rail(
+            "watchlist_" + category, category, (), status="cache",
+        )
+        self.providers.load_discovery = lambda source, retry_generation=0: Rail(
+            source, source, (), status="content",
+        )
+
+        self.window.doModal()
+
+        self.assertIsNone(self.window.hero)
+        self.assertEqual(self.window.getControl(5001).size(), 0)
+        self.assertEqual(self.window.getFocusId(), 2001)
+
+        self.setUp()
+        self.window.doModal()
+        self.assertEqual(self.window.getFocusId(), 5001)
+
+    def test_first_visit_to_public_rail_starts_at_first_card(self):
+        self.providers.load_discovery = lambda source, retry_generation=0: Rail(
+            source, source,
+            (media_card(10, "Temno", "movie"), media_card(11, "Oppenheimer", "movie")),
+            status="content",
+        )
+        self.providers.read_watchlist_preview = lambda category: Rail(
+            "watchlist_" + category, category,
+            (media_card(1, "Alpha"), media_card(2, "Beta")) if category == "movies" else (),
+            status="cache",
+        )
+        self.window.doModal()
+        self.window.getControl(5001).selectItem(1)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+
+        self.assertEqual(self.window.controller.hero.title, "Temno")
+        self.assertEqual(self.window.getControl(5001).getSelectedPosition(), 0)
+
+    def test_watchlist_up_restores_movies_from_shows(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertEqual(self.window.hero.media_id, 3)
+        self.assertEqual(self.window._visible_start, 1)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.hero.media_id, 1)
+        self.assertEqual(self.window._visible_start, 0)
+
+    def test_up_after_kodi_moves_from_secondary_rail_to_cta_restores_primary_rail(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.window._synchronize_rail_slots(start=1)
+        self.window._render_rail_controls()
+        self.window.controller.section_index = 1
+        self.window.setFocusId(5001)
+        self.window.setFocusId(1005)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 5001)
+        self.assertEqual(self.window.controller.hero.media_id, 1)
+        self.assertEqual(self.window._visible_start, 0)
 
     def test_horizontal_navigation_changes_hero_without_duplicate_catalog_calls(self):
         self.window.doModal()
@@ -191,8 +732,16 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(1001).image, "backdrop-2")
         self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
 
-    def test_native_select_action_opens_the_same_detail_as_click(self):
+    def test_focus_frame_uses_fractional_pitch_position_for_last_card(self):
+        self.providers.watchlist_values = [media_card(index, "Film {0}".format(index)) for index in range(6)]
         self.window.doModal()
+        self.window.getControl(5001).selectItem(5)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getControl(5401).position, (1056, 416))
+
+    def test_native_click_and_select_action_open_one_detail(self):
+        self.window.doModal()
+        self.window.onClick(5001)
         self.window.onAction(mock.Mock(getId=lambda: 7))
 
         self.assertEqual(self.window.screen, "detail")
@@ -222,6 +771,56 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(1007)
         self.assertIn(1, self.providers.watched)
 
+    def test_tv_primary_label_describes_opening_seasons(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit sezóny")
+        self.assertEqual(self.window.getControl(1005).getWidth(), 159)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "seasons")
+
+    def test_watchlist_actions_are_ordered_from_left_to_right(self):
+        self.window.doModal()
+        self.window.onClick(2004)
+        self.assertEqual(self.window._visible_actions, [1005, 1008, 1009])
+        self.assertEqual(self.window.getControl(1005).position, (32, 329))
+        self.assertEqual(self.window.getControl(1008).position, (213, 329))
+        self.assertEqual(self.window.getControl(1009).position, (296, 329))
+        self.window.setFocusId(1005)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1008)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1009)
+        self.window.onAction(mock.Mock(getId=lambda: 1))
+        self.assertEqual(self.window.getFocusId(), 1008)
+
+    def test_empty_watchlist_refresh_is_actionable_without_card(self):
+        self.providers.watchlist_values = []
+        self.providers.show_values = []
+        self.window.doModal()
+        self.window.onClick(2004)
+
+        self.assertIsNone(self.window.hero)
+        self.assertTrue(self.window.getControl(1008).visible)
+        self.assertEqual(self.window.getControl(1008).label, "Obnovit")
+        self.assertEqual(self.window.getFocusId(), 1008)
+
+        self.window._show_watchlist = mock.Mock()
+        self.window._primary = mock.Mock()
+        self.window.onClick(1008)
+
+        self.window._show_watchlist.assert_called_once_with(manual_refresh=True)
+        self.window._primary.assert_not_called()
+
+    def test_movie_actions_keep_their_existing_primary_to_trailer_order(self):
+        self.window.doModal()
+        self.window.onClick(5001)
+        self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
+        for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1009, 573)):
+            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 329))
+
     def test_show_opens_seasons_then_canonical_episode_search(self):
         self.window.doModal()
         self.window.onClick(2003)
@@ -245,6 +844,44 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(5001)
         self.assertEqual(self.window.getControl(1002).label, "Pilot")
 
+    def test_episode_metadata_uses_real_episode_number_and_runtime(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(1003).label, "S01E04  •  2024  •  8.4  •  24 min")
+
+    def test_episode_runtime_rounding_and_missing_values(self):
+        self.window.doModal()
+        base = "S01E04  •  2024  •  8.4"
+        for seconds, expected in ((0, base), (-50, base), (None, base), (90, base + "  •  2 min"), (1490, base + "  •  25 min"), ("1440", base)):
+            with self.subTest(seconds=seconds):
+                card = replace(media_card(3, "Pilot", "episode"), season=1, episode=4, duration=seconds, genres=())
+                self.window._reset_rails([Rail("episodes", "Series", (card,))])
+                self.assertEqual(self.window.getControl(1003).label, expected)
+
+    def test_season_metadata_is_an_episode_count_not_an_episode_number(self):
+        self.window.doModal()
+        for count, expected in ((0, ""), (1, "1 epizoda"), (2, "2 epizody"), (5, "5 epizod")):
+            with self.subTest(count=count):
+                card = replace(media_card(3, "Sezóna 1", "season"), year=0, rating=0.0, genres=(), episode=count)
+                self.window._reset_rails([Rail("seasons", "Series", (card,))])
+                self.assertEqual(self.window.getControl(1003).label, expected)
+
+    def test_native_click_followed_by_select_action_does_not_open_episode_detail(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "episodes")
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.window.screen, "episodes")
+        self.assertEqual([entry[0] for entry in self.window.controller._history], ["shows", "detail", "seasons"])
+
     def test_back_from_episodes_restores_season_state(self):
         self.window.doModal()
         self.window.onClick(2003)
@@ -257,6 +894,685 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.screen, "seasons")
         self.assertEqual(self.window.controller.rails[0].key, "seasons")
         self.assertEqual(self.window.getControl(1002).label, "Season")
+
+    def test_back_restores_the_original_second_rail_control(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.assertEqual(self.window.controller.hero.title, "Discovery tvshow")
+        self.window.onClick(5002)
+        self.assertEqual(self.window.screen, "detail")
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        for _ in range(3):
+            self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "shows")
+        self.assertEqual(self.window.getFocusId(), 5002)
+        self.window.onClick(5002)
+        self.assertEqual(self.window.detail_card.title, "Discovery tvshow")
+
+    def test_back_preserves_an_available_original_cta_instead_of_forcing_the_first(self):
+        self.providers.trailer_action = lambda card: BASE + "?action=trailer"
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.assertEqual(self.window.screen, "detail")
+        self.window.setFocusId(1009)
+        self.window.onClick(1009)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "seasons")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.getFocusId(), 1009)
+
+    def test_back_from_seasons_restores_the_same_tv_detail_and_focus(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        selected_show = self.window.detail_card
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "episodes")
+        season_calls = self.providers.calls.count(("seasons", 3))
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.hero.media, "season")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "detail")
+        self.assertIs(self.window.detail_card, selected_show)
+        self.assertEqual(self.window.detail_origin, "shows")
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertEqual(self.providers.calls.count(("seasons", 3)), season_calls)
+        self.assertTrue(self.window.getControl(self.window.getFocusId()).visible)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "shows")
+        self.assertIsNone(self.window.detail_card)
+
+    def test_terminal_rail_keeps_unique_navigation_slots_and_actionable_cards(self):
+        self.window.doModal()
+        self.window.onClick(2002)
+        self.window.setFocusId(5001)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertEqual(self.window.controller.rails[0].key, "watchlist_movies")
+        self.assertEqual(self.window.controller.hero.title, "Discovery movie")
+        visible_slots = {
+            control_id: index
+            for control_id, index in self.window._rail_slots.items()
+            if self.window.getControl(control_id).visible
+        }
+        self.assertEqual(len(set(visible_slots.values())), len(visible_slots))
+        self.assertEqual(self.window._rail_slots[self.window.getFocusId()], 2)
+        self.window.onClick(self.window.getFocusId())
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.title, "Discovery movie")
+
+    def test_lazy_second_rail_preserves_its_physical_focus_and_card_after_loading(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window._synchronize_rail_slots(start=1)
+        self.window._render_rail_controls()
+        self.window.controller.section_index = 1
+        self.window.setFocusId(5002)
+        self.assertEqual(self.window.getFocusId(), 5002)
+        self.assertEqual(self.window._rail_slots[5002], 2)
+        self.assertTrue(self.window.getControl(5002).visible)
+        self.assertEqual(self.window.controller.hero.title, "Discovery tvshow")
+        self.window.onClick(5002)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.title, "Discovery tvshow")
+
+    def test_full_tv_back_chain_restores_actionable_second_rail(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        for _ in range(3):
+            self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "shows")
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.title, "Discovery tvshow")
+
+    def test_season_primary_action_names_the_episode_destination(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit epizody")
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "episodes")
+
+    def test_hero_uses_available_thumb_and_poster_without_creating_artwork(self):
+        self.window.doModal()
+        for art, expected in (({"thumb": "still.jpg"}, "still.jpg"), ({"poster": "poster.jpg"}, "poster.jpg"), ({}, "")):
+            with self.subTest(art=art):
+                card = replace(media_card(42, "Episode", "episode"), art=art)
+                self.window._reset_rails([Rail("episodes", "Show", (card,))])
+                self.assertEqual(self.window.getControl(1001).image, expected)
+
+    def test_all_native_font10_navigation_labels_flow_from_their_measured_widths(self):
+        cases = (
+            ("default", "NetflixHome.xml", ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat"),
+             (60, 54, 64, 103, 63), (110, 174, 232, 300, 407), 22),
+            ("default", "NetflixHome.xml", ("Home", "Movies", "TV shows", "My list", "Search"),
+             (60, 66, 82, 62, 64), (110, 174, 244, 330, 396), 22),
+            ("default", "NetflixHome.xml", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
+             (68, 54, 64, 104, 65), (110, 182, 240, 308, 416), 22),
+            ("nocturne", "NetflixFontsetHome.xml", ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat"),
+             (47, 42, 49, 77, 49), (110, 164, 214, 269, 351), 21),
+            ("nocturne", "NetflixFontsetHome.xml", ("Home", "Movies", "TV shows", "My list", "Search"),
+             (46, 51, 63, 48, 50), (110, 164, 219, 286, 351), 21),
+            ("nocturne", "NetflixFontsetHome.xml", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
+             (53, 42, 49, 78, 52), (110, 167, 214, 269, 351), 21),
+        )
+        label_ids = (30450, 30421, 30422, 30459, 30463)
+        for family, filename, localized, widths, origins, y in cases:
+            with self.subTest(family=family, labels=localized):
+                addon = Addon()
+                original_label = addon.getLocalizedString
+                values = dict(zip(label_ids, localized))
+                addon.getLocalizedString = lambda string_id, values=values, original=original_label: values.get(string_id, original(string_id))
+                window = create_window(
+                    addon, providers=Providers(), gui=self.xbmcgui, layout_filename=filename,
+                )
+                window.doModal()
+                self.assertEqual(
+                    [window.getControl(control_id).getWidth() for control_id in range(2001, 2006)],
+                    list(widths),
+                )
+                self.assertEqual(
+                    [getattr(window.getControl(control_id), "position", None) for control_id in range(2001, 2006)],
+                    list(zip(origins, (y,) * 5)),
+                )
+
+    def test_navigation_locale_change_reflows_same_window_and_active_card(self):
+        addon = Addon()
+        original_label = addon.getLocalizedString
+        values = dict(zip((30450, 30421, 30422, 30459, 30463), ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat")))
+        addon.getLocalizedString = lambda string_id: values.get(string_id, original_label(string_id))
+        window = create_window(addon, providers=Providers(), gui=self.xbmcgui)
+        window.doModal()
+        card = window.controller.hero
+        values.update(dict(zip((30450, 30421, 30422, 30459, 30463), ("Home", "Movies", "TV shows", "My list", "Search"))))
+        window._update_navigation()
+        self.assertIs(window.controller.hero, card)
+        self.assertEqual(window.getControl(2004).label, "My list")
+        self.assertEqual(window.getControl(2004).getWidth(), 62)
+        self.assertEqual(getattr(window.getControl(2004), "position", None), (330, 22))
+        self.assertEqual(getattr(window.getControl(2005), "position", None), (396, 22))
+
+    def test_navigation_native_width_change_invalidates_signature_with_unchanged_labels(self):
+        self.window.doModal()
+        active = self.window._active_navigation()
+        labels = tuple(self.window.getControl(control_id).label for control_id in range(2001, 2006))
+        control = self.window.getControl(2004)
+        control.setWidth(777)
+        control.setPosition(269, 22)
+        self.window._update_navigation()
+        self.assertEqual(self.window._active_navigation(), active)
+        self.assertEqual(labels, tuple(self.window.getControl(control_id).label for control_id in range(2001, 2006)))
+        self.assertEqual(control.getWidth(), 103)
+        self.assertEqual(getattr(control, "position", None), (300, 22))
+        self.assertEqual(getattr(self.window.getControl(2005), "position", None), (407, 22))
+
+    def test_unknown_navigation_labels_retain_current_native_widths_without_estimates(self):
+        addon = Addon()
+        original_label = addon.getLocalizedString
+        unknown = ("Unhandled home", "Unhandled movies", "Unhandled shows", "Unhandled watchlist", "Unhandled search")
+        values = dict(zip((30450, 30421, 30422, 30459, 30463), unknown))
+        addon.getLocalizedString = lambda string_id: values.get(string_id, original_label(string_id))
+        window = create_window(addon, providers=Providers(), gui=self.xbmcgui)
+        window.doModal()
+        native_widths = (60, 70, 49, 131, 50)
+        for control_id, width in zip(range(2001, 2006), native_widths):
+            window.getControl(control_id).setWidth(width)
+        window._update_navigation()
+        self.assertEqual([window.getControl(control_id).getWidth() for control_id in range(2001, 2006)], list(native_widths))
+        self.assertEqual(
+            [getattr(window.getControl(control_id), "position", None) for control_id in range(2001, 2006)],
+            [(110, 22), (174, 22), (248, 22), (301, 22), (436, 22)],
+        )
+
+    def test_navigation_relayout_preserves_focus_cta_and_has_no_provider_side_effects(self):
+        self.window.doModal()
+        self.window.setFocusId(2001)
+        calls = list(self.providers.calls)
+        cta = self.window.getControl(1005)
+        before = (cta.label, cta.getWidth(), cta.position, cta.visible)
+        self.window._navigation_signature = None
+        self.window._update_navigation()
+        self.assertEqual(self.window.getFocusId(), 2001)
+        self.assertEqual(self.providers.calls, calls)
+        self.assertEqual((cta.label, cta.getWidth(), cta.position, cta.visible), before)
+        self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
+        self.assertEqual(self.window.getControl(2005).focusedcolor, "FFF6F6F7")
+        self.window.onClick(2005)
+        self.assertEqual(self.window.screen, "search")
+
+    def test_navigation_does_not_rewrite_identical_state_on_every_hero_update(self):
+        self.window.doModal()
+        control = self.window.getControl(2002)
+        original_set_label = control.setLabel
+        control.setLabel = mock.Mock(wraps=original_set_label)
+        control.setWidth = mock.Mock(wraps=control.setWidth)
+        control.setPosition = mock.Mock(wraps=control.setPosition)
+        self.window._update_navigation()
+        control.setLabel.assert_not_called()
+        control.setWidth.assert_not_called()
+        control.setPosition.assert_not_called()
+        self.window.onClick(2003)
+        control.setLabel.assert_called_once()
+        control.setLabel.reset_mock()
+        control.setWidth.reset_mock()
+        control.setPosition.reset_mock()
+        self.window._update_navigation()
+        control.setLabel.assert_not_called()
+        control.setWidth.assert_not_called()
+        control.setPosition.assert_not_called()
+
+    def test_active_navigation_tracks_section_and_detail_origin_without_revealing_old_utilities(self):
+        self.window.doModal()
+        self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
+        self.assertEqual(self.window.getControl(2002).textcolor, "FF9D9D9D")
+        self.assertEqual(self.window.getControl(2002).focusedcolor, "FFF6F6F7")
+        for control_id, expected in ((2002, 2002), (2003, 2003), (2004, 2004), (2005, 2005), (2006, 2005), (2007, 2005)):
+            with self.subTest(control_id=control_id):
+                self.window.onClick(control_id)
+                self.assertEqual(self.window.getControl(expected).textcolor, "FFF6F6F7")
+                self.assertEqual(self.window.getControl(2001).textcolor, "FF9D9D9D")
+        self.window.onClick(2001)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.getControl(2004).textcolor, "FFF6F6F7")
+        for hidden in (2006, 2007, 2008):
+            self.assertFalse(self.window.getControl(hidden).visible)
+
+    def test_primary_icon_and_new_search_label_follow_the_real_operation(self):
+        self.window.doModal()
+        self.window.onClick(2005)
+        self.assertEqual(self.window.getControl(1005).label, "Nové hledání")
+        self.assertFalse(self.window.getControl(1013).visible)
+        self.window.onClick(2001)
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.assertFalse(self.window.getControl(1013).visible)
+        self.window.onClick(1005)
+        self.assertFalse(self.window.getControl(1013).visible)
+        self.window.onClick(2001)
+        self.assertFalse(self.window.getControl(1013).visible)
+
+    def test_home_private_preview_failure_keeps_public_rail_and_bounded_reads(self):
+        original_preview = self.providers.read_watchlist_preview
+        preview_calls = []
+
+        def preview(category):
+            preview_calls.append(category)
+            if category == "movies":
+                raise TMDBError("private token and preview transport details")
+            return original_preview(category)
+
+        self.providers.read_watchlist_preview = preview
+        self.window.doModal()
+
+        self.assertEqual(self.window.screen, "home")
+        self.assertEqual(len(self.window.controller.rails), 6)
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+        self.assertEqual(self.window.controller.rails[0].error, "Chyba")
+        self.assertEqual(self.window.controller.rails[2].status, "content")
+        self.assertEqual(self.window.controller.rails[2].cards[0].title, "Discovery movie")
+        self.assertEqual(preview_calls, ["movies", "shows"])
+        self.assertEqual(self.providers.calls.count(("preview", "shows")), 1)
+        self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
+        for source in ("popular_shows", "top_rated_movies", "top_rated_shows"):
+            self.assertNotIn(("discover", source), self.providers.calls)
+        displayed = " ".join(
+            [self.window.controller.rails[0].error, self.window.getControl(1002).label]
+            + [item.label for control_id in range(5001, 5007) for item in self.window.getControl(control_id).items]
+        )
+        self.assertNotIn("private token", displayed)
+
+    def test_home_discovery_failure_observes_loading_before_provider_call(self):
+        self.providers.read_watchlist_preview = lambda category: Rail(
+            "watchlist_" + category, category, (), status="cache",
+        )
+        observations = []
+
+        def discover(source, retry_generation=0):
+            observations.append((
+                self.window.screen,
+                tuple((rail.key, rail.status) for rail in self.window.controller.rails),
+                self.window._rail_slots.get(5001),
+                tuple(item.label for item in self.window.getControl(5001).items),
+            ))
+            raise OSError("private discovery transport details")
+
+        self.providers.load_discovery = discover
+        self.window.doModal()
+
+        self.assertEqual(observations, [(
+            "home",
+            (
+                ("watchlist_movies", "loading"),
+                ("watchlist_shows", "loading"),
+                ("popular_movies", "loading"),
+                ("popular_shows", "cold"),
+                ("top_rated_movies", "cold"),
+                ("top_rated_shows", "cold"),
+            ),
+            2,
+            ("Načítám…",),
+        )])
+        self.assertEqual(self.window.controller.rails[2].status, "error")
+        self.assertEqual(self.window.controller.rails[2].error, "Chyba")
+        self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
+        self.assertEqual(len(observations), 1)
+
+    def test_category_preview_failure_does_not_eagerly_read_cold_discovery(self):
+        self.window.doModal()
+        self.providers.calls = []
+
+        def preview(category):
+            raise ValueError("private category preview details")
+
+        self.providers.read_watchlist_preview = preview
+        self.window.onClick(2002)
+
+        self.assertEqual(self.window.screen, "movies")
+        self.assertEqual(
+            [rail.key for rail in self.window.controller.rails],
+            ["watchlist_movies", "popular_movies", "top_rated_movies"],
+        )
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+        self.assertEqual(self.window.controller.rails[0].error, "Chyba")
+        self.assertEqual(self.window.controller.rails[1].status, "content")
+        self.assertEqual(self.window.controller.rails[2].status, "cold")
+        self.assertEqual(self.providers.calls, [("discover", "popular_movies")])
+
+    def test_watchlist_reads_observe_independent_loading_state(self):
+        self.window.doModal()
+        original_open = self.providers.open_watchlist
+        observations = []
+
+        def open_watchlist(category, manual_refresh=False):
+            observations.append((
+                category,
+                manual_refresh,
+                tuple((rail.key, rail.status) for rail in self.window.controller.rails),
+            ))
+            return original_open(category, manual_refresh)
+
+        self.providers.open_watchlist = open_watchlist
+        self.providers.calls = []
+        self.window._show_watchlist(manual_refresh=True)
+
+        expected = [
+            (
+                "movies", True,
+                (("watchlist_movies", "loading"), ("watchlist_shows", "loading")),
+            ),
+            (
+                "shows", True,
+                (("watchlist_movies", "loading"), ("watchlist_shows", "loading")),
+            ),
+        ]
+        self.assertEqual(observations, expected)
+        self.assertEqual(self.providers.calls, [("watchlist", "movies", True), ("watchlist", "shows", True)])
+        self.assertEqual(self.window.screen, "watchlist")
+
+    def test_watchlist_queue_epoch_change_stales_group_without_applying_cards(self):
+        self.window.doModal()
+        original_open = self.providers.open_watchlist
+
+        def open_watchlist(category, manual_refresh=False):
+            rail = original_open(category, manual_refresh)
+            if category == "movies":
+                self.window._queue_epoch += 1
+            return rail
+
+        self.providers.open_watchlist = open_watchlist
+        self.providers.calls = []
+        self.window._show_watchlist()
+
+        self.assertEqual(self.providers.calls, [
+            ("watchlist", "movies", False), ("watchlist", "shows", False),
+        ])
+        self.assertEqual(self.window.screen, "watchlist")
+        self.assertEqual([rail.status for rail in self.window.controller.rails], ["loading", "loading"])
+        self.assertFalse(any(rail.cards for rail in self.window.controller.rails))
+
+    def test_season_and_episode_retries_install_loading_before_each_provider(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        selected_show = self.window.detail_card
+        original_seasons = self.providers.open_seasons
+        season_observations = []
+        season_attempts = []
+
+        def open_seasons(show_id, category="shows"):
+            season_attempts.append(show_id)
+            season_observations.append((
+                self.window.screen,
+                tuple((rail.key, rail.status) for rail in self.window.controller.rails),
+                tuple(item.label for item in self.window.getControl(5001).items),
+            ))
+            if len(season_attempts) == 1:
+                raise TMDBError("private season failure")
+            return original_seasons(show_id, category)
+
+        self.providers.open_seasons = open_seasons
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.assertTrue(self.window._tmdb_matches(selected_show))
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(len(self.window.controller.rails[0].cards), 1)
+        selected_season = self.window.controller.rails[0].cards[0]
+
+        original_episodes = self.providers.open_episodes
+        episode_observations = []
+        episode_attempts = []
+
+        def open_episodes(show_id, season, title):
+            episode_attempts.append((show_id, season, title))
+            episode_observations.append((
+                self.window.screen,
+                tuple((rail.key, rail.status) for rail in self.window.controller.rails),
+                tuple(item.label for item in self.window.getControl(5001).items),
+            ))
+            if len(episode_attempts) == 1:
+                raise TMDBError("private episode failure")
+            return original_episodes(show_id, season, title)
+
+        self.providers.open_episodes = open_episodes
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.assertTrue(self.window._tmdb_matches(selected_season))
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "episodes")
+        self.assertEqual(len(self.window.controller.rails[0].cards), 1)
+        self.assertEqual(season_attempts, [selected_show.media_id] * 2)
+        self.assertEqual(episode_attempts, [(selected_show.media_id, 1, "Season Original")] * 2)
+        self.assertEqual(season_observations, [
+            ("seasons", (("seasons", "loading"),), ("Načítám…",)),
+            ("seasons", (("seasons", "loading"),), ("Načítám…",)),
+        ])
+        self.assertEqual(episode_observations, [
+            ("episodes", (("episodes", "loading"),), ("Načítám…",)),
+            ("episodes", (("episodes", "loading"),), ("Načítám…",)),
+        ])
+
+    def test_native_action_and_click_open_seasons_only_once(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        show_id = self.window.detail_card.media_id
+        self.window.setFocusId(1005)
+        self.window.onClick(1005)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.calls.count(("seasons", show_id)), 1)
+        self.assertFalse(any(call[0] == "episodes" for call in self.providers.calls))
+        self.assertEqual(self.window.screen, "seasons")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "detail")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "shows")
+
+    def test_failed_season_fetch_has_native_tmdb_retry_without_advancing_detail_history(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        show_id = self.window.detail_card.media_id
+        attempts = []
+        original_open = self.providers.open_seasons
+        def flaky(show_id, category="shows"):
+            attempts.append(show_id)
+            if len(attempts) == 1:
+                raise TMDBError("private TMDB failure")
+            return original_open(show_id, category)
+        self.providers.open_seasons = flaky
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.assertEqual(self.window.getControl(1004).label, "Chyba při komunikaci s TMDB API")
+        self.assertEqual(self.window.getControl(1002).label, "Discovery tvshow")
+        self.assertEqual(self.providers.runtime.notifications, [])
+        self.assertEqual([entry[0] for entry in self.window.controller._history], ["shows"])
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.getControl(1004).label, "Plot for Season")
+        self.assertEqual(attempts, [show_id, show_id])
+        self.assertFalse(self.providers.runtime.notifications)
+
+    def test_tmdb_failure_is_scoped_to_original_season_not_newly_focused_one(self):
+        self.providers.open_seasons = lambda show_id, category="shows": (
+            replace(media_card(show_id, "Season 1", "season"), season=1, original_title="Discovery tvshow", plot="First season"),
+            replace(media_card(show_id, "Season 2", "season"), season=2, original_title="Discovery tvshow", plot="Second season"),
+        )
+        original_open = self.providers.open_episodes
+        attempts = []
+        def flaky(show_id, season, title):
+            attempts.append((show_id, season, title))
+            if len(attempts) == 1:
+                raise TMDBError("private episode failure")
+            return original_open(show_id, season, title)
+        self.providers.open_episodes = flaky
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.window.onClick(5001)
+        show_id = self.window.controller.hero.media_id
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.window.getControl(5001).selectItem(1)
+        self.window.onFocus(5001)
+        self.assertEqual(self.window.controller.hero.season, 2)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit epizody")
+        self.assertEqual(self.window.getControl(1004).label, "Second season")
+        self.window.setFocusId(1005)
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "episodes")
+        self.assertEqual(attempts, [(show_id, 1, "Discovery tvshow"), (show_id, 2, "Discovery tvshow")])
+
+    def test_failed_episode_fetch_preserves_season_and_its_history_before_retry(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        original_open = self.providers.open_episodes
+        failed_once = [False]
+        def flaky(show_id, season, title):
+            if not failed_once[0]:
+                failed_once[0] = True
+                raise TMDBError("private episode failure")
+            return original_open(show_id, season, title)
+        self.providers.open_episodes = flaky
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.getControl(1002).label, "Season")
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.assertEqual(self.window.getControl(1004).label, "Chyba při komunikaci s TMDB API")
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertEqual(self.providers.runtime.notifications, [])
+        self.assertEqual([entry[0] for entry in self.window.controller._history], ["shows", "detail"])
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "episodes")
+        self.assertEqual(self.window.getControl(1002).label, "Pilot")
+
+    def test_tmdb_failure_explicitly_focuses_retry_despite_rail_preservation(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.providers.open_episodes = mock.Mock(side_effect=TMDBError("private episode failure"))
+        self.window._focus_after_actions = lambda previous_focus: None
+        self.window.setFocusId(5001)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "seasons")
+        self.assertEqual(self.window.getControl(1005).label, "Zkusit znovu")
+        self.assertEqual(self.window.getFocusId(), 1005)
+
+    def test_non_scoped_tmdb_failure_does_not_create_dead_retry(self):
+        attempts = []
+        def fail_watched(media_id, category):
+            attempts.append((media_id, category))
+            raise TMDBError("private watched failure")
+        self.providers.mark_watched = fail_watched
+        self.providers.runtime = mock.Mock()
+        self.window.doModal()
+        self.window.onClick(5001)
+        plot = self.window.detail_card.plot
+        self.window.setFocusId(1007)
+        self.window.onClick(1007)
+        self.assertFalse(self.window._tmdb_operation_failed)
+        self.assertEqual(self.window.getControl(1005).label, "Najít na Webshare")
+        self.assertEqual(self.window.getControl(1004).label, plot)
+        self.assertTrue(self.window.getControl(1007).visible)
+        self.assertEqual(self.window.getFocusId(), 1007)
+        self.window.onClick(1007)
+        self.assertEqual(len(attempts), 2)
+
+    def test_back_from_failed_tmdb_operation_clears_only_temporary_error(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.setFocusId(5002)
+        self.window.onClick(5002)
+        self.window.onClick(1005)
+        self.providers.open_episodes = mock.Mock(side_effect=TMDBError("private episode failure"))
+        self.providers.runtime = mock.Mock()
+        self.window.onClick(5001)
+        self.assertTrue(self.window._tmdb_operation_failed)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "detail")
+        self.assertFalse(self.window._tmdb_operation_failed)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit sezóny")
+        self.assertEqual(self.window.getControl(1004).label, self.window.detail_card.plot)
+
+    def test_failed_season_fetch_does_not_insert_another_detail_history_entry(self):
+        from yawsp_app.webshare import WebshareError
+
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        original_plot = self.window.detail_card.plot
+        self.providers.open_seasons = lambda show_id, category="shows": (_ for _ in ()).throw(WebshareError("offline private token"))
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.onClick(1005)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertFalse(self.window._tmdb_operation_failed)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit sezóny")
+        self.assertEqual(self.window.getControl(1004).label, original_plot)
+        self.assertEqual(self.providers.runtime.notifications, ["30107"])
+        self.assertNotIn("private token", self.window.getControl(1004).label)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "shows")
+
+    def test_season_oserror_uses_generic_notification_not_tmdb_retry(self):
+        self.window.doModal()
+        self.window.onClick(2003)
+        self.window.onFocus(5002)
+        self.window.onClick(5002)
+        self.providers.open_seasons = lambda show_id, category="shows": (_ for _ in ()).throw(OSError("private storage detail"))
+        self.providers.runtime = mock.Mock()
+        self.providers.runtime.notifications = []
+        self.providers.runtime.notify = self.providers.runtime.notifications.append
+        self.window.onClick(1005)
+
+        self.assertEqual(self.window.screen, "detail")
+        self.assertFalse(self.window._tmdb_operation_failed)
+        self.assertEqual(self.window.getControl(1005).label, "Zobrazit sezóny")
+        self.assertEqual(self.window.getControl(1004).label, self.window.detail_card.plot)
+        self.assertEqual(self.providers.runtime.notifications, ["30107"])
 
     def test_error_rail_can_be_retried_without_pretending_cached_success(self):
         original_load = self.providers.load_discovery
@@ -272,9 +1588,59 @@ class NativeWindowTests(unittest.TestCase):
         self.providers.load_discovery = load
         self.window.doModal()
         self.assertTrue(any(rail.status == "error" for rail in self.window.controller.rails))
-        self.window.onClick(5003)
+        self.window._synchronize_rail_slots(start=2)
+        self.window._render_rail_controls()
+        self.window.setFocusId(5001)
+        self.window.onClick(5001)
         self.assertEqual(attempts.count("popular_movies"), 2)
-        self.assertEqual(self.window.getControl(5003).size(), 1)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.title, "Discovery movie")
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        retry_control = next((control_id for control_id, index in self.window._rail_slots.items() if self.window.controller.rails[index].key == "popular_movies"), None)
+        self.assertIsNotNone(retry_control)
+        self.assertEqual(self.window.getControl(retry_control).size(), 1)
+
+    def test_retry_back_home_prefers_public_origin_over_duplicate_watchlist_identity(self):
+        original_preview = self.providers.read_watchlist_preview
+
+        def preview(category):
+            if category == "movies":
+                return Rail(
+                    "watchlist_movies",
+                    "movies",
+                    (media_card(10, "Watchlist duplicate"),),
+                    status="cache",
+                )
+            return original_preview(category)
+
+        original_load = self.providers.load_discovery
+        failing = {"once": True}
+
+        def load(source, retry_generation=0):
+            if source == "popular_movies" and failing.pop("once", False):
+                return Rail(source, source, status="error", error="offline")
+            return original_load(source, retry_generation)
+
+        self.providers.read_watchlist_preview = preview
+        self.providers.load_discovery = load
+        self.window.doModal()
+        self.window._synchronize_rail_slots(start=2)
+        self.window._render_rail_controls()
+        self.window.setFocusId(5001)
+        self.assertEqual(self.window.controller.rails[2].status, "error")
+
+        self.window.onClick(5001)
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_card.media_id, 10)
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+
+        self.assertEqual(self.window.screen, "home")
+        selected = self.window.controller.rails[self.window.controller.section_index]
+        self.assertEqual(selected.key, "popular_movies")
+        self.assertEqual((self.window.hero.media, self.window.hero.media_id), ("movie", 10))
+        self.assertEqual(self.window.hero.title, "Discovery movie")
 
     def test_error_rail_retry_and_back_have_single_close(self):
         self.window.doModal()
@@ -282,6 +1648,620 @@ class NativeWindowTests(unittest.TestCase):
             self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertEqual(self.window.closed_by_kodi, 1)
         self.assertTrue(self.window.closed)
+
+
+class DelayedProviders(Providers):
+    """Real provider call signatures with an explicit test-owned readiness gate."""
+
+    def __init__(self):
+        super().__init__()
+        self.gui_thread = threading.current_thread()
+        self.provider_threads = []
+        self.release = threading.Event()
+
+    def delayed(self):
+        if threading.current_thread() is self.gui_thread:
+            raise AssertionError("provider read executed synchronously on the GUI thread")
+        self.provider_threads.append(threading.current_thread())
+        if not self.release.wait(2):
+            raise AssertionError("test did not release the delayed provider")
+
+    def read_watchlist_preview(self, category):
+        self.delayed()
+        return super().read_watchlist_preview(category)
+
+    def load_discovery(self, source, retry_generation=0):
+        self.delayed()
+        return super().load_discovery(source, retry_generation)
+
+    def open_watchlist(self, category, manual_refresh=False):
+        self.delayed()
+        return super().open_watchlist(category, manual_refresh)
+
+    def open_seasons(self, show_id, category="shows"):
+        self.delayed()
+        return super().open_seasons(show_id, category)
+
+    def open_episodes(self, show_id, season, title):
+        self.delayed()
+        return super().open_episodes(show_id, season, title)
+
+    def webshare_collection(self, kind):
+        self.delayed()
+        return super().webshare_collection(kind)
+
+    def webshare_search(self, what, offset=0, category=None, sort=None):
+        self.delayed()
+        return super().webshare_search(what, offset, category, sort)
+
+
+class DelayedReadWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.providers = DelayedProviders()
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.dispatch_calls = []
+        self.dispatched = threading.Event()
+
+    def dispatcher(self, command):
+        self.dispatch_calls.append((command, threading.current_thread()))
+        self.dispatched.set()
+
+    def make_window(self):
+        self.window = create_native_window(
+            Addon(), providers=self.providers, gui=self.xbmcgui,
+            notification_dispatcher=self.dispatcher,
+        )
+        self.window.drain_after_init = False
+        self.addCleanup(self.finish)
+        return self.window
+
+    def finish(self):
+        self.providers.release.set()
+        if hasattr(self, "window"):
+            self.window.close_resources()
+            for worker in self.window._operation_coordinator.workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+
+    def drain(self):
+        self.assertTrue(self.dispatched.wait(2), "worker did not post native notification focus")
+        self.dispatched.clear()
+        self.window.onFocus(59999)
+
+    def test_home_returns_with_loading_and_renders_one_group_only_after_owner_drain(self):
+        window = self.make_window()
+
+        window.doModal()
+        window.onInit()  # duplicate native delivery cannot register the same Home twice
+
+        self.assertEqual([rail.status for rail in window.controller.rails[:3]], ["loading"] * 3)
+        self.assertEqual(window.getControl(5001).items[0].label, "Načítám…")
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 1)
+        self.assertEqual(self.dispatch_calls, [])
+
+        self.providers.release.set()
+        self.drain()
+
+        self.assertEqual([rail.status for rail in window.controller.rails[:3]], ["cache", "cache", "content"])
+        self.assertEqual(window.controller.rails[2].cards[0].title, "Discovery movie")
+        self.assertTrue(self.providers.provider_threads)
+        self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
+        self.assertEqual([command for command, thread in self.dispatch_calls], ["Control.SetFocus(59999)"])
+        self.assertNotIn("Action(Select)", [command for command, thread in self.dispatch_calls])
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 1)
+        first_outcomes = len(window._operation_coordinator.presented_history)
+        window.onFocus(59999)
+        self.assertEqual(len(window._operation_coordinator.presented_history), first_outcomes)
+
+    def test_season_and_episode_callbacks_are_nonblocking_and_drained_on_owner(self):
+        window = self.make_window()
+        window.initialized = True
+        show = media_card(3, "Series", "tvshow")
+        window.screen = "shows"
+        window._reset_rails([Rail("popular_shows", "Shows", (show,), status="content")])
+        window._open_detail(show)
+
+        window._show_seasons(show)
+        self.assertEqual(window.screen, "seasons")
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.assertEqual(window.controller.rails[0].cards, ())
+
+        self.providers.release.set()
+        self.drain()
+        self.assertEqual(window.screen, "seasons")
+        self.assertEqual(window.controller.rails[0].cards[0].media, "season")
+        season = window.controller.rails[0].cards[0]
+
+        self.providers.release.clear()
+        window._open_detail(season)
+        self.assertEqual(window.screen, "episodes")
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.assertEqual(window.controller.rails[0].cards, ())
+        self.providers.release.set()
+        self.drain()
+        self.assertEqual(window.controller.rails[0].cards[0].media, "episode")
+        self.assertEqual(window.getControl(1002).label, "Pilot")
+
+    def test_webshare_retry_is_a_new_worker_intent_and_new_query_supersedes_it(self):
+        window = self.make_window()
+        window.initialized = True
+        window.screen = "search"
+        original_search = self.providers.webshare_search
+        attempts = []
+
+        def fail_once(what, offset=0, category=None, sort=None):
+            attempts.append((what, offset, category, sort))
+            if len(attempts) == 1:
+                from yawsp_app.webshare import WebshareError
+                raise WebshareError("private delayed search failure")
+            return original_search(what, offset, category, sort)
+
+        self.providers.webshare_search = fail_once
+        window._show_webshare_results("Duna")
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.providers.release.set()
+        self.drain()
+        self.assertEqual(window.controller.rails[0].status, "error")
+        first_registration = tuple(window._operation_coordinator._seen_keys)
+
+        self.providers.release.clear()
+        window.onClick(5001)
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 2)
+        self.assertNotEqual(tuple(window._operation_coordinator._seen_keys), first_registration)
+        self.assertEqual(window.search_offset, 0)
+        window._show_webshare_results("Current query")
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 3)
+        self.providers.release.set()
+        for worker in window._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        window.onFocus(59999)
+
+        self.assertEqual(window.search_query, "Current query")
+        self.assertEqual(window.controller.rails[0].status, "content")
+        self.assertEqual(window.controller.rails[0].cards[0].title, "Webshare result")
+        self.assertEqual(attempts, [
+            ("Duna", 0, None, None),
+            ("Duna", 0, None, None),
+            ("Current query", 0, None, None),
+        ])
+        self.assertTrue(self.providers.provider_threads)
+        self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
+
+    def test_saved_query_menu_reads_off_gui_and_mutations_reload_current_menu(self):
+        window = self.make_window()
+        window.initialized = True
+        query = replace(
+            media_card(51, "Saved", "query", ""),
+            original_title="Saved", action="", original_action="",
+        )
+        removed = []
+
+        def search_menu():
+            if threading.current_thread() is self.providers.gui_thread:
+                raise AssertionError("saved-query history loaded on the GUI thread")
+            self.providers.provider_threads.append(threading.current_thread())
+            if not self.providers.release.wait(2):
+                raise AssertionError("saved-query menu was not released")
+            return Rail("search", "Search", tuple(
+                replace(card, action="", original_action="") for card in (
+                    media_card(0, "New search", "new_query", ""), query,
+                    media_card(60, "Recent", "browse_recent", ""),
+                    media_card(61, "Largest", "browse_largest", ""),
+                )
+            ))
+
+        def remove_query(value):
+            removed.append((value, threading.current_thread()))
+            self.assertIs(threading.current_thread(), threading.main_thread())
+
+        self.providers.search_menu = search_menu
+        self.providers.remove_query = remove_query
+        window._show_utility("search")
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.assertEqual(window.controller.rails[0].cards, ())
+        self.providers.release.set()
+        self.drain()
+
+        rail = window.controller.rails[0]
+        self.assertEqual(rail.title, "Hledat")
+        self.assertEqual([card.media for card in rail.cards], [
+            "new_query", "query", "browse_recent", "browse_largest",
+            "queue", "history", "settings",
+        ])
+        self.assertEqual(window.getControl(5101).label, "Hledat")
+        self.assertEqual(window.getControl(5001).items[1].label, "Saved")
+        self.assertTrue(all(card.action == "" for card in rail.cards))
+        self.assertEqual(window._operation_coordinator.presented_history[-1].terminal_identity, ())
+        self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
+
+        window.getControl(5001).selectItem(1)
+        window.onFocus(5001)
+        real_show_results = window._show_webshare_results
+        window._show_webshare_results = mock.Mock()
+        window._handle_click(1005)
+        window._show_webshare_results.assert_called_once_with("Saved")
+        window._show_webshare_results = real_show_results
+        window._open_detail(query)
+        prior_menu_intent = window._operation_coordinator.presented_history[-1].intent
+
+        window.onClick(1006)
+        self.assertEqual(removed, [("Saved", threading.main_thread())])
+        self.assertGreater(window._nocturne_active_intent.sequence, prior_menu_intent.sequence)
+        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.drain()
+        self.assertEqual(window.screen, "search")
+        self.assertEqual(window.controller.rails[0].cards[1].original_title, "Saved")
+
+    def test_discovery_retry_uses_new_generation_and_completion_does_not_open_media(self):
+        window = self.make_window()
+        attempts = []
+
+        def flaky(source, retry_generation=0):
+            self.providers.delayed()
+            attempts.append((source, retry_generation))
+            if source == "popular_movies" and retry_generation == 0:
+                return Rail(source, source, status="error")
+            return Rail(source, source, (media_card(10, "Retry result"),), status="content")
+
+        self.providers.load_discovery = flaky
+        window.doModal()
+        self.providers.release.set()
+        self.drain()
+        self.assertEqual(window.controller.rails[2].status, "error")
+        primary = mock.Mock(wraps=window._primary)
+        window._primary = primary
+        window._synchronize_rail_slots(start=2)
+        window._render_rail_controls()
+        window.setFocusId(5001)
+
+        self.providers.release.clear()
+        window.onClick(5001)
+        self.assertEqual(window.controller.rails[2].status, "loading")
+        self.assertEqual(window._nocturne_active_intent.kind, "discovery")
+        self.assertEqual(window._nocturne_active_intent.source_key[:2], ("popular_movies", 1))
+        self.providers.release.set()
+        self.drain()
+
+        self.assertEqual(attempts, [("popular_movies", 0), ("popular_movies", 1)])
+        self.assertEqual(window.controller.rails[2].cards[0].title, "Retry result")
+        primary.assert_not_called()
+        self.assertEqual(window.screen, "home")
+
+    def test_webshare_window_delivery_preserves_358_and_500_card_payloads(self):
+        for count in (358, 500):
+            with self.subTest(count=count):
+                self.setUp()
+                window = self.make_window()
+                cards = tuple(
+                    replace(
+                        media_card("file-{0}".format(index), "File {0}".format(index), media="file"),
+                        art={"thumb": "thumb-{0}".format(index)},
+                    ) for index in range(count)
+                )
+
+                def search(what, offset=0, category=None, sort=None):
+                    if threading.current_thread() is self.providers.gui_thread:
+                        raise AssertionError("Webshare payload was read on the GUI thread")
+                    self.providers.provider_threads.append(threading.current_thread())
+                    if not self.providers.release.wait(2):
+                        raise AssertionError("Webshare payload was not released")
+                    return SearchResult(cards, count, 0 if offset else None, 500)
+
+                self.providers.webshare_search = search
+                window.initialized = True
+                window.screen = "search"
+                window._show_webshare_results("Large page")
+                self.assertEqual(window.controller.rails[0].status, "loading")
+                self.providers.release.set()
+                self.drain()
+                self.assertEqual(len(window.controller.rails[0].cards), count)
+                self.assertEqual(window.getControl(5001).size(), count)
+                self.assertEqual(window.controller.rails[0].cards[-1].media_id, "file-{0}".format(count - 1))
+                self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
+                window.close_resources()
+                del self.window
+
+
+class PresentationInvalidationTests(unittest.TestCase):
+    def setUp(self):
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.providers = Providers()
+        self.addon = Addon()
+        self.window = create_window(self.addon, providers=self.providers, gui=self.xbmcgui)
+
+    def spy(self, control_id, method):
+        control = self.window.getControl(control_id)
+        wrapped = mock.Mock(wraps=getattr(control, method))
+        setattr(control, method, wrapped)
+        return wrapped
+
+    def install_rail(self, rail):
+        self.window._reset_rails([rail])
+        return self.window.getControl(5001)
+
+    def test_same_rail_reuses_its_own_items_without_stealing_selection(self):
+        rail = Rail(
+            "watchlist_movies", "Movies",
+            (media_card(1, "One"), media_card(2, "Two"), media_card(3, "Three")),
+            status="content",
+        )
+        control = self.install_rail(rail)
+        original_items = tuple(control.items)
+        reset = self.spy(5001, "reset")
+        add_items = self.spy(5001, "addItems")
+        select = self.spy(5001, "selectItem")
+        self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
+
+        self.window._render_rail_controls()
+
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (0, 0, 0))
+        self.assertEqual(select.call_count, 0)
+        self.assertEqual(tuple(control.items), original_items)
+        self.assertTrue(all(current is original for current, original in zip(control.items, original_items)))
+
+        self.window._rail_positions[rail.key] = 99
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (0, 0, 0))
+        select.assert_called_once_with(2)
+        self.assertEqual(control.getSelectedPosition(), 2)
+
+        select.reset_mock()
+        self.window._render_rail_controls()
+        select.assert_not_called()
+
+    def test_new_rail_slot_swap_and_unbound_controls_replace_native_items(self):
+        first = Rail("watchlist_movies", "First", (media_card(1, "Old"),), status="content")
+        second = Rail("popular_movies", "Second", (media_card(2, "Public"),), status="content")
+        self.window._reset_rails([first, second])
+        controls = [self.window.getControl(5001), self.window.getControl(5002)]
+        resets = [self.spy(control_id, "reset") for control_id in (5001, 5002)]
+        additions = [self.spy(control_id, "addItems") for control_id in (5001, 5002)]
+        self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
+
+        replacement = Rail("watchlist_movies", "First", (media_card(3, "New generation"),), status="content")
+        self.window.controller.rails = (replacement, second)
+        self.window._render_rail_controls()
+        self.assertEqual([spy.call_count for spy in resets], [1, 0])
+        self.assertEqual([spy.call_count for spy in additions], [1, 0])
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 1)
+        self.assertEqual(controls[0].items[0].label, "New generation")
+
+        old_generation_item = controls[0].items[0]
+        for spy in resets + additions:
+            spy.reset_mock()
+        self.xbmcgui.ListItem.reset_mock()
+        self.window.controller.rails = (second, replacement)
+        self.window._render_rail_controls()
+        self.assertEqual([spy.call_count for spy in resets], [1, 1])
+        self.assertEqual([spy.call_count for spy in additions], [1, 1])
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 2)
+        self.assertEqual([control.items[0].label for control in controls], ["Public", "New generation"])
+        self.assertIsNot(controls[1].items[0], old_generation_item)
+
+        for spy in resets + additions:
+            spy.reset_mock()
+        self.window.controller.rails = ()
+        self.window._rail_slots = {}
+        self.window._render_rail_controls()
+        self.assertEqual([spy.call_count for spy in resets], [1, 1])
+        self.assertEqual([spy.call_count for spy in additions], [0, 0])
+        self.assertTrue(all(control.size() == 0 and not control.visible for control in controls))
+
+    def test_placeholder_transitions_rebuild_current_localized_labels(self):
+        original_label = self.addon.getLocalizedString
+        localized = {"loading": "Loading one", "empty": "Search one"}
+        self.addon.getLocalizedString = lambda string_id: (
+            localized["loading"] if string_id == 30466
+            else localized["empty"] if string_id == 30205
+            else original_label(string_id)
+        )
+        content = Rail("files", "Query", (media_card(1, "Result"),), status="content")
+        control = self.install_rail(content)
+        reset = self.spy(5001, "reset")
+        add_items = self.spy(5001, "addItems")
+        self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
+
+        loading = Rail("files", "Query", status="loading")
+        self.window.controller.rails = (loading,)
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
+        self.assertEqual([item.label for item in control.items], ["Loading one"])
+
+        for spy in (reset, add_items, self.xbmcgui.ListItem):
+            spy.reset_mock()
+        localized["loading"] = "Loading two"
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
+        self.assertEqual([item.label for item in control.items], ["Loading two"])
+
+        for spy in (reset, add_items, self.xbmcgui.ListItem):
+            spy.reset_mock()
+        self.window.controller.rails = (Rail("files", "Query", status="content"),)
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
+        self.assertEqual([item.label for item in control.items], ["Search one"])
+
+        for spy in (reset, add_items, self.xbmcgui.ListItem):
+            spy.reset_mock()
+        self.window.controller.rails = (Rail("files", "Query", status="error", error="Error"),)
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
+        self.assertEqual([item.label for item in control.items], ["Zkusit znovu"])
+
+        for spy in (reset, add_items, self.xbmcgui.ListItem):
+            spy.reset_mock()
+        self.window.controller.rails = (Rail("queue", "Queue", status="content"),)
+        self.window._render_rail_controls()
+        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 0, 0))
+        self.assertEqual(control.size(), 0)
+
+    def test_close_resources_drops_rail_and_hero_reuse_state(self):
+        rail = Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content")
+        control = self.install_rail(rail)
+        reset = self.spy(5001, "reset")
+        title = self.spy(1002, "setLabel")
+        self.window.close_resources()
+
+        self.window._render_rail_controls()
+        self.window._update_hero()
+
+        reset.assert_called_once_with()
+        title.assert_called_once_with("One")
+
+    def test_identical_hero_document_skips_all_hero_writes(self):
+        self.window.doModal()
+        spies = [
+            self.spy(1001, "setImage"), self.spy(1002, "setLabel"),
+            self.spy(1002, "setVisible"), self.spy(1003, "setLabel"),
+            self.spy(1004, "setText"),
+        ]
+
+        self.window._update_hero()
+
+        self.assertEqual([spy.call_count for spy in spies], [0] * len(spies))
+
+    def test_identical_action_document_still_recomputes_state_without_native_writes(self):
+        self.window.doModal()
+        spies = []
+        for control_id in range(1005, 1012):
+            for method in ("setLabel", "setVisible", "setWidth", "setPosition"):
+                spies.append(self.spy(control_id, method))
+        spies.append(self.spy(1013, "setVisible"))
+
+        self.window._update_hero()
+
+        self.assertEqual(self.window._visible_actions, [1005, 1009])
+        self.assertEqual([spy.call_count for spy in spies], [0] * len(spies))
+
+    def test_hero_output_invalidates_for_locale_media_fields_operation_and_none(self):
+        self.providers.language = lambda: "en-US"
+        card = media_card(1, "One")
+        rail = Rail("watchlist_movies", "Movies", (card,), status="content")
+        self.install_rail(rail)
+
+        def assert_update(control_id, method, expected, expected_value=None):
+            spy = self.spy(control_id, method)
+            self.window._update_hero()
+            spy.assert_called_once()
+            if expected_value is not None:
+                self.assertEqual(getattr(self.window.getControl(control_id), expected), expected_value)
+
+        self.providers.language = lambda: "cs-CZ"
+        assert_update(1003, "setLabel", "label", "2024  •  8,4  •  Drama")
+        self.providers.language = lambda: "en-US"
+        assert_update(1003, "setLabel", "label", "2024  •  8.4  •  Drama")
+
+        for changed, control_id, method, attribute, expected in (
+            (replace(card, plot="Replacement plot"), 1004, "setText", "label", "Replacement plot"),
+            (replace(card, rating=9.1), 1003, "setLabel", "label", "2024  •  9.1  •  Drama"),
+            (replace(card, duration=90), 1003, "setLabel", "label", "2024  •  8.4  •  2 min  •  Drama"),
+            (replace(card, art={"fanart": "new-fanart"}), 1001, "setImage", "image", "new-fanart"),
+        ):
+            with self.subTest(attribute=attribute, expected=expected):
+                self.window.controller.rails = (Rail(rail.key, rail.title, (changed,), status=rail.status),)
+                card = changed
+                assert_update(control_id, method, attribute, expected)
+
+        self.window.controller.rails = (Rail(rail.key, rail.title, status="content"),)
+        title = self.spy(1002, "setLabel")
+        metadata = self.spy(1003, "setLabel")
+        plot = self.spy(1004, "setText")
+        image = self.spy(1001, "setImage")
+        self.window._update_hero()
+        self.assertEqual([spy.call_count for spy in (title, metadata, plot, image)], [1, 1, 1, 1])
+        self.assertEqual(self.window.getControl(1003).label, "")
+        self.assertEqual(self.window.getControl(1004).label, "")
+        self.assertEqual(self.window.getControl(1001).image, "")
+
+        season = media_card(1, "Season", "season")
+        self.window.controller.rails = (Rail("seasons", "Show", (season,), status="content"),)
+        self.window._update_hero()
+        primary = self.spy(1005, "setLabel")
+        plot = self.spy(1004, "setText")
+        self.window._tmdb_operation = ("episodes", season.media_id, season.season, season.original_title)
+        self.window._tmdb_operation_failed = True
+        self.window._update_hero()
+        primary.assert_called_with("Zkusit znovu")
+        plot.assert_called_once_with("Chyba při komunikaci s TMDB API")
+
+    def test_every_visible_action_uses_native_text_geometry_and_complete_output(self):
+        self.window.doModal()
+        self.window.onClick(5001)
+
+        result = self.window._action_presentation()
+        self.assertEqual(len(result), 8)
+        signature, labels, visibility, actions, widths, text_widths, offsets, positions = result
+        self.assertEqual(actions, [1005, 1006, 1007, 1009])
+        self.assertEqual(widths, {1005: 175, 1006: 174, 1007: 174, 1008: 77, 1009: 69, 1010: 150, 1011: 140})
+        self.assertEqual(text_widths, {1005: 113, 1006: 146, 1007: 146, 1008: 49, 1009: 41, 1010: 122, 1011: 112})
+        self.assertEqual(offsets, {1005: 30, 1006: 0, 1007: 0, 1008: 0, 1009: 0, 1010: 0, 1011: 0})
+        self.assertEqual(positions, {1005: (32, 329), 1006: (213, 329), 1007: (393, 329), 1009: (573, 329)})
+        self.assertEqual(labels[1005], "Najít na Webshare")
+        self.assertFalse(visibility[1013])
+        for control_id in actions:
+            control = self.window.getControl(control_id)
+            self.assertEqual(control.getWidth(), widths[control_id])
+            self.assertGreaterEqual(control.getWidth(), text_widths[control_id])
+            self.assertEqual(control.position, positions[control_id])
+        self.assertIn((1005, 175, 113, 30, (32, 329)), signature[2])
+        self.assertIn((1009, 69, 41, 0, (573, 329)), signature[2])
+
+    def test_metric_change_invalidates_complete_action_signature_before_writes(self):
+        from yawsp_app import nocturne_action_layout
+
+        self.window.doModal()
+        self.window.onClick(5001)
+        first = self.window._action_presentation()
+        replacement = dict(nocturne_action_layout.NATIVE_TEXT_EXTENTS["default"])
+        replacement["Najít na Webshare"] = 120
+        with mock.patch.object(nocturne_action_layout, "NATIVE_TEXT_EXTENTS", {"default": replacement, "nocturne": {}}):
+            second = self.window._action_presentation()
+        self.assertNotEqual(first[0], second[0])
+        self.assertEqual(second[4][1005], 182)
+        self.assertEqual(second[5][1005], 120)
+        self.assertEqual(second[7][1006], (220, 329))
+
+    def test_action_output_invalidates_for_queue_origin_and_paging(self):
+        from tests.test_netflix_webshare import file_card
+
+        card = file_card()
+        self.window.screen = "detail"
+        self.window.detail_origin = "files"
+        self.window._queue_membership = set()
+        self.install_rail(Rail("files", "Files", (card,), status="content"))
+        self.window.detail_card = card
+        self.window._update_hero()
+        queue = self.spy(1008, "setLabel")
+        self.window._queue_membership.add(card.media_id)
+        self.window._update_hero()
+        queue.assert_called_once_with("Odebrat z fronty")
+
+        queue.reset_mock()
+        self.window._queue_membership.discard(card.media_id)
+        self.window._update_hero()
+        queue.assert_called_once_with("Přidat do fronty")
+
+        remove = self.spy(1009, "setLabel")
+        width = self.spy(1009, "setWidth")
+        self.window.detail_origin = "history"
+        self.window._update_hero()
+        remove.assert_called_once_with("Odebrat z historie")
+        width.assert_called_once_with(150)
+
+        self.window.screen = "files"
+        self.window.detail_card = None
+        self.window.previous_offset = None
+        self.window.next_offset = None
+        self.window._update_hero()
+        next_visible = self.spy(1010, "setVisible")
+        previous_visible = self.spy(1011, "setVisible")
+        self.window.next_offset = 500
+        self.window.previous_offset = 0
+        self.window._update_hero()
+        next_visible.assert_called_once_with(True)
+        previous_visible.assert_called_once_with(True)
 
 
 class ResourceShapeTests(unittest.TestCase):
@@ -302,16 +2282,105 @@ class ResourceShapeTests(unittest.TestCase):
         self.assertGreaterEqual(int(second_title.findtext("posy")) - first_label_bottom, 12)
         for control_id in range(5001, 5007):
             control = root.find(".//control[@id='{0}']".format(control_id))
+            self.assertEqual(control.findtext("width"), "1216")
             if control.findtext("visible") != "false":
                 self.assertLessEqual(int(control.findtext("posy")) + int(control.findtext("height")), 720)
             for layout_name in ("itemlayout", "focusedlayout"):
                 layout = control.find(layout_name)
                 labels = layout.findall("control[@type='label']")
                 self.assertTrue(any(label.findtext("label") == "$INFO[ListItem.Label]" for label in labels))
+                for label in labels:
+                    self.assertEqual(label.findtext("posy"), "97")
                 poster = next(image for image in layout.findall("control[@type='image']") if "poster-empty.png" in (image.findtext("texture") or ""))
-                self.assertGreater(int(poster.findtext("width")), int(poster.findtext("height")))
-                self.assertEqual(layout.get("width"), "202")
+                self.assertEqual(poster.findtext("width"), "194")
+                self.assertEqual(poster.findtext("height"), "120")
+                self.assertEqual(layout.get("width"), "204.333333")
                 self.assertTrue(any("card-shade.png" in (image.findtext("texture") or "") for image in layout.findall("control[@type='image']")))
+
+    def test_empty_art_placeholder_is_transparent_for_backdrop_fallback(self):
+        from pathlib import Path
+        import zlib
+        data = (Path(__file__).resolve().parents[1] / "resources/skins/default/media/poster-empty.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        marker = data.index(b"IDAT")
+        length = int.from_bytes(data[marker - 4:marker], "big")
+        compressed = data[marker + 4:marker + 4 + length]
+        self.assertEqual(zlib.decompress(compressed), bytes(5))
+
+    def test_reference_typography_and_two_rail_spacing(self):
+        from pathlib import Path
+        root = ET.parse(str(Path(__file__).resolve().parents[1] / "resources/skins/default/720p/NetflixHome.xml")).getroot()
+        self.assertEqual(root.find(".//control[@id='1002']").findtext("font"), "font52_title")
+        self.assertEqual(root.find(".//control[@id='1002']").findtext("posy"), "190")
+        kicker = root.find(".//control[@id='1012']")
+        self.assertIsNotNone(kicker)
+        self.assertEqual(kicker.findtext("posy"), "169")
+        self.assertEqual(kicker.get("id"), "1012")
+        self.assertEqual(kicker.findtext("visible"), "false")
+        self.assertEqual(kicker.findtext("font"), "font_flag")
+        self.assertEqual(kicker.findtext("textcolor"), "FFB5B5B5")
+        self.assertEqual(root.find(".//control[@id='1003']").findtext("font"), "font_flag")
+        self.assertEqual(root.find(".//control[@id='1003']").findtext("textcolor"), "FFCDCDCD")
+        self.assertEqual(root.find(".//control[@id='1003']").findtext("posy"), "254")
+        self.assertEqual(root.find(".//control[@id='1004']").findtext("font"), "font_flag")
+        self.assertEqual(root.find(".//control[@id='1004']").findtext("textcolor"), "FFA7A7A7")
+        self.assertEqual(root.find(".//control[@id='1004']").findtext("posy"), "282")
+        self.assertEqual(root.find(".//control[@id='1004']").findtext("width"), "535")
+        navigation = []
+        for control_id in range(2001, 2006):
+            control = root.find(".//control[@id='{0}']".format(control_id))
+            self.assertEqual(control.findtext("font"), "font10")
+            self.assertEqual(control.findtext("width"), "auto")
+            navigation.append(int(control.findtext("posx")))
+        self.assertEqual(navigation, [110, 164, 214, 269, 351])
+        brand = next((control for control in root.findall(".//control") if control.findtext("label") == "YAWSP"), None)
+        self.assertIsNotNone(brand)
+        self.assertEqual(brand.findtext("font"), "font30_title")
+        for control_id in (5001, 5002, 5003, 5004, 5005, 5006):
+            control = root.find(".//control[@id='{0}']".format(control_id))
+            self.assertEqual(control.findtext("posx"), "32")
+        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["416", "576"])
+        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["385", "544"])
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "329")
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("width"), "175")
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("height"), "36")
+        self.assertEqual(root.find(".//control[@id='1005']/texturenofocus").get("border"), "4")
+        self.assertEqual(root.find(".//control[@id='1009']").findtext("posx"), "654")
+        self.assertEqual(root.find(".//control[@id='1009']").findtext("width"), "69")
+        self.assertEqual(root.find(".//control[@id='1009']").findtext("height"), "36")
+        self.assertEqual(root.find(".//control[@id='1009']/texturenofocus").get("border"), "4")
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("align"), "left")
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("textoffsetx"), "30")
+        self.assertIsNone(root.find(".//control[@id='1005']").find("textwidth"))
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30452]")
+        self.assertEqual(root.find(".//control[@id='2005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30463]")
+        play_icon = next((control for control in root.findall(".//control") if (control.findtext("texture") or "").endswith("/play-dark.png")), None)
+        self.assertIsNotNone(play_icon)
+        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["46", "342", "8", "10"])
+        resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
+        self.assertTrue((resources / "media/play-dark.png").is_file())
+
+    def test_focus_is_four_translucent_strips_inside_card_without_custom_bitmap(self):
+        from pathlib import Path
+        resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
+        geometry = {
+            5401: ("34", "416", "190", "2"),
+            5402: ("34", "534", "190", "2"),
+            5403: ("32", "416", "2", "120"),
+            5404: ("224", "416", "2", "120"),
+        }
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(resources / "720p" / filename)).getroot()
+                for control_id, dimensions in geometry.items():
+                    frame = root.find(".//control[@id='{0}']".format(control_id))
+                    self.assertIsNotNone(frame)
+                    self.assertEqual([frame.findtext(name) for name in ("posx", "posy", "width", "height")], list(dimensions))
+                    self.assertEqual(frame.findtext("texture"), "colors/white.png")
+                    self.assertEqual(frame.findtext("colordiffuse"), "B8F6F6F7")
+                    self.assertAlmostEqual(int(frame.findtext("colordiffuse")[:2], 16) / 255, 0.72, delta=0.01)
+                    self.assertEqual(frame.findtext("aspectratio"), "stretch")
+        self.assertFalse((resources / "media/card-focus.png").exists())
 
     def test_all_nocturne_rails_are_independent_horizontal_lists(self):
         from pathlib import Path

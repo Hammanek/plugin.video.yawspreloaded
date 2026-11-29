@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.netflix_data import (
+    CATALOG_LABEL_IDS,
     Card,
     Rail,
     webshare_card,
@@ -85,15 +86,7 @@ class NetflixProviders:
         return self.runtime.localized(string_id)
 
     def _discovery_label(self, source):
-        prefix_id = 30442
-        media_label_id = 30421
-        if not source.startswith("popular"):
-            prefix_id = 30443
-        if not source.endswith("movies"):
-            media_label_id = 30422
-        prefix = self.runtime.localized(prefix_id)
-        media_label = self.runtime.localized(media_label_id)
-        return "{0} {1}".format(prefix, media_label)
+        return self.runtime.localized(CATALOG_LABEL_IDS[source])
 
     def _fail_configuration(self, key, title):
         if not self.runtime.get_setting("tmdb_api_key").strip():
@@ -101,6 +94,13 @@ class NetflixProviders:
         return None
 
     def load_discovery(self, source, retry_generation=0):
+        return self._load_discovery(source, retry_generation, self.background.run_operation)
+
+    def nocturne_discovery(self, source, retry_generation, service_read):
+        """Reuse normalized discovery mapping with the window-owned reader."""
+        return self._load_discovery(source, retry_generation, service_read)
+
+    def _load_discovery(self, source, retry_generation, service_read):
         if source not in CATALOG_SOURCES:
             raise KeyError(source)
         title = self._discovery_label(source)
@@ -111,7 +111,7 @@ class NetflixProviders:
         if cached is not None and cached.status in ("content", "empty"):
             return cached
         try:
-            value = self.background.run_operation(
+            value = service_read(
                 protocol.catalog_request(source, self.language(), retry_generation)
             )
             if set(value) != {"rows"} or not isinstance(value["rows"], list):
@@ -277,7 +277,95 @@ class NetflixProviders:
         )
         return rail
 
+    def _bounded_watchlist_states(self, categories, require_fresh=False):
+        """Read concrete scopes once, or defer to the established sequential path."""
+        read_states = getattr(self.snapshot_store, "refresh_states", None)
+        if self.snapshot_store is None or not callable(read_states):
+            return None
+        session = self.runtime.get_setting("tmdb_access_token").strip()
+        account = self.runtime.get_setting("tmdb_account_id").strip()
+        language = self.language()
+        if not account:
+            # The first real category operation may establish the account for its
+            # successor; probing a second scope here would change that contract.
+            return None
+        scopes = []
+        for category in categories:
+            scope = self._scope(category)
+            if (
+                scope is None
+                or scope.account_id != account
+                or scope.language != language
+            ):
+                return None
+            scopes.append(scope)
+
+        states = read_states(tuple(scopes), self.runtime.clock)
+        if not isinstance(states, (tuple, list)) or len(states) != len(scopes):
+            return None
+        for scope, state in zip(scopes, states):
+            snapshot = getattr(state, "snapshot", None)
+            if (
+                snapshot is None
+                or snapshot.scope != scope
+                or (require_fresh and state.refresh_due)
+            ):
+                return None
+        if (
+            self.runtime.get_setting("tmdb_access_token").strip() != session
+            or self.runtime.get_setting("tmdb_account_id").strip() != account
+            or self.language() != language
+        ):
+            return None
+        return tuple(zip(categories, states))
+
+    def _bounded_watchlist_rails(self, categories, preview=False):
+        states = self._bounded_watchlist_states(categories, require_fresh=not preview)
+        if states is None:
+            return None
+
+        def rails():
+            for category, refresh_state in states:
+                yield self._watchlist_rail(
+                    category,
+                    refresh_state.snapshot.results,
+                    status="cache",
+                    preview_limit=20 if preview else None,
+                    warm=True,
+                    generation=refresh_state.generation,
+                    refresh_due=refresh_state.refresh_due,
+                )
+
+        # The detached states die with this one-render iterator. Nothing is
+        # retained on the provider for a later invocation or mutation operation.
+        return rails()
+
+    def read_watchlist_previews(self):
+        """Return a lazy movie/show pair when both can share one root read."""
+        categories = ("movies", "shows")
+        for category in categories:
+            if self._configuration_watchlist(category, self._watchlist_title(category)) is not None:
+                return None
+        return self._bounded_watchlist_rails(categories, preview=True)
+
+    def open_watchlists(self, manual_refresh=False):
+        """Use one root only for two fresh cache hits; never for a refresh."""
+        if manual_refresh:
+            return None
+        categories = ("movies", "shows")
+        for category in categories:
+            if self._configuration_watchlist(category, self._watchlist_title(category)) is not None:
+                return None
+        return self._bounded_watchlist_rails(categories)
+
     def open_watchlist(self, category, manual_refresh=False):
+        return self._open_watchlist(category, manual_refresh, self.background.run_watchlist)
+
+    def nocturne_open_watchlist(self, category, manual_refresh, service_read):
+        """Preserve cold/manual freshness with an already bounded pure reader."""
+        return self._open_watchlist(category, manual_refresh, service_read)
+
+    def _open_watchlist(self, category, manual_refresh, service_read):
         configuration = self._configuration_watchlist(category, self._watchlist_title(category))
         if configuration is not None:
             return configuration
@@ -323,7 +411,7 @@ class NetflixProviders:
             "schema": 1,
         }
         try:
-            value = self.background.run_watchlist(
+            value = service_read(
                 protocol.watchlist_request(
                     request_scope,
                     refresh_state.generation if refresh_state else 0,
@@ -373,9 +461,15 @@ class NetflixProviders:
         return self.open_watchlist(category)
 
     def open_seasons(self, show_id, category="shows"):
+        return self._open_seasons(show_id, category, self.background.run_operation)
+
+    def nocturne_open_seasons(self, show_id, service_read):
+        return self._open_seasons(show_id, "shows", service_read)
+
+    def _open_seasons(self, show_id, category, service_read):
         self._require_personal_configuration()
         self._category(category)
-        value = self.background.run_operation(
+        value = service_read(
             protocol.seasons_request(show_id, self.language(), self._binding())
         )
         show = map_seasons_response(
@@ -416,8 +510,14 @@ class NetflixProviders:
         return tuple(cards)
 
     def open_episodes(self, show_id, season, series_title):
+        return self._open_episodes(show_id, season, series_title, self.background.run_operation)
+
+    def nocturne_open_episodes(self, show_id, season, series_title, service_read):
+        return self._open_episodes(show_id, season, series_title, service_read)
+
+    def _open_episodes(self, show_id, season, series_title, service_read):
         self._require_personal_configuration()
-        value = self.background.run_operation(
+        value = service_read(
             protocol.episodes_request(show_id, season, self.language(), self._binding())
         )
         data = map_episodes_response(value)
@@ -514,9 +614,9 @@ class NetflixProviders:
             if operation == "remove_history":
                 self.runtime.notify(self.runtime.localized(30104))
             elif operation == "dequeue":
-                self.runtime.notify(self.runtime.localized(30106))
-            else:
-                self.runtime.notify(self.runtime.localized(30105))
+                self.runtime.notify(self.runtime.localized(30479))
+            elif operation == "queue":
+                self.runtime.notify(self.runtime.localized(30478))
         else:
             self.runtime.notify(self.runtime.localized(30107))
         return method

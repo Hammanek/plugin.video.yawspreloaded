@@ -1,0 +1,91 @@
+{
+  "captures": {
+    "nocturne-interstellar": {
+      "bytes": 738224,
+      "captured_time_ns": 1795829965414086000,
+      "hwnd": 24184010,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-home-direct-01\\nocturne-interstellar.png",
+      "pid": 8728,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "eb55834e63653866e65858ef2d87ba7c71d59144e537cde50e134a4a5fffa24f",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "nocturne-second-card-focus": {
+      "bytes": 1565968,
+      "captured_time_ns": 1795829946014395100,
+      "hwnd": 24184010,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-home-direct-01\\nocturne-second-card-focus.png",
+      "pid": 8728,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "6476442f90c2fee6634859e861fcb60d645aaac4a902f62aa7246bb1d9db7711",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "nocturne-second-rail-focus": {
+      "bytes": 1267934,
+      "captured_time_ns": 1795829948403398800,
+      "hwnd": 24184010,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-home-direct-01\\nocturne-second-rail-focus.png",
+      "pid": 8728,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "a6303eda30b3d0f94b19e65b93f7d3c26b1a7f364ff3f9c963c45de4e0fb8610",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "nocturne-six-visible": {
+      "bytes": 1226915,
+      "captured_time_ns": 1795829943847112800,
+      "hwnd": 24184010,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-home-direct-01\\nocturne-six-visible.png",
+      "pid": 8728,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "481326537af9aca6c7d24a299781b5cfb7f13810dd05048251642ba4e9924075",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    }
+  },
+  "checks_passed_count": 29,
+  "checks_total": 29,
+  "failed": [],
+  "request_count": 41,
+  "return_code": 0,
+  "summary": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-home-direct-01\\summary.json",
+  "verdict": "PASS"
+}

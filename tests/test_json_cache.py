@@ -161,6 +161,16 @@ class AtomicJsonCacheTests(unittest.TestCase):
 
         self.assertEqual(cache.load(), {})
 
+    def test_read_document_returns_a_detached_current_document(self):
+        cache = self.cache()
+        self.assertTrue(cache.save({"scope": {"results": [{"id": 1}]}}))
+
+        document = cache.read_document()
+        document["scope"]["results"][0]["id"] = 99
+        document["new"] = True
+
+        self.assertEqual(cache.read_document(), {"scope": {"results": [{"id": 1}]}})
+
 
 if __name__ == "__main__":
     unittest.main()

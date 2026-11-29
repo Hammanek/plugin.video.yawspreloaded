@@ -434,8 +434,8 @@ msgid "Find on Webshare"
 msgstr "Nájsť na Webshare"
 
 msgctxt "#30456"
-msgid "View all"
-msgstr "Zobraziť všetko"
+msgid "view all ›"
+msgstr "zobraziť všetko ›"
 
 msgctxt "#30457"
 msgid "No titles"
@@ -445,3 +445,102 @@ msgctxt "#30458"
 msgid "Play"
 msgstr "Prehrať"
 
+msgctxt "#30459"
+msgid "My list"
+msgstr "Môj zoznam"
+
+msgctxt "#30460"
+msgid "CONTINUE WATCHING"
+msgstr "POKRAČOVAŤ V SLEDOVANÍ"
+
+msgctxt "#30461"
+msgid "My watchlist"
+msgstr "Môj watchlist"
+
+msgctxt "#30462"
+msgid "Trailer"
+msgstr "Trailer"
+
+msgctxt "#30463"
+msgid "Search"
+msgstr "Hľadať"
+
+msgctxt "#30464"
+msgid "Popular movies"
+msgstr "Populárne filmy"
+
+msgctxt "#30465"
+msgid "Show seasons"
+msgstr "Zobraziť série"
+
+msgctxt "#30466"
+msgid "Loading…"
+msgstr "Načítavam…"
+
+msgctxt "#30467"
+msgid "S{0:02d}E{1:02d}"
+msgstr "S{0:02d}E{1:02d}"
+
+msgctxt "#30468"
+msgid "{0} min"
+msgstr "{0} min"
+
+msgctxt "#30469"
+msgid "{0} episode"
+msgstr "{0} epizóda"
+
+msgctxt "#30470"
+msgid "{0} episodes"
+msgstr "{0} epizódy"
+
+msgctxt "#30471"
+msgid "{0} episodes"
+msgstr "{0} epizód"
+
+msgctxt "#30473"
+msgid "Queue is empty"
+msgstr "Fronta je prázdna"
+
+msgctxt "#30474"
+msgid "History is empty"
+msgstr "História je prázdna"
+
+msgctxt "#30475"
+msgid "Show episodes"
+msgstr "Zobraziť epizódy"
+
+msgctxt "#30476"
+msgid "Try again"
+msgstr "Skúsiť znova"
+
+msgctxt "#30477"
+msgid "TMDB communication failed"
+msgstr "Chyba komunikácie s TMDB API"
+
+msgctxt "#30478"
+msgid "Added to queue"
+msgstr "Pridané do fronty"
+
+msgctxt "#30479"
+msgid "Removed from queue"
+msgstr "Odobrané z fronty"
+
+msgctxt "#30480"
+msgid "Top-rated movies"
+msgstr "Najlepšie hodnotené filmy"
+
+msgctxt "#30481"
+msgid "Popular shows"
+msgstr "Populárne seriály"
+
+msgctxt "#30482"
+msgid "Top-rated shows"
+msgstr "Najlepšie hodnotené seriály"
+
+msgctxt "#30483"
+msgid "Add to queue"
+msgstr "Pridať do fronty"
+
+msgctxt "#30484"
+msgid "Remove from queue"
+msgstr "Odobrať z fronty"

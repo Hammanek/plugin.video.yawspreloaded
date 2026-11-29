@@ -1,0 +1,249 @@
+{
+  "captures": {
+    "after-watched": {
+      "bytes": 584759,
+      "captured_time_ns": 1795828699920511900,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\after-watched.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "dd3304fc02bb1a065ab5b1d8cc0946043a26d226fbf9c01834a529eec6a0dca2",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "episodes": {
+      "bytes": 1124545,
+      "captured_time_ns": 1795828676135277400,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\episodes.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "ae906f340821e2da17d4ae4eacade8cd091bdf229ef61bc4df857ad2caac3b68",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "home": {
+      "bytes": 1128664,
+      "captured_time_ns": 1795828652672923600,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\home.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "1ce54a0891450422794848a388e8a749ebd72822d2c68a4f5251983f3d6233dc",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "movies": {
+      "bytes": 350982,
+      "captured_time_ns": 1795828657756583400,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\movies.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "5a5b9e1d0f3bec0701f5f695a31bc04053ebca132423a97b3f551a756a272f77",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "seasons": {
+      "bytes": 1211908,
+      "captured_time_ns": 1795828672764086700,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\seasons.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "62ae5f7fc487f7613ab283ea76d0fca1ebc52272de5bcdd0a339f92ae0a54df7",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "shows": {
+      "bytes": 1195166,
+      "captured_time_ns": 1795828665844148800,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\shows.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "53937c5cf544022421c55e73826f4442367e16b00c00f90e91d94e84e88e12a8",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "shows-after-back": {
+      "bytes": 463334,
+      "captured_time_ns": 1795828681371476800,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\shows-after-back.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "7283339dfab5acf3c9dda1610e3c93a36e0bbd18e582cc3b2ba097a72924983d",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "top-rated-movies-lazy": {
+      "bytes": 350982,
+      "captured_time_ns": 1795828660147045700,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\top-rated-movies-lazy.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "5a5b9e1d0f3bec0701f5f695a31bc04053ebca132423a97b3f551a756a272f77",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "tv-detail": {
+      "bytes": 1190970,
+      "captured_time_ns": 1795828669277601800,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\tv-detail.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "260b3bd9f79cf415703a07b5e94df55f1b1c227a8ee1d16eb0bead4168564299",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "watchlist-movie-detail": {
+      "bytes": 587533,
+      "captured_time_ns": 1795828696362858600,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\watchlist-movie-detail.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "44974decd5e4ba69319388a5797847d097fcc2fa5f4922863e253ca50cb35548",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "watchlist-movies": {
+      "bytes": 584028,
+      "captured_time_ns": 1795828687177256300,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\watchlist-movies.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "a933e61c3959a6641bd18195265948e7f8e08a564124dd1defe8f8afd9547bfd",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "watchlist-shows": {
+      "bytes": 1223488,
+      "captured_time_ns": 1795828690487316600,
+      "hwnd": 18679074,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\watchlist-shows.png",
+      "pid": 10304,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "d3295c4d16249fa76d792a4a9dbdcc46375487f291cd0acaf489171568e581ba",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    }
+  },
+  "checks_passed_count": 63,
+  "checks_total": 63,
+  "failed": [],
+  "summary": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-main-07\\summary.json",
+  "verdict": "PASS"
+}

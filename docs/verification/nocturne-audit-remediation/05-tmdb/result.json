@@ -1,0 +1,109 @@
+{
+  "captures": {
+    "tmdb-episodes-error": {
+      "bytes": 1220209,
+      "captured_time_ns": 1795826933502677600,
+      "hwnd": 6751416,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\tmdb-episodes-error.png",
+      "pid": 22472,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "c12cf295c65e561de9743cbc4dce59e2ad56ae9a021fdf9abd04ba2cbb81b779",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "tmdb-episodes-retry-success": {
+      "bytes": 1125788,
+      "captured_time_ns": 1795826936937605700,
+      "hwnd": 6751416,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\tmdb-episodes-retry-success.png",
+      "pid": 22472,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "03d280f9342dda3b1b9e90391c822be9bf63ca9c4a4673e962a37881fdc11a0b",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "tmdb-season-error": {
+      "bytes": 1206196,
+      "captured_time_ns": 1795826925901465300,
+      "hwnd": 6751416,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\tmdb-season-error.png",
+      "pid": 22472,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "54be2cb15a555e3cfb5684c83dcd8ce2a1e7e88da46f4ec48873876eb5c4ba5f",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "tmdb-season-retry-success": {
+      "bytes": 1211908,
+      "captured_time_ns": 1795826929968342100,
+      "hwnd": 6751416,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\tmdb-season-retry-success.png",
+      "pid": 22472,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "62ae5f7fc487f7613ab283ea76d0fca1ebc52272de5bcdd0a339f92ae0a54df7",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    },
+    "tmdb-tv-detail": {
+      "bytes": 1204242,
+      "captured_time_ns": 1795826922417381600,
+      "hwnd": 6751416,
+      "path": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\tmdb-tv-detail.png",
+      "pid": 22472,
+      "pixel_size": [
+        1920,
+        1080
+      ],
+      "rect": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "sha256": "28b2fea71e9db0dc8804dd824b5da8fe7969a01e2f0fb5385c9218bf14af0034",
+      "source": "native Win32 PrintWindow PW_CLIENTONLY|PW_RENDERFULLCONTENT actual client pixels",
+      "window_title": "Kodi"
+    }
+  },
+  "checks_passed_count": 43,
+  "checks_total": 43,
+  "failed": [],
+  "summary": "C:\\Users\\jkrat\\AppData\\Local\\Temp\\opencode\\kodi-netflix-task4\\runs\\audit-fixes-tmdb-08\\summary.json",
+  "verdict": "PASS"
+}
