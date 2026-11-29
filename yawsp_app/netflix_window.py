@@ -757,19 +757,20 @@ def create_window(
             self.screen = category
             self.detail_card = None
             self._clear_history()
-            rails = [self._make_rail("watchlist_" + category, status="loading")]
-            for source in _SOURCES:
-                if source.endswith(category):
-                    rails.append(self._make_rail(
-                        source,
-                        status="loading" if source.startswith("popular") else "cold",
-                    ))
+            source = "popular_" + category
+            rails = [
+                self._make_rail(
+                    candidate,
+                    status="loading" if candidate == source else "cold",
+                )
+                for candidate in _SOURCES
+                if candidate.endswith(category)
+            ]
             self._reset_rails(rails)
             source_key = (
-                "media", category, labels.text(WATCHLIST_LABEL_IDS[category]),
-                labels.source("popular_" + category),
+                source, self._discovery_retries.get(source, 0), labels.source(source),
             )
-            self._begin_nocturne_read("watchlist", source_key, (0, 1), previous=previous)
+            self._begin_nocturne_read("discovery", source_key, (0,), previous=previous)
 
         def _show_watchlist(self, manual_refresh=False, original_focus=None):
             original_focus = self.getFocusId() if original_focus is None else original_focus

@@ -726,6 +726,43 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(5403).position, (32, 423))
         self.assertEqual(self.window.getControl(5404).position, (224, 423))
 
+    def test_media_screens_contain_only_discovery_and_do_not_start_watchlist_reads(self):
+        for control_id, category in ((2002, "movies"), (2003, "shows")):
+            with self.subTest(category=category):
+                window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                made = []
+                original_make = window._make_rail
+                def recording_make(source, status="cold", error=""):
+                    made.append((source, status))
+                    return original_make(source, status, error)
+                window._make_rail = recording_make
+                window.doModal()
+                self.assertEqual(
+                    [rail.key for rail in window.controller.rails[:2]],
+                    ["watchlist_movies", "watchlist_shows"],
+                )
+                made.clear()
+                reads = mock.Mock(wraps=window._begin_nocturne_read)
+                window._begin_nocturne_read = reads
+                top_reads_before = self.providers.calls.count(("discover", "top_rated_" + category))
+
+                window.onClick(control_id)
+
+                expected = ("popular_" + category, "top_rated_" + category)
+                self.assertEqual(tuple(rail.key for rail in window.controller.rails), expected)
+                self.assertEqual(made, [(expected[0], "loading"), (expected[1], "cold")])
+                self.assertTrue(all(call.args[0] != "watchlist" for call in reads.call_args_list))
+                self.assertTrue(all(call.args[1][0] != "media" for call in reads.call_args_list))
+                window._scroll_grid(10000)
+                self.assertEqual(self.providers.calls.count(("discover", expected[1])), top_reads_before + 1)
+
+                window.onClick(2004)
+                self.assertEqual(
+                    tuple(rail.key for rail in window.controller.rails),
+                    ("watchlist_movies", "watchlist_shows"),
+                )
+
     def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
         self.window.onFocus(5001)
@@ -1203,7 +1240,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2002)
         self.window.setFocusId(5001)
         self.window.onAction(mock.Mock(getId=lambda: 4))
-        self.assertEqual(self.window.controller.rails[0].key, "watchlist_movies")
+        self.assertEqual(self.window.controller.rails[0].key, "popular_movies")
         self.assertEqual(self.window.controller.hero.title, "Discovery movie")
         visible_slots = {
             control_id: index
@@ -1222,12 +1259,14 @@ class NativeWindowTests(unittest.TestCase):
         self.window._synchronize_rail_slots(start=1)
         self.window._render_rail_controls()
         self.window.controller.section_index = 1
-        self.window.setFocusId(5002)
+        target = self.window._grid_control_for_target(1, 0)
+        self.assertIsNotNone(target)
+        self.window.setFocusId(target)
         self.assertEqual(self.window.getFocusId(), self.window._active_rail_control)
-        self.assertEqual(legacy_grid_slots(self.window)[5002], 2)
-        self.assertTrue(self.window.getControl(5002).visible)
+        self.assertEqual(self.window._grid_renderer.slot_target(target), (1, 0))
+        self.assertTrue(self.window.getControl(target).visible)
         self.assertEqual(self.window.controller.hero.title, "Discovery tvshow")
-        self.window.onClick(5002)
+        self.window.onClick(target)
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.detail_card.title, "Discovery tvshow")
 
@@ -1477,27 +1516,23 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.controller.rails[2].error, "Chyba")
         self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
 
-    def test_category_preview_failure_does_not_read_cold_discovery_outside_preload(self):
+    def test_media_screen_never_reads_watchlist_and_loads_only_matching_discovery(self):
         self.window.doModal()
         self.providers.calls = []
-
-        def preview(category):
-            raise ValueError("private category preview details")
-
+        preview = mock.Mock(side_effect=AssertionError("media screen must not read watchlist"))
         self.providers.read_watchlist_preview = preview
+
         self.window.onClick(2002)
 
         self.assertEqual(self.window.screen, "movies")
         self.assertEqual(
             [rail.key for rail in self.window.controller.rails],
-            ["watchlist_movies", "popular_movies", "top_rated_movies"],
+            ["popular_movies", "top_rated_movies"],
         )
-        self.assertEqual(self.window.controller.rails[0].status, "error")
-        self.assertEqual(self.window.controller.rails[0].error, "Chyba")
-        self.assertEqual(self.window.controller.rails[1].status, "content")
-        self.assertEqual(self.window.controller.rails[2].status, "content")
+        self.assertEqual([rail.status for rail in self.window.controller.rails], ["content", "content"])
         self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
         self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), 1)
+        preview.assert_not_called()
         self.assertFalse(any(call[1] in ("popular_shows", "top_rated_shows") for call in self.providers.calls if call[0] == "discover"))
 
     def test_watchlist_reads_observe_independent_loading_state(self):
@@ -1926,7 +1961,7 @@ class NativeWindowTests(unittest.TestCase):
         baseline = self.providers.calls.count(("discover", "top_rated_movies"))
         self.window.onClick(2002)
         self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), baseline + 1)
-        self.assertTrue(self.window.controller.rails[2].cards)
+        self.assertTrue(self.window.controller.rails[1].cards)
 
     def test_unrelated_late_result_does_not_restore_stale_slot_over_new_focus(self):
         self.window.initialized = True
