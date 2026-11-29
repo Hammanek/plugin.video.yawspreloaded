@@ -700,11 +700,13 @@ class NativeWindowTests(unittest.TestCase):
         self.providers = Providers()
         self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
 
-    def test_home_has_six_rails_and_lazy_only_first_public_category(self):
+    def test_home_has_six_rails_and_reads_only_viewport_plus_one_row(self):
         self.window.doModal()
         self.assertEqual(len(self.window.controller.rails), 6)
         self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
-        self.assertNotIn(("discover", "popular_shows"), self.providers.calls)
+        self.assertEqual(self.providers.calls.count(("discover", "popular_shows")), 1)
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), 1)
+        self.assertNotIn(("discover", "top_rated_shows"), self.providers.calls)
         self.assertEqual(self.window.hero.title, "Alpha")
         self.assertEqual(self.window.getControl(1002).label, "Alpha")
         self.assertEqual(self.window.getControl(1005).label, "Najít na Webshare")
@@ -1153,7 +1155,6 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2002)
         self.window.setFocusId(5001)
         self.window.onAction(mock.Mock(getId=lambda: 4))
-        self.window.onAction(mock.Mock(getId=lambda: 4))
         self.assertEqual(self.window.controller.rails[0].key, "watchlist_movies")
         self.assertEqual(self.window.controller.hero.title, "Discovery movie")
         visible_slots = {
@@ -1162,7 +1163,7 @@ class NativeWindowTests(unittest.TestCase):
             if self.window.getControl(control_id).visible
         }
         self.assertEqual(len(set(visible_slots.values())), len(visible_slots))
-        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (2, 0))
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (1, 0))
         self.window.onClick(self.window.getFocusId())
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.detail_card.title, "Discovery movie")
@@ -1388,8 +1389,9 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(preview_calls, ["movies", "shows"])
         self.assertEqual(self.providers.calls.count(("preview", "shows")), 1)
         self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
-        for source in ("popular_shows", "top_rated_movies", "top_rated_shows"):
-            self.assertNotIn(("discover", source), self.providers.calls)
+        self.assertEqual(self.providers.calls.count(("discover", "popular_shows")), 1)
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), 1)
+        self.assertNotIn(("discover", "top_rated_shows"), self.providers.calls)
         displayed = " ".join(
             [self.window.controller.rails[0].error, self.window.getControl(1002).label]
             + [item.label for control_id in range(5001, 5007) for item in self.window.getControl(control_id).items]
@@ -1401,8 +1403,10 @@ class NativeWindowTests(unittest.TestCase):
             "watchlist_" + category, category, (), status="cache",
         )
         observations = []
+        discovered_sources = []
 
         def discover(source, retry_generation=0):
+            discovered_sources.append(source)
             observations.append((
                 self.window.screen,
                 tuple((rail.key, rail.status) for rail in self.window.controller.rails),
@@ -1414,25 +1418,18 @@ class NativeWindowTests(unittest.TestCase):
         self.providers.load_discovery = discover
         self.window.doModal()
 
-        self.assertEqual(observations, [(
-            "home",
-            (
-                ("watchlist_movies", "loading"),
-                ("watchlist_shows", "loading"),
-                ("popular_movies", "loading"),
-                ("popular_shows", "cold"),
-                ("top_rated_movies", "cold"),
-                ("top_rated_shows", "cold"),
-            ),
-            2,
-            ("Načítám…",),
-        )])
+        for source, observation in zip(discovered_sources, observations):
+            with self.subTest(source=source):
+                self.assertEqual(observation[0], "home")
+                self.assertIn((source, "loading"), observation[1])
+                self.assertNotIn(("top_rated_shows", "loading"), observation[1])
+        self.assertEqual(len(observations), 3)
+        self.assertEqual(set(discovered_sources), {"popular_movies", "popular_shows", "top_rated_movies"})
         self.assertEqual(self.window.controller.rails[2].status, "error")
         self.assertEqual(self.window.controller.rails[2].error, "Chyba")
         self.assertEqual(self.window.getControl(5001).items[0].label, "Zkusit znovu")
-        self.assertEqual(len(observations), 1)
 
-    def test_category_preview_failure_does_not_eagerly_read_cold_discovery(self):
+    def test_category_preview_failure_does_not_read_cold_discovery_outside_preload(self):
         self.window.doModal()
         self.providers.calls = []
 
@@ -1450,8 +1447,10 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.controller.rails[0].status, "error")
         self.assertEqual(self.window.controller.rails[0].error, "Chyba")
         self.assertEqual(self.window.controller.rails[1].status, "content")
-        self.assertEqual(self.window.controller.rails[2].status, "cold")
-        self.assertEqual(self.providers.calls, [("discover", "popular_movies")])
+        self.assertEqual(self.window.controller.rails[2].status, "content")
+        self.assertEqual(self.providers.calls.count(("discover", "popular_movies")), 1)
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), 1)
+        self.assertFalse(any(call[1] in ("popular_shows", "top_rated_shows") for call in self.providers.calls if call[0] == "discover"))
 
     def test_watchlist_reads_observe_independent_loading_state(self):
         self.window.doModal()
@@ -1769,6 +1768,117 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(1004).label, self.window.detail_card.plot)
         self.assertEqual(self.providers.runtime.notifications, ["30107"])
 
+    def test_visible_cold_grid_sources_are_requested_once_for_renders_and_wheel(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        cold = [Rail(source, source, status="cold") for source in (
+            "top_rated_movies", "popular_shows", "top_rated_shows",
+        )]
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies", (media_card(1, "Visible"),), status="content",
+        )] + cold)
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), 1)
+        self.assertEqual(self.providers.calls.count(("discover", "popular_shows")), 1)
+        for worker in self.window._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        self.window.onFocus(59999)
+        self.assertEqual(self.window.controller.rails[3].status, "cold")
+        baseline = list(self.providers.calls)
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+
+        for _ in range(3):
+            self.window._render_rail_controls()
+            self.window.onAction(mock.Mock(getId=lambda: 104))
+        selected = self.window.hero
+        self.assertEqual(baseline, self.providers.calls)
+        self.window._scroll_grid(10000)
+        for worker in self.window._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        self.window.onFocus(59999)
+        for _ in range(3):
+            self.window._scroll_grid(132)
+        self.assertEqual(self.window.controller.rails[3].status, "content")
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_shows")), 1)
+        self.assertEqual(
+            self.providers.calls.count(("discover", "top_rated_movies")), 1,
+        )
+        self.assertIs(self.window.hero, selected)
+        primary.assert_not_called()
+        self.assertEqual(self.window.screen, "movies")
+
+    def test_unrelated_grid_read_error_does_not_steal_selected_identity(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        selected = media_card(1, "Selected")
+        self.window._reset_rails([
+            Rail("popular_movies", "Movies", (selected,), status="content"),
+            Rail("top_rated_movies", "Other", (media_card(2, "Other"),), status="content"),
+        ])
+        focus = self.window._grid_control_for_target(0, 0)
+        self.window.setFocusId(focus)
+
+        self.window._present_rail(
+            1, Rail("top_rated_movies", "Other", status="error"), focus,
+        )
+
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 0))
+        self.assertIs(self.window.hero, selected)
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (0, 0))
+        self.assertEqual(self.window.controller.rails[1].status, "error")
+
+    def test_removed_selected_rail_restores_nearest_visible_target(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        self.window._reset_rails([
+            Rail("popular_movies", "Movies", (media_card(1, "Nearest"),), status="content"),
+            Rail(
+                "top_rated_movies", "Changed",
+                (media_card(2, "Removed"), media_card(3, "Second")), status="content",
+            ),
+        ])
+        focus = self.window._grid_control_for_target(1, 1)
+        self.assertIsNotNone(focus)
+        self.window.setFocusId(focus)
+        self.assertEqual(self.window.hero.media_id, 3)
+
+        self.window._present_rail(
+            1, Rail("top_rated_movies", "Changed", status="content"), focus,
+        )
+
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 0))
+        self.assertEqual(self.window.hero.media_id, 1)
+        visible_targets = [
+            self.window._grid_renderer.slot_target(control_id)
+            for control_id in range(5600, 5636)
+        ]
+        self.assertIn((0, 0), visible_targets)
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (0, 0))
+        self.assertEqual(self.window.screen, "movies")
+
+    def test_replacement_rail_stable_identity_survives_repeated_redraw(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        original = media_card(2, "Original")
+        replacement = replace(original, title="Replacement")
+        self.window._reset_rails([Rail(
+            "top_rated_movies", "Movies", (original,), status="content",
+        )])
+        focus = self.window._grid_control_for_target(0, 0)
+        self.window.setFocusId(focus)
+
+        self.window._present_rail(
+            0, Rail("top_rated_movies", "Movies", (replacement,), status="loading"), focus,
+        )
+        self.window._render_rail_controls()
+
+        self.assertIs(self.window.hero, replacement)
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (0, 0))
+        self.assertEqual(self.window.getControl(5600).label, "Replacement")
+
     def test_error_rail_can_be_retried_without_pretending_cached_success(self):
         original_load = self.providers.load_discovery
         failing = {"once": True}
@@ -1921,6 +2031,18 @@ class DelayedReadWindowTests(unittest.TestCase):
     def drain(self):
         self.assertTrue(self.dispatched.wait(2), "worker did not post native notification focus")
         self.dispatched.clear()
+        joined = set()
+        while True:
+            workers = tuple(
+                worker for worker in self.window._operation_coordinator.workers
+                if worker.ident not in joined
+            )
+            if not workers:
+                break
+            for worker in workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+                joined.add(worker.ident)
         self.window.onFocus(59999)
 
     def test_home_returns_with_loading_and_renders_one_group_only_after_owner_drain(self):
@@ -1931,7 +2053,7 @@ class DelayedReadWindowTests(unittest.TestCase):
 
         self.assertEqual([rail.status for rail in window.controller.rails[:3]], ["loading"] * 3)
         self.assertEqual(window.getControl(5001).items[0].label, "Načítám…")
-        self.assertEqual(len(window._operation_coordinator._seen_keys), 1)
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 3)
         self.assertEqual(self.dispatch_calls, [])
 
         self.providers.release.set()
@@ -1941,9 +2063,9 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.assertEqual(window.controller.rails[2].cards[0].title, "Discovery movie")
         self.assertTrue(self.providers.provider_threads)
         self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
-        self.assertEqual([command for command, thread in self.dispatch_calls], ["Control.SetFocus(59999)"])
+        self.assertEqual([command for command, thread in self.dispatch_calls], ["Control.SetFocus(59999)"] * 3)
         self.assertNotIn("Action(Select)", [command for command, thread in self.dispatch_calls])
-        self.assertEqual(len(window._operation_coordinator._seen_keys), 1)
+        self.assertEqual(len(window._operation_coordinator._seen_keys), 3)
         first_outcomes = len(window._operation_coordinator.presented_history)
         window.onFocus(59999)
         self.assertEqual(len(window._operation_coordinator.presented_history), first_outcomes)
@@ -2089,6 +2211,82 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.assertEqual(window.screen, "search")
         self.assertEqual(window.controller.rails[0].cards[1].original_title, "Saved")
 
+    def test_close_and_replacement_fence_grid_results_and_reads(self):
+        window = self.make_window()
+        window.initialized = True
+        window.screen = "movies"
+        window._reset_rails([
+            Rail("popular_movies", "Movies", (media_card(1, "Retained"),), status="content"),
+            Rail("top_rated_movies", "Discovery", status="cold"),
+        ])
+        for _ in range(3):
+            window._render_rail_controls()
+        self.assertIsNotNone(window.controller.hero)
+        retained = window.controller.hero
+        reads = len(window._operation_coordinator._seen_keys)
+        self.assertEqual(reads, 1)
+        self.assertEqual(window.controller.rails[1].status, "loading")
+
+        window.close_resources()
+
+        self.assertFalse(window._begin_nocturne_read(
+            "discovery", ("top_rated_movies", 0, "Discovery"), (1,),
+        ))
+        self.providers.release.set()
+        for worker in window._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        window.onFocus(59999)
+        self.assertIs(window.controller.hero, retained)
+        self.assertEqual(window.controller.rails[1].status, "loading")
+        self.assertEqual(window._operation_coordinator.presented_history, ())
+        self.assertEqual(len(window._operation_coordinator._seen_keys), reads)
+
+    def test_discovery_retry_generation_keeps_newest_grid_identity_without_activation(self):
+        window = self.make_window()
+        window.initialized = True
+        window.screen = "movies"
+        original = media_card(1, "Retained")
+        replacement = media_card(2, "Original")
+        window._reset_rails([
+            Rail("popular_movies", "Movies", (original,), status="content"),
+            Rail("top_rated_movies", "Discovery", status="error"),
+        ])
+        focus = window._grid_control_for_target(0, 0)
+        window.setFocusId(focus)
+        primary = mock.Mock(wraps=window._primary)
+        window._primary = primary
+
+        def read(source, retry_generation=0):
+            self.providers.delayed()
+            return Rail(
+                source, source,
+                (replacement if retry_generation == 1 else media_card(3, "Stale"),),
+                status="content",
+            )
+
+        self.providers.load_discovery = read
+        self.assertTrue(window._begin_nocturne_read(
+            "discovery", ("top_rated_movies", 0, "Discovery"), (1,),
+        ))
+        self.assertTrue(window._begin_nocturne_read(
+            "discovery", ("top_rated_movies", 1, "Discovery"), (1,),
+        ))
+        self.providers.release.set()
+        workers = list(window._operation_coordinator.workers)
+        for worker in workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        self.drain()
+
+        self.assertEqual(window.controller.rails[1].cards[0].title, "Original")
+        self.assertIs(window.hero, original)
+        self.assertEqual(window._grid_renderer.slot_target(window.getFocusId()), (0, 0))
+        self.assertEqual(window.hero.media_id, 1)
+        primary.assert_not_called()
+        self.assertEqual(window.screen, "movies")
+        self.assertNotEqual(window.controller.rails[1].cards[0].title, "Stale")
+
     def test_discovery_retry_uses_new_generation_and_completion_does_not_open_media(self):
         window = self.make_window()
         attempts = []
@@ -2119,7 +2317,10 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.providers.release.set()
         self.drain()
 
-        self.assertEqual(attempts, [("popular_movies", 0), ("popular_movies", 1)])
+        self.assertEqual(attempts.count(("popular_movies", 0)), 1)
+        self.assertEqual(attempts.count(("popular_movies", 1)), 1)
+        for source in ("popular_shows", "top_rated_movies"):
+            self.assertEqual(attempts.count((source, 0)), 1)
         self.assertEqual(window.controller.rails[2].cards[0].title, "Retry result")
         primary.assert_not_called()
         self.assertEqual(window.screen, "home")

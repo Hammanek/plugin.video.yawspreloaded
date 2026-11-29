@@ -14,7 +14,7 @@ from yawsp_app.netflix_grid_view import NativeGridRenderer
 from yawsp_app import nocturne_action_layout as action_layout
 from yawsp_app.nocturne_grid import (
     BLOCK_GAP, CARD_ROW_HEIGHT, build_grid_document, clamp_scroll,
-    move_grid_target, page_scroll, scroll_to_target,
+    move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
 from yawsp_app.nocturne_operation_coordinator import (
     NOTIFICATION_CONTROL_ID,
@@ -149,6 +149,7 @@ def create_window(
             self._grid_document = None
             self._grid_screen = None
             self._grid_offset = 0
+            self._grid_requested_sources = set()
             self._grid_renderer = NativeGridRenderer(
                 self.getControl, self._action_layout_family,
                 status_label=self._placeholder_for_rail,
@@ -552,6 +553,7 @@ def create_window(
             self._nocturne_generation += 1
             self._nocturne_active_intents.clear()
             self._nocturne_active_intent = None
+            self._grid_requested_sources.clear()
 
         def _begin_nocturne_read(self, kind, source_key, indices, previous=None, original_focus=None):
             if self.closed:
@@ -627,6 +629,7 @@ def create_window(
             previous_focus = self.getFocusId()
             if self._grid_screen != self.screen:
                 self._grid_offset = 0
+                self._grid_requested_sources.clear()
             for control_id in (2006, 2007, 2008):
                 self.getControl(control_id).setVisible(False)
             previous_card, previous_section, previous_index = previous or (
@@ -876,6 +879,35 @@ def create_window(
             )
             self._grid_offset = self._grid_renderer.scroll_offset
             self._position_grid_hero()
+            self._request_visible_grid_sources()
+
+        def _request_visible_grid_sources(self):
+            if self.closed or self._grid_document is None:
+                return
+            preload = CARD_ROW_HEIGHT + BLOCK_GAP
+            viewport_top = self._grid_renderer.viewport_top - preload
+            viewport_bottom = self._grid_renderer.viewport_bottom + preload
+            placements = visible_blocks(
+                self._grid_document, self._grid_offset, viewport_top, viewport_bottom,
+            )
+            for section in dict.fromkeys(
+                placement.block.section for placement in placements
+            ):
+                if self.closed or not 0 <= section < len(self.controller.rails):
+                    return
+                rail = self.controller.rails[section]
+                if (
+                    rail.status != "cold" or rail.key not in _SOURCES
+                    or rail.key in self._grid_requested_sources
+                ):
+                    continue
+                source_key = (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key))
+                active = self._nocturne_active_intents.get(presentation_domain("discovery", source_key))
+                context = self._nocturne_read_contexts.get(active.sequence) if active is not None else None
+                if context is not None and context["screen"] == self.screen:
+                    continue
+                self._grid_requested_sources.add(rail.key)
+                self._begin_nocturne_read("discovery", source_key, (section,))
 
         def _grid_selection_visible(self):
             selected = (self.controller.section_index, self.controller.card_index)
@@ -1204,12 +1236,6 @@ def create_window(
                 return
             index = target[0]
             rail = self.controller.rails[index]
-            if rail.status == "cold" and rail.key in _SOURCES:
-                self._begin_nocturne_read(
-                    "discovery",
-                    (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key)),
-                    (index,),
-                )
             self._active_rail_control = control_id
             if self._apply_grid_target(target):
                 self._grid_offset = scroll_to_target(
