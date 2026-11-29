@@ -38,15 +38,16 @@ Ne všechno je přepracované od začátku. Pro vyhledávání, přihlášení, 
 ## Co umí nový vzhled Nocturne
 
 - **Domů:** váš watchlist a návrhy filmů a seriálů v přehledných řadách.
-- **Filmy a seriály:** vyhledání podle názvu, popularity nebo hodnocení.
-- **Detail titulu:** popis, žánry, hodnocení, rok vydání, hledání na Webshare a trailer, pokud je dostupný. Popis má nativní automatickou výšku v mezích tří řádků a delší text se posouvá uvnitř textboxu, takže tlačítka a řady zůstávají bez překrývání.
+- **Filmy a seriály:** pouze katalogové návrhy podle popularity a hodnocení; osobní výběr zůstává v **Můj seznam** a na domovské stránce.
+- **Přímá aktivace:** Kliknutí nebo Enter na film otevře rovnou výsledky Webshare bez mezikroku detailu. Samotný fokus pouze zobrazí informace o titulu. **Uložený dotaz** se stejným způsobem znovu vyhledá beze změny textu; seriály nadále vedou přes sezóny a epizody.
+- **Detail titulu:** popis, žánry, hodnocení, rok vydání, původní název, označení zhlédnutého a trailer, pokud je dostupný. Popis má nativní automatickou výšku v mezích tří řádků a delší text se posouvá uvnitř textboxu, takže tlačítka a řady zůstávají bez překrývání.
 - **Moje filmy a Moje seriály:** obsah z TMDB Watchlist, filtrování, ruční řazení a označení jako zhlédnuté. Na úvodní stránce jsou nejnovější položky a přes **zobrazit vše ›** otevřete celou kolekci s vlastním řazením.
 - **Sezóny a epizody:** výběr konkrétní epizody bez hledání v dlouhém seznamu souborů.
-- **Hledání:** vlastní dotaz na Webshare a přehled nalezených souborů.
+- **Výsledky hledání:** jednořádkové seznamy souborů používají celou šířku obsahu. Fokusovaný dlouhý název se posouvá nativně v Kodi a velikost zůstává vpravo; výběr souboru nadále otevře jeho detail a přehrání se spouští až z něj.
 - **Fronta a historie:** dostupné z akcí v detailu a navigačních prvků, včetně přidání či odebrání položky.
-- **Mřížka s šesti sloupci:** každá kategorie má jednu nebo více řad karet pod sebou. Šipky se pohybují také v krátké poslední řadě, kolečko myši a PageUp/PageDown posouvají celý obsah a viditelný posuvník umožňuje kliknutí i tažení. Fokus zůstává plně viditelný, včetně akce **Zkusit znovu**.
-- **Ovládání dálkou i klávesnicí:** výrazný fokus, čitelná tlačítka, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků. Hero a bloky pod ním jsou posunuté nahoru pro volný prostor pod nimi a rámeček sleduje identitu vybrané karty i při posouvání celou mřížkou.
-- **Návrat po přehrání:** po skončení nebo zastavení přehrávání se znovu otevře původní obrazovka a obnoví detail, karta, fokus i svislá pozice. Médium se samo znovu nespustí. Stav se drží pouze v paměti běžícího vstupního skriptu, ne v nastavení ani logu.
+- **Mřížka a seznam:** katalogové kategorie mají jednu nebo více řad v šesti sloupcích. Šipky, kolečko myši, PageUp/PageDown a viditelný posuvník ovládají společný obsah i seznam souborů. Fokus zůstává plně viditelný, včetně akce **Zkusit znovu**.
+- **Ovládání dálkou i klávesnicí:** výrazný fokus, kompaktní primární tlačítka s kompletními lokalizovanými popisky, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků. Hero a bloky pod ním jsou posunuté nahoru pro volný prostor pod nimi a rámeček sleduje identitu vybrané karty i při posouvání celou mřížkou.
+- **Návrat po přehrání:** po skončení nebo zastavení přehrávání se znovu otevře původní obrazovka a obnoví detail, karta nebo řádek souboru, fokus i svislá pozice. Médium se samo znovu nespustí. Stav se drží pouze v paměti běžícího vstupního skriptu, ne v nastavení ani logu.
 
 Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
 
@@ -70,9 +71,9 @@ Aktuální stabilní vydání je **[release v2.3.0](https://github.com/Hammanek/
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.3.0` obsahuje dokončený režim Nocturne s vertikální mřížkou a návratem na původní prezentaci po přehrání, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Zachovává opětovné spuštění Nocturne po jeho předchozím zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+**Obsah vydání:** instalační ZIP `v2.3.0` obsahuje dokončený režim Nocturne s vertikální mřížkou, přímou aktivací filmů a uložených dotazů, jednořádkovými výsledky Webshare a návratem na původní prezentaci po přehrání. Zachovává kolekce **Moje filmy** a **Moje seriály**, **zobrazit vše ›**, opětovné spuštění Nocturne po zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
 
-**Hranice ověření:** automatické testy pokrývají navigaci, omezený pool GUI prvků, souhra karet/fokusu, paměťovou obnovu prezentace a playback stavový automat. Nativní akceptace nového kolečka, šestislpcové mřížky, detail Back a skutečného zastavení i přirozeného konce videa v Kodi čeká na uživatelské ověření; samotné testy ji nevydávají za splněnou.
+**Hranice ověření:** automatické testy pokrývají navigaci, omezené pooly GUI prvků, shodu karet a souborů s fokusem, paměťovou obnovu prezentace a playback stavový automat. Nativní akceptace přímých akcí, kompaktních CTA, posouvání dlouhého názvu souboru při fokusu, pravé velikosti, kolečka, mřížky, detail Back i skutečného zastavení a přirozeného konce videa v Kodi čeká na uživatelské ověření; samotné testy ji nevydávají za splněnou.
 
 ### Připojení TMDB Watchlistu
 
@@ -86,10 +87,9 @@ Váš TMDB klíč a přihlašovací údaje patří do nastavení Kodi, nikdy ne 
 ## Základní ovládání
 
 1. Otevřete doplněk **YAWsP Reloaded**.
-2. Vyberte film nebo seriál šipkami a potvrďte.
-3. U filmu zvolte **Najít na Webshare**, u seriálu nejprve sezónu a epizodu.
-4. V seznamu vyberte soubor a v jeho detailu spusťte přehrání.
-5. Z detailu můžete také upravit frontu, zobrazit informace nebo přidat soubor do stahování.
+2. Vyberte film nebo seriál šipkami a potvrďte; film se rovnou vyhledá na Webshare, u seriálu pokračujte sezónou a epizodou.
+3. V seznamu vyberte soubor a v jeho detailu spusťte přehrání.
+4. Z detailu můžete také upravit frontu, zobrazit informace nebo přidat soubor do stahování.
 
 **Classic režim** najdete v **Nastavení doplňku → Vzhled → Režim rozhraní**.
 

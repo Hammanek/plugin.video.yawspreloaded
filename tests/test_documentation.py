@@ -435,6 +435,42 @@ class DocumentationContractTests(unittest.TestCase):
             with self.subTest(retired=retired):
                 self.assertNotRegex(normalized, "(?i)" + re.escape(retired))
 
+    def test_nocturne_docs_describe_direct_webshare_flow_and_file_rows(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        for phrase in (
+            "Kliknutí nebo Enter na film",
+            "Uložený dotaz",
+            "pouze katalogové návrhy",
+            "jednořádkové seznamy souborů",
+            "velikost zůstává vpravo",
+            "kompaktní primární tlačítka",
+        ):
+            with self.subTest(document="README", phrase=phrase):
+                self.assertIn(phrase, user)
+        for phrase in (
+            "5800–5811",
+            "`size_label`",
+            "`setLabel2`",
+            "`FILE_ROW_HEIGHT = 56`",
+            "SetScrolling(HasFocus())",
+            "pouze `popular_` a `top_rated_`",
+            "bez nového Timeru",
+        ):
+            with self.subTest(document="TECHNICAL", phrase=phrase):
+                self.assertIn(phrase, technical)
+        self.assertRegex(user, r"(?i)nativn\w+ akceptac\w+[^.]{0,220}(?:dlouh|soubor|CTA)")
+        self.assertNotIn("U filmu zvolte **Najít na Webshare**", user)
+
+    def test_addon_news_mentions_direct_activation_and_file_rows(self):
+        news = ET.parse(str(ROOT / "addon.xml")).getroot().findtext(
+            "./extension[@point='xbmc.addon.metadata']/news"
+        )
+        normalized = " ".join(news.split())
+        for phrase in ("přím", "uložen", "jednořádkov", "velikost"):
+            with self.subTest(phrase=phrase):
+                self.assertRegex(normalized, "(?i)" + re.escape(phrase))
+
     def test_readme_documents_native_metadata_and_manual_watchlist_refresh(self):
         for phrase in (
             "InfoTagVideo",
