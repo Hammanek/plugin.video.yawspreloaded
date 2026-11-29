@@ -14,7 +14,7 @@ from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app import tmdb_service_store as store_module
 from yawsp_app.json_cache import AtomicJsonCache
-from yawsp_app.tmdb import TrailerLookup, TrailerRepository
+from yawsp_app.tmdb import TMDBError, TrailerLookup, TrailerRepository
 from yawsp_app.tmdb_service_client import TMDBServiceClient
 from yawsp_app.tmdb_service_store import ServiceStateStore
 from yawsp_app.tmdb_service_worker import ServiceMetadataEngine, ServiceRunner
@@ -932,6 +932,45 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("1", self.read_cache_keys(self.show_cache))
         self.assertFalse(runner.run_once())
         self.assertEqual(len(aborts), 1)
+
+    def test_operation_error_log_exposes_safe_evidence_without_arbitrary_details(self):
+        safe_message = "TMDB /3/account/{redacted}/watchlist/movie request failed"
+        domain_error = TMDBError(safe_message)
+        domain_error.__cause__ = requests.Timeout("session_id=raw-secret")
+        for error, expected_detail in (
+            (domain_error, safe_message),
+            (RuntimeError("session_id=raw-secret"), None),
+        ):
+            with self.subTest(error=type(error).__name__):
+                class PoisonEngine:
+                    def bind_claim(self, claim):
+                        pass
+
+                    def execute(self, request):
+                        raise error
+
+                    def flush(self):
+                        pass
+
+                    def close(self):
+                        pass
+
+                runner, _ = self.make_runner(DynamicMetadataSession())
+                runner.watchlist_engine_factory = lambda session: PoisonEngine()
+                with mock.patch.object(runner, "_abort_claim"):
+                    with self.assertLogs("test.service.runner", level="ERROR") as logged:
+                        runner._execute_claim({
+                            "job_id": "watchlist-job",
+                            "request": {"operation": "watchlist.refresh"},
+                        })
+                output = "\n".join(logged.output)
+                self.assertIn(type(error).__name__, output)
+                if expected_detail is not None:
+                    self.assertIn(expected_detail, output)
+                    self.assertIn("Timeout", output)
+                self.assertNotIn("raw-secret", output)
+                self.assertNotIn("session_id", output)
+                runner.close()
 
     def test_poison_job_is_failed_without_blocking_unrelated_metadata(self):
         real_factory = self.metadata_factory

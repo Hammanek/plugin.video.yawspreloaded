@@ -41,6 +41,23 @@ _IdentityContext = IdentityTransactionAdapter
 
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _operation_error_evidence(error):
+    """Keep domain-authored failures actionable without logging arbitrary text."""
+    evidence = [type(error).__name__]
+    if isinstance(error, TMDBError):
+        evidence.append(str(error))
+    current = error
+    for _index in range(8):
+        cause = current.__cause__
+        if cause is None:
+            break
+        evidence.append("cause=" + type(cause).__name__)
+        current = cause
+    return ": ".join(evidence)
+
+
 _IDLE_WAIT = 0.05
 _METADATA_OPERATIONS = frozenset(("metadata.trailer", "metadata.show"))
 _WATCHLIST_OPERATIONS = frozenset(
@@ -829,11 +846,14 @@ class ServiceRunner:
         except _OperationAborted:
             self._abort_claim(claim, "ABORTED")
             return
-        except Exception:
+        except Exception as error:
             # Domain repositories normally convert transport/validation errors
             # into typed values. This branch isolates implementation poison and
-            # never logs arbitrary exception text or nested request details.
-            self.logger.error("TMDB %s service operation failed", family)
+            # logs only typed evidence plus domain-authored TMDBError text.
+            self.logger.error(
+                "TMDB %s service operation failed (%s)",
+                family, _operation_error_evidence(error),
+            )
             self._abort_claim(claim, "FAILED")
             return
         except BaseException:
