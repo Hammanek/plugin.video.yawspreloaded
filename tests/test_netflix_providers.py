@@ -53,6 +53,7 @@ class Runtime:
             30442: "Popular", 30443: "Top rated",
             30464: "Popular movies", 30480: "Top-rated movies", 30481: "Popular shows", 30482: "Top-rated shows",
             30476: "Try again", 30477: "TMDB communication failed", 30478: "Added to queue", 30479: "Removed from queue",
+            30485: "My movies", 30486: "My TV shows",
         }[string_id]
 
     def addon_info(self, key):
@@ -244,10 +245,20 @@ class NetflixProviderTests(ProvidersFixture):
         rail = self.provider.read_watchlist_preview("movies")
 
         self.assertEqual(rail.status, "cache")
+        self.assertEqual(rail.key, "watchlist_movies")
+        self.assertEqual(rail.title, "My movies")
         self.assertEqual(len(rail.cards), 20)
+        shows_scope = SnapshotScope("42", "tv", "en-US")
+        self.store.values[self.store.key(shows_scope)] = snapshot([result(1, media="tv")], shows_scope)
+        shows = self.provider.read_watchlist_preview("shows")
+        self.assertEqual(shows.key, "watchlist_shows")
+        self.assertEqual(shows.title, "My TV shows")
         self.assertEqual(self.background.watchlist_ops, [])
-        self.assertEqual(len(self.background.watchlist_submissions), 1)
-        self.assertEqual(self.genres.calls, [("movie", "en-US")])
+        self.assertEqual(
+            [scope.media for scope, unused_kwargs in self.background.watchlist_submissions],
+            ["movies", "tv"],
+        )
+        self.assertEqual(self.genres.calls, [("movie", "en-US"), ("tv", "en-US")])
 
     def test_bounded_pair_helpers_keep_legacy_store_and_manual_refresh_sequential(self):
         self.assertIsNone(self.provider.read_watchlist_previews())
@@ -280,17 +291,23 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(self.provider.load_discovery("popular_movies").status, "configuration")
         self.assertEqual(self.background.operations, [])
 
-    def test_preview_sorts_globally_before_taking_twenty_titles(self):
+    def test_home_preview_keeps_newest_first_order_while_full_view_uses_global_sort(self):
         scope = SnapshotScope("42", "movies", "en-US")
+        # This input is already in upstream created_at.desc order. Its increasing
+        # ratings intentionally discriminate that order from the user's rating sort.
         values = [result(index, rating=index) for index in range(1, 26)]
         self.store.values[self.store.key(scope)] = snapshot(values, scope)
         self.runtime.settings["tmdb_sort"] = "2"
 
-        rail = self.provider.read_watchlist_preview("movies")
+        preview = self.provider.read_watchlist_preview("movies")
+        full = self.provider.open_watchlist("movies")
 
-        self.assertEqual(len(rail.cards), 20)
-        self.assertEqual(rail.cards[0].title, "Film 25")
-        self.assertEqual(rail.cards[-1].title, "Film 6")
+        self.assertEqual(len(preview.cards), 20)
+        self.assertEqual(preview.cards[0].title, "Film 1")
+        self.assertEqual(preview.cards[-1].title, "Film 20")
+        self.assertEqual(len(full.cards), 25)
+        self.assertEqual(full.cards[0].title, "Film 25")
+        self.assertEqual(full.cards[-1].title, "Film 1")
 
     def test_details_and_watched_require_personal_configuration_before_service(self):
         self.runtime.settings["tmdb_access_token"] = ""
@@ -328,7 +345,7 @@ class NetflixProviderTests(ProvidersFixture):
         self.runtime.settings["tmdb_hide_unreleased"] = "true"
         self.runtime.settings["tmdb_sort"] = "2"
         rail = self.provider.read_watchlist_preview("movies")
-        self.assertEqual([card.title for card in rail.cards], ["Alpha", "Zulu"])
+        self.assertEqual([card.title for card in rail.cards], ["Zulu", "Alpha"])
 
         tv_scope = SnapshotScope("42", "tv", "en-US")
         self.store.values[self.store.key(tv_scope)] = snapshot([result(2, media="tv")], tv_scope)

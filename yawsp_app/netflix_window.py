@@ -9,7 +9,7 @@ except ImportError:  # pragma: no cover
     from urlparse import parse_qs, urlsplit
 
 from yawsp_app.netflix_controller import NetflixController
-from yawsp_app.netflix_data import CATALOG_LABEL_IDS, Card, Rail
+from yawsp_app.netflix_data import CATALOG_LABEL_IDS, WATCHLIST_LABEL_IDS, Card, Rail
 from yawsp_app import nocturne_action_layout as action_layout
 from yawsp_app.nocturne_operation_coordinator import (
     NOTIFICATION_CONTROL_ID,
@@ -405,9 +405,7 @@ def create_window(
         def _make_rail(self, source, status="cold", error=""):
             if source.startswith("watchlist_"):
                 category = source.rsplit("_", 1)[1]
-                if self.screen == "home" and source == "watchlist_movies":
-                    return Rail(source, labels.text(30461), status=status, error=error)
-                return Rail(source, labels.media(category), status=status, error=error)
+                return Rail(source, labels.text(WATCHLIST_LABEL_IDS[category]), status=status, error=error)
             return Rail(source, labels.source(source), status=status, error=error)
 
         def _selected_rail(self):
@@ -640,7 +638,7 @@ def create_window(
 
             source_key = (
                 "home", "watchlist_movies", "watchlist_shows", "popular_movies",
-                labels.text(30461), labels.media("shows"), labels.text(30464),
+                labels.text(WATCHLIST_LABEL_IDS["movies"]), labels.text(WATCHLIST_LABEL_IDS["shows"]), labels.text(30464),
             )
             self._begin_nocturne_read("previews", source_key, (0, 1, 2), previous=previous)
 
@@ -662,7 +660,7 @@ def create_window(
                     ))
             self._reset_rails(rails)
             source_key = (
-                "media", category, labels.media(category),
+                "media", category, labels.text(WATCHLIST_LABEL_IDS[category]),
                 labels.source("popular_" + category),
             )
             self._begin_nocturne_read("watchlist", source_key, (0, 1), previous=previous)
@@ -687,7 +685,7 @@ def create_window(
             kind = "watchlist_open_manual" if manual_refresh else "watchlist_open"
             self._begin_nocturne_read(
                 kind,
-                ("watchlist", epoch, labels.media("movies"), labels.media("shows")),
+                ("watchlist", epoch, labels.text(WATCHLIST_LABEL_IDS["movies"]), labels.text(WATCHLIST_LABEL_IDS["shows"])),
                 (0, 1), previous=previous, original_focus=original_focus,
             )
 
@@ -818,6 +816,9 @@ def create_window(
         def _update_focus_frame(self, control_id):
             for control_id_part in range(5401, 5405):
                 self.getControl(control_id_part).setVisible(False)
+            direct_rail_focus = control_id in self._rail_slots
+            if not direct_rail_focus:
+                control_id = self._active_rail_control
             index = self._rail_slots.get(control_id, -1)
             if not 0 <= index < len(self.controller.rails):
                 return
@@ -829,9 +830,11 @@ def create_window(
                 rail.status == "error"
                 or rail.key == "files" and rail.status == "content"
             )
-            if position not in (0, 1) or not rail.cards and not interactive_placeholder:
+            if position not in (0, 1) or not rail.cards and not (direct_rail_focus and interactive_placeholder):
                 return
             if not 0 <= selected < (len(rail.cards) if rail.cards else 1):
+                return
+            if rail.cards and rail.cards[selected] is not self.controller.hero:
                 return
             frame_x = (32, 236, 441, 645, 849, 1054)
             x = frame_x[min(selected, 5)]

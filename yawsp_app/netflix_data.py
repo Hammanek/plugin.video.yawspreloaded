@@ -20,6 +20,7 @@ CATALOG_LABEL_IDS = MappingProxyType({
     "top_rated_movies": 30480,
     "top_rated_shows": 30482,
 })
+WATCHLIST_LABEL_IDS = MappingProxyType({"movies": 30485, "shows": 30486})
 
 
 @dataclass(frozen=True)

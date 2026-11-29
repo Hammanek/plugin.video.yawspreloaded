@@ -1,4 +1,5 @@
 import ast
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 README_PATH = ROOT / "README.md"
+TECHNICAL_PATH = ROOT / "TECHNICAL.md"
 EVIDENCE_DIR = ROOT / ".superpowers" / "sdd" / "2026-11-25-performance-remediation"
 COVERAGE_PATH = EVIDENCE_DIR / "performance-coverage.json"
 PERFORMANCE_IDS = {"PERF-{0:02d}".format(number) for number in range(1, 10)}
@@ -223,9 +225,69 @@ def public_native_result_contract(paragraph):
     return not reasons, reasons
 
 
-class DocumentationContractTests(unittest.TestCase):
+class UserReadmeDocumentationTests(unittest.TestCase):
     def setUp(self):
         self.readme = README_PATH.read_text(encoding="utf-8")
+
+    def test_user_readme_keeps_deep_reference_in_a_dedicated_document(self):
+        self.assertTrue(TECHNICAL_PATH.is_file(), "TECHNICAL.md must preserve the detailed documentation")
+        self.assertIn("[TECHNICAL.md](TECHNICAL.md)", self.readme)
+        self.assertNotIn("## 🧩 Architektura", self.readme)
+
+    def test_user_readme_preserves_exact_release_and_tmdb_setup_links(self):
+        repository = "https://github.com/Hammanek/plugin.video.yawspreloaded"
+        version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
+        self.assertIn("verze-{0}-blue.svg".format(version), self.readme)
+        self.assertIn("{0}/releases/tag/v{1}".format(repository, version), self.readme)
+        self.assertIn("{0}/releases/download/v{1}/plugin.video.yawspreloaded-{1}.zip".format(repository, version), self.readme)
+        self.assertIn(repository + "/releases/latest", self.readme)
+        self.assertIn("Instalovat ze souboru zip", self.readme)
+        self.assertIn("https://www.themoviedb.org/settings/api", self.readme)
+        self.assertRegex(self.readme, r"(?i)připojit k TMDB")
+        self.assertIn("QR kód", self.readme)
+
+    def test_user_readme_links_native_screenshot_and_documents_upstream_metrics(self):
+        image_link = "docs/screenshots/nocturne-home.png"
+        self.assertIn("![Nocturne – domovská obrazovka YAWsP Reloaded]({0})".format(image_link), self.readme)
+        image = (ROOT / image_link).read_bytes()
+        self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(sha256(image).hexdigest(), "60a5276156749f88ff5c46ace9fe093badb6024cf00f41a3593aa0476ba54a55")
+        self.assertIn("https://github.com/cache-sk/plugin.video.yawsp", self.readme)
+        self.assertIn("https://github.com/Tigi-avio/plugin.video.yawsp", self.readme)
+        self.assertIn("f1892bb", self.readme)
+        self.assertIn("249 shodných řádků z 12 958", self.readme)
+        self.assertIn("1,92 %", self.readme)
+        self.assertIn("62,35 %", self.readme)
+        self.assertIn("(12958 − 4879) / 12958", self.readme)
+        self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
+
+    def test_user_readme_distinguishes_current_main_from_the_existing_release(self):
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.1\.0`.*neobsahuje.*Nocturne")
+        self.assertIn("vývojovou větev `main`", self.readme)
+        self.assertIn("Microsoft Store", self.readme)
+        self.assertIn("vlastní sady písma", self.readme)
+
+    def test_previous_main_metric_discloses_filtered_denominator(self):
+        metrics = (ROOT / "docs/verification/2026-11-29-code-origin.md").read_text(encoding="utf-8")
+        comparison = metrics.split("## Druhé, jiné srovnání:", 1)[1]
+        self.assertIn("12 958 aktuálních neprázdných nekomentářových řádků", comparison)
+        self.assertIn("4 879 všech přidaných řádků", comparison)
+        self.assertIn("`8079 / 12958 × 100`", comparison)
+        self.assertIn("62,35 %", comparison)
+        self.assertNotIn("Aktuální fyzické Python/XML řádky", comparison)
+        self.assertNotIn("Blanks/comments included", comparison)
+        self.assertIn("orientační podíl zachování", self.readme)
+        self.assertIn("12 958 neprázdných nekomentářových aktuálních řádků", self.readme)
+
+    def test_user_readme_retains_original_project_credit_and_license(self):
+        self.assertIn("YAWsP od autora cache", self.readme)
+        self.assertIn("https://www.xbmc-kodi.cz/prispevek-yet-another-webshare-plugin", self.readme)
+        self.assertIn("[AGPL-3.0](LICENSE)", self.readme)
+
+
+class DocumentationContractTests(unittest.TestCase):
+    def setUp(self):
+        self.readme = TECHNICAL_PATH.read_text(encoding="utf-8")
 
     def test_readme_documents_each_module_responsibility(self):
         modules = (

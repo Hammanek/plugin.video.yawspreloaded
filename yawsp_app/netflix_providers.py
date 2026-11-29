@@ -15,6 +15,7 @@ from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
+    WATCHLIST_LABEL_IDS,
     Card,
     Rail,
     webshare_card,
@@ -80,10 +81,7 @@ class NetflixProviders:
         )
 
     def _watchlist_title(self, category):
-        string_id = 30421
-        if category != "movies":
-            string_id = 30422
-        return self.runtime.localized(string_id)
+        return self.runtime.localized(WATCHLIST_LABEL_IDS[category])
 
     def _discovery_label(self, source):
         return self.runtime.localized(CATALOG_LABEL_IDS[source])
@@ -143,7 +141,7 @@ class NetflixProviders:
             return Rail("watchlist_" + category, title, status="configuration", error=self.runtime.localized(30419))
         return None
 
-    def _sort(self, category, values):
+    def _sort(self, category, values, preserve_order=False):
         media, _ = self._category(category)
         results = list(values)
         if media == "movie" and self.runtime.get_setting("tmdb_hide_unreleased") == "true":
@@ -152,6 +150,8 @@ class NetflixProviders:
                 value for value in results
                 if not value.get("release_date") or value["release_date"] <= today
             ]
+        if preserve_order:
+            return results
         try:
             mode = int(self.runtime.get_setting("tmdb_sort") or 0)
         except (TypeError, ValueError):
@@ -240,8 +240,8 @@ class NetflixProviders:
             )
         return self.last_metadata
 
-    def _watchlist_rail(self, category, values, status="content", error="", warm=None, generation=0, refresh_due=False, genre_refresh=False, preview_limit=None):
-        values = self._sort(category, values)
+    def _watchlist_rail(self, category, values, status="content", error="", warm=None, generation=0, refresh_due=False, genre_refresh=False, preview_limit=None, preserve_order=False):
+        values = self._sort(category, values, preserve_order=preserve_order)
         if preview_limit is not None:
             values = values[:preview_limit]
         cards, needs_genres = self._cards(category, values)
@@ -274,6 +274,7 @@ class NetflixProviders:
             warm=True,
             generation=refresh_state.generation,
             refresh_due=refresh_state.refresh_due,
+            preserve_order=True,
         )
         return rail
 
@@ -334,6 +335,7 @@ class NetflixProviders:
                     warm=True,
                     generation=refresh_state.generation,
                     refresh_due=refresh_state.refresh_due,
+                    preserve_order=preview,
                 )
 
         # The detached states die with this one-render iterator. Nothing is

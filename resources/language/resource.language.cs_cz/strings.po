@@ -544,3 +544,11 @@ msgstr "Přidat do fronty"
 msgctxt "#30484"
 msgid "Remove from queue"
 msgstr "Odebrat z fronty"
+
+msgctxt "#30485"
+msgid "My movies"
+msgstr "Moje filmy"
+
+msgctxt "#30486"
+msgid "My TV shows"
+msgstr "Moje seriály"

@@ -146,6 +146,10 @@ NOCTURNE_STRINGS += (
     (30483, "Add to queue", "Přidat do fronty", "Pridať do fronty"),
     (30484, "Remove from queue", "Odebrat z fronty", "Odobrať z fronty"),
 )
+NOCTURNE_STRINGS += (
+    (30485, "My movies", "Moje filmy", "Moje filmy"),
+    (30486, "My TV shows", "Moje seriály", "Moje seriály"),
+)
 NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}
 
 

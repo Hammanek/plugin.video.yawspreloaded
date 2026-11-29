@@ -154,6 +154,13 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertEqual(link.findtext("textcolor"), "FFF6F6F7")
                     self.assertEqual(link.findtext("shadowcolor"), "FF101014")
 
+    def test_second_watchlist_more_link_can_be_enabled_by_runtime(self):
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
+                link = root.find(".//control[@id='5302']")
+                self.assertIsNone(link.find("visible"), "static false prevents Kodi from enabling the populated second rail link")
+
     def test_fontset_layout_has_no_custom_glyph_slots(self):
         paired = ET.parse(str(ROOT / "resources/skins/default/720p/NetflixFontsetHome.xml")).getroot()
         for offset in range(64):

@@ -58,6 +58,7 @@ class Addon:
             30478: "Přidáno do fronty", 30479: "Odebráno z fronty",
             30480: "Nejlépe hodnocené filmy", 30481: "Populární seriály", 30482: "Nejlépe hodnocené seriály",
             30483: "Přidat do fronty", 30484: "Odebrat z fronty",
+            30485: "Moje filmy", 30486: "Moje seriály",
             30448: "Načítám", 30402: "Chyba", 30408: "Neznámý název", 30410: "Sezóna {0}",
             30440: "Žádné výsledky", 30458: "Přehrát", 30205: "Nové hledání",
             30211: "Informace", 30213: "Odebrat z historie", 30212: "Stáhnout",
@@ -183,7 +184,8 @@ class Providers:
     def read_watchlist_preview(self, category):
         self.calls.append(("preview", category))
         values = self.watchlist_values if category == "movies" else self.show_values
-        return Rail("watchlist_" + category, category, values, status="cache")
+        title = "Moje filmy" if category == "movies" else "Moje seriály"
+        return Rail("watchlist_" + category, title, values, status="cache")
 
     def load_discovery(self, source, retry_generation=0):
         self.calls.append(("discover", source))
@@ -194,7 +196,8 @@ class Providers:
     def open_watchlist(self, category, manual_refresh=False):
         self.calls.append(("watchlist", category, manual_refresh))
         values = self.watchlist_values if category == "movies" else self.show_values
-        return Rail("watchlist_" + category, category, tuple(values), status="content")
+        title = "Moje filmy" if category == "movies" else "Moje seriály"
+        return Rail("watchlist_" + category, title, tuple(values), status="content")
 
     def open_seasons(self, show_id, category="shows"):
         self.calls.append(("seasons", show_id))
@@ -589,6 +592,66 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(5403).position, (32, 416))
         self.assertEqual(self.window.getControl(5404).position, (224, 416))
 
+    def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
+        self.window.doModal()
+        self.window.onFocus(5001)
+        initial = tuple(
+            (self.window.getControl(part).position, self.window.getControl(part).visible)
+            for part in range(5401, 5405)
+        )
+        self.assertEqual(self.window.controller.hero.title, "Alpha")
+        self.assertTrue(all(visible for unused_position, visible in initial))
+
+        self.window.onFocus(1005)
+        self.assertEqual(
+            initial,
+            tuple((self.window.getControl(part).position, self.window.getControl(part).visible) for part in range(5401, 5405)),
+        )
+
+        self.window.getControl(5001).selectItem(1)
+        self.window.onFocus(5001)
+        self.assertEqual(self.window.controller.hero.title, "Beta")
+        self.assertEqual(self.window.getControl(5401).position, (238, 416))
+        self.window.onFocus(2001)
+        self.assertEqual(self.window.getControl(5401).position, (238, 416))
+        self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+        self.window.getControl(5001).selectItem(0)
+        self.window._update_focus_frame(2001)
+        self.assertEqual(self.window.controller.hero.title, "Beta")
+        self.assertTrue(all(not self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_no_hero_or_empty_collection_has_no_persistent_card_frame(self):
+        self.providers.webshare_collection = lambda kind: Rail(kind, kind, status="content")
+        self.window.doModal()
+        self.window.onFocus(5001)
+        self.window.onClick(2007)
+        self.assertIsNone(self.window.controller.hero)
+        self.assertTrue(all(not self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_watchlist_more_opens_complete_movies_and_shows_beyond_previews(self):
+        self.providers.watchlist_values = [media_card(index, "Movie {0}".format(index)) for index in range(1, 26)]
+        self.providers.show_values = [media_card(index, "Show {0}".format(index), "tvshow") for index in range(1, 24)]
+        self.window.doModal()
+        self.assertEqual(self.window.getControl(2004).label, "Můj seznam")
+        self.assertTrue(self.window.getControl(5301).visible)
+        self.assertTrue(self.window.getControl(5302).visible)
+        for category, count in (("movies", 25), ("shows", 23)):
+            with self.subTest(category=category):
+                more = next(
+                    control_id + 300
+                    for control_id, index in self.window._rail_slots.items()
+                    if self.window.controller.rails[index].key == "watchlist_" + category
+                )
+                self.assertTrue(self.window.getControl(more).visible, "{0} view-all control must remain visible in full watchlist".format(category))
+                self.window.onClick(more)
+                self.assertEqual(self.window.screen, "watchlist")
+                rails = {rail.key: rail for rail in self.window.controller.rails}
+                self.assertEqual(len(rails["watchlist_movies"].cards), 25)
+                self.assertEqual(len(rails["watchlist_shows"].cards), 23)
+                self.assertEqual(rails["watchlist_" + category].title, "Moje " + ("filmy" if category == "movies" else "seriály"))
+                self.window._show_home()
+
     def test_more_is_visible_only_for_rails_with_a_real_destination(self):
         self.window.doModal()
         self.assertTrue(self.window.getControl(5301).visible)
@@ -652,7 +715,7 @@ class NativeWindowTests(unittest.TestCase):
 
         self.assertEqual(self.window._rail_slots[5001], 0)
         self.assertEqual(self.window._rail_slots[5002], 2)
-        self.assertEqual(self.window.getControl(5101).label, "Můj watchlist")
+        self.assertEqual(self.window.getControl(5101).label, "Moje filmy")
         self.assertEqual(self.window.getControl(5102).label, "Populární filmy")
         self.assertTrue(self.window.getControl(5002).visible)
         self.assertEqual(self.window.getControl(5002).size(), 1)

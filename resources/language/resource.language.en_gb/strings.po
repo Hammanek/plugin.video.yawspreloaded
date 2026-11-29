@@ -545,3 +545,11 @@ msgctxt "#30484"
 msgid "Remove from queue"
 msgstr ""
 
+msgctxt "#30485"
+msgid "My movies"
+msgstr ""
+
+msgctxt "#30486"
+msgid "My TV shows"
+msgstr ""
+
