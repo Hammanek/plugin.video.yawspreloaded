@@ -4,7 +4,7 @@
 
 **Goal:** Activate movies and saved queries directly, remove watchlists from catalog pages, compact primary CTA, and present Webshare results as focus-scrolling one-line file rows without breaking shared navigation or playback restore.
 
-**Architecture:** Reuse the immutable `Card`/`Rail`, virtual `GridDocument`, coordinator and detached session snapshot. Only `screen="files"` uses one-card `file_row` blocks and a bounded pool of twelve full-width native buttons; Kodi's own `ControlButton` scrolls long label text on focus and keeps label2 size at the right. No second native container, directory handoff, polling loop or persistence is introduced.
+**Architecture:** Reuse the immutable `Card`/`Rail`, virtual `GridDocument`, coordinator and detached session snapshot. Only `screen="files"` uses one-card `file_row` blocks and a bounded pool of twelve full-width native buttons; Kodi's own `ControlButton` scrolls long label text on focus inside a bounded text region and twelve paired noninteractive `ControlLabel` elements keep size at the right. Native acceptance established that Kodi 21.2 has no Python `ControlButton.setLabel2()` API. No second native container, directory handoff, polling loop or persistence is introduced.
 
 **Tech Stack:** Python 3.8-compatible dataclasses and `unittest`, Kodi 21.2 `WindowXML`/`ControlButton`, existing Nocturne renderer, coordinator and playback monitor.
 
@@ -18,7 +18,7 @@
 - Only `screen="files"` changes to file rows; Home, Movies, Shows, watchlists, queue and history retain six-column cards.
 - File row values are exactly `FILE_ROW_HEIGHT=56`, `BLOCK_GAP=12`, `x=32`, `width=1216`, pool `5800–5811`; normal card blocks remain `120` high with six columns.
 - Every new XML control is runtime-hidden, never XML-static `<visible>false</visible>`; unused pools are hidden during every render. The GUI pool stays bounded at twelve file buttons.
-- Filename remains the full `Card.original_title`; never parse size back out of `title`. Native `setLabel2()` exposes `Card.size_label`; no custom scrolling Timer or animation is added.
+- Filename remains the full `Card.original_title`; never parse size back out of `title`. A paired noninteractive `ControlLabel` exposes `Card.size_label`; no custom scrolling Timer or animation is added.
 - Snapshot stays immutable and memory-only, excluding provider/runtime/GUI/thread/monitor/lock ownership and secrets. Old outcomes remain lifetime/source/epoch fenced, and playback never auto-replays.
 - Keep Python 3.8 syntax, current plot constraints and the single existing `59999` drain. No new service, Timer or periodic poll.
 - Do not call mocks proof of native visual acceptance. Push, tag and GitHub publication require an explicit user instruction.
@@ -177,14 +177,14 @@ Expected: OK.
 - Produces renderer file slots `5800–5811` bound through existing `slot_target(control_id)`, and `slot_height(control_id)` reporting the full required block height (`120` card/status or `56` file row). `NativeGridRenderer.render()` retains its existing signature.
 - Task 7 consumes slots as ordinary grid identities and uses `slot_height()` for full visibility/focus/restore decisions.
 
-- [ ] **Step 1: Write RED XML and renderer tests.** `test_file_row_pool_has_no_permanent_skin_hidden` asserts both layouts contain exactly twelve unique buttons `5800–5811`, `x=32`, `width=1216`, `height=56`, centered vertically, and none has literal `<visible>false</visible>`. `test_file_rows_use_full_name_and_right_aligned_size` renders a long Unicode file and checks `setLabel` original filename, `setLabel2` formatted size, no poster/shade, correct slot identity/full-width position and no activation. `test_file_row_pool_is_bounded_and_identity_follows_current_block` renders enough rows to overflow, scrolls and verifies at most twelve visible file buttons, twelve bounded slots, old identities cleared and current block identities restored. Assert all other pools are hidden when unused.
+- [ ] **Step 1: Write RED XML and renderer tests.** `test_file_row_pool_has_no_permanent_skin_hidden` asserts both layouts contain exactly twelve unique buttons `5800–5811`, `x=32`, `width=1216`, `height=56`, centered vertically, and none has literal `<visible>false</visible>`. `test_file_rows_use_full_name_and_right_aligned_size` renders a long Unicode file and checks `setLabel` original filename plus a paired `5850+slot` label for formatted size, no poster/shade or unavailable `setLabel2`, correct slot identity/full-width position and no activation. `test_file_row_pool_is_bounded_and_identity_follows_current_block` renders enough rows to overflow, scrolls and verifies at most twelve visible file buttons, twelve bounded slots, old identities cleared and current block identities restored. Assert all other pools are hidden when unused.
 
 - [ ] **Step 2: Run the named tests and require missing-control/slot-height failures.**
 
 Run: `python -B -m unittest tests.test_netflix_grid_view tests.test_nocturne_fontset_home.PairedFontsetLayoutTests -v`
 Expected: FAIL because file-row buttons and `slot_height()` do not exist.
 
-- [ ] **Step 3: Implement full-height bookkeeping and file-row rendering.** Reset labels, label2, positions, slot identities and heights on each render. Call native `setLabel(original_title)`/`setLabel2(size_label)`, bind each visible block to one `5800+slot` button, and hide every unused native pool. Generalize `_frame(..., card_height=120)` and `slot_height()`; do not change the render signature or six-column rendering.
+- [ ] **Step 3: Implement full-height bookkeeping and file-row rendering.** Reset both labels, positions, slot identities and heights on each render. Call native `setLabel(original_title)` on the button and `setLabel(size_label)` on the paired right label, bind each visible block to one `5800+slot` button and `5850+slot` label, and hide every unused native pool. Generalize `_frame(..., card_height=120)` and `slot_height()`; do not change the render signature or six-column rendering.
 
 - [ ] **Step 4: Add the paired twelve-button XML pool using established colors/textures.** Use left horizontal alignment and center vertical alignment; no literal visible=false. Rely on Kodi button focus scrolling, with no custom timer, animation or font changes. Keep exactly one `59999` and no horizontal list/panel control.
 
@@ -238,7 +238,7 @@ Expected: OK, including one activation, no replay, repeated playback, Back histo
 Run: `python -B -m unittest discover -s tests`
 Expected: OK.
 
-- [ ] **Step 2: Dispatch a fresh read-only reviewer for the full implementation range, approved spec and every Review Focus case.** Require strengths, exact file:line Critical/Important/Minor findings and Ready verdict. Include native XML visibility, one/twelve-slot limits, native label2/scroll boundary, Unicode/empty data, pagination identity, generation fencing, ACL-sensitive packaging and no extra provider calls. Fix each Critical/Important with its own RED→GREEN regression and rerun the full suite. Safe Minor findings may be fixed or explicitly ruled in the ledger; do not re-review a test-proven fix merely to repeat review.
+- [ ] **Step 2: Dispatch a fresh read-only reviewer for the full implementation range, approved spec and every Review Focus case.** Require strengths, exact file:line Critical/Important/Minor findings and Ready verdict. Include native XML visibility, one/twelve-slot limits, native right-label/scroll boundary, Unicode/empty data, pagination identity, generation fencing, ACL-sensitive packaging and no extra provider calls. Fix each Critical/Important with its own RED→GREEN regression and rerun the full suite. Safe Minor findings may be fixed or explicitly ruled in the ledger; do not re-review a test-proven fix merely to repeat review.
 
 - [ ] **Step 3: Update user/technical documentation and concise XML news without claiming native acceptance.** Describe direct movie/query activation, discovery-only Movies/Shows, compact primary CTA, one-line file rows with focus-scrolled full names/right sizes and preserved playback return. Keep version `2.3.0`, current installation guidance and badge. Culturally review defaults/localized label coverage; do not rewrite protected 2026-11-26 documents.
 

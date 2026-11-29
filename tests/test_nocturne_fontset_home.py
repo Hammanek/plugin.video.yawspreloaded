@@ -216,6 +216,17 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertEqual(control.findtext("height"), "56")
                     self.assertEqual(control.findtext("align"), "left")
                     self.assertEqual(control.findtext("aligny"), "center")
+                    self.assertEqual(control.findtext("textwidth"), "1024")
+                for identifier in range(5850, 5862):
+                    control = root.find(".//control[@id='{0}']".format(identifier))
+                    self.assertIsNotNone(control, identifier)
+                    self.assertEqual(control.get("type"), "label")
+                    self.assertIsNone(control.find("visible"))
+                    self.assertEqual(control.findtext("posx"), "1092")
+                    self.assertEqual(control.findtext("width"), "144")
+                    self.assertEqual(control.findtext("height"), "56")
+                    self.assertEqual(control.findtext("align"), "right")
+                    self.assertEqual(control.findtext("aligny"), "center")
 
     def test_fontset_layout_has_no_custom_glyph_slots(self):
         paired = ET.parse(str(ROOT / "resources/skins/default/720p/NetflixFontsetHome.xml")).getroot()

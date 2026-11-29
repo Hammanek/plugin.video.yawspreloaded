@@ -778,7 +778,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertTrue(all(block.kind != "cards" for block in self.window._grid_document.blocks))
         first = self.window.getControl(5800)
         self.assertEqual(first.label, self.providers.files[0].original_title)
-        self.assertEqual(first.label2, "1.00GB")
+        self.assertEqual(self.window.getControl(5850).label, "1.00GB")
         self.window.setFocusId(2001)
         self.window.onAction(mock.Mock(getId=lambda: 4))
         self.assertIn(self.window.getFocusId(), range(5800, 5812))
@@ -874,7 +874,7 @@ class NetflixWebshareTests(NativeWindowTests):
         )
         self.assertIn(focus, range(5800, 5812))
         self.assertEqual(self.window.getControl(focus).label, expected.original_title)
-        self.assertEqual(self.window.getControl(focus).label2, "1.00GB")
+        self.assertEqual(self.window.getControl(5850 + focus - 5800).label, "1.00GB")
 
         self.window.setFocusId(focus)
         self.window.onClick(focus)

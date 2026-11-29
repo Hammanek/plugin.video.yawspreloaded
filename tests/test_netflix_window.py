@@ -165,9 +165,6 @@ class Control:
         if "focusedColor" in kwargs:
             self.focusedcolor = kwargs["focusedColor"]
 
-    def setLabel2(self, value):
-        self.label2 = value
-
     def setImage(self, value, *args):
         self.image = value
 

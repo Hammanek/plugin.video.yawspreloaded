@@ -451,7 +451,8 @@ class DocumentationContractTests(unittest.TestCase):
         for phrase in (
             "5800–5811",
             "`size_label`",
-            "`setLabel2`",
+            "5850–5861",
+            "`textwidth=1024`",
             "`FILE_ROW_HEIGHT = 56`",
             "SetScrolling(HasFocus())",
             "pouze `popular_` a `top_rated_`",

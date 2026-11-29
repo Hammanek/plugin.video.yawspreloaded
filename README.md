@@ -57,7 +57,7 @@ Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog
 - Účet na **[Webshare](https://webshare.cz)** pro vyhledávání a přehrávání souborů.
 - **TMDB API klíč** pro obrazový katalog a filmové informace. Pro osobní Watchlist a označování zhlédnutého také účet na TMDB.
 
-Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README prezentována jako ověřená. Instalace Kodi z Microsoft Store může rovněž omezit zápis do chráněného skinu potřebný pro aktivaci vlastní sady písma; dokončená akceptace nového vzhledu právě v této variantě profilu se netvrdí.
+Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README prezentována jako ověřená. Instalace Kodi z Microsoft Store má chráněný skin v `WindowsApps`. Režim Nocturne proto na této cestě nepokouší o zápis ani aktivaci vlastní sady písma a použije funkční Noto layout; nativní akceptace jednotlivých obrazovek a ovládání v této variantě profilu se i nadále hodnotí samostatně.
 
 ## Instalace
 

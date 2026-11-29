@@ -52,12 +52,15 @@ class NativeGridRenderer:
             control.setVisible(False)
             control.setLabel("")
             control.setPosition(32, -120)
-        for control_id in range(5800, 5800 + FILE_SLOT_COUNT):
-            control = self._get_control(control_id)
+        for slot in range(FILE_SLOT_COUNT):
+            control = self._get_control(5800 + slot)
             control.setVisible(False)
             control.setLabel("")
-            control.setLabel2("")
             control.setPosition(32, -56)
+            size = self._get_control(5850 + slot)
+            size.setVisible(False)
+            size.setLabel("")
+            size.setPosition(1092, -56)
         for control_id in range(5301, 5307):
             self._get_control(control_id).setVisible(False)
         for control_id in range(5401, 5405):
@@ -138,7 +141,12 @@ class NativeGridRenderer:
                 button.setWidth(1216)
                 button.setHeight(placement.height)
                 button.setLabel(card.original_title)
-                button.setLabel2(card.size_label)
+                size = self._get_control(5850 + slot)
+                size.setPosition(1092, placement.top)
+                size.setWidth(144)
+                size.setHeight(placement.height)
+                size.setLabel(card.size_label)
+                size.setVisible(True)
                 button.setVisible(True)
                 button_id = 5800 + slot
                 self._slot_targets[button_id] = (block.section, card_index)

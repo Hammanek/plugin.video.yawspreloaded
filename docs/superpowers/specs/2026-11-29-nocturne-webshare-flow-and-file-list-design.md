@@ -35,7 +35,7 @@ Fokus karty nadále pouze vybere identitu a zobrazí její hero/metadata. Nepůs
 
 ### A — specializovaný file-row renderer uvnitř společného viewportu (schváleno)
 
-`GridDocument` dostane pro files jednořádkové bloky s jednou kartou na blok. Samostatný omezený pool plnoširokých nativních tlačítek použije `setLabel(full filename)` a `setLabel2(formatted size)`. Zachová identity `(section, card)`, offset, Back i snapshot. Cenou je rozšíření čistého geometrického modelu a XML o jeden další omezený pool.
+`GridDocument` dostane pro files jednořádkové bloky s jednou kartou na blok. Samostatný omezený pool plnoširokých nativních tlačítek použije `setLabel(full filename)` a párový pool neinteraktivních pravých `ControlLabel` prvků pro formátovanou velikost. Zachová identity `(section, card)`, offset, Back i snapshot. Cenou je rozšíření čistého geometrického modelu a XML o další omezené pooly. Kodi 21.2 totiž neexponuje Python `ControlButton.setLabel2()`; nativní akceptace toto dosavadní mock-tištěné tvrzení vyvrátila.
 
 ### B — předání výsledků do běžné Kodi plugin složky (zamítnuto)
 
@@ -99,7 +99,7 @@ Název se v modelu neusekává, nedělí podle závorek a nereparsuje se ze slo�
 
 - Pro Default i Nocturne XML vznikne pool **12 tlačítek `5800–5811`**. Dvanáct slotů bezpečně překrývá maximální počet plných/částečných `56 + 12` bloků v existujícím `60–700/702` viewportu; pool se nikdy nenafukuje podle celkového počtu výsledků.
 - Každý button je `x=32`, `width=1216`, runtime height `56`, zarovnání vlevo a svisle na střed, existující lokalizované fonty/vzhled fokusu. Nepoužívá poster/shade pool.
-- Button dostane `setLabel(card.original_title)` a `setLabel2(card.size_label)`. Kodi 21.2 `CGUIButtonControl.ProcessText()` samo provádí `SetScrolling(HasFocus())` a uspořádá pravé `label2`; žádný Python text-scroll se neimplementuje.
+- Button dostane `setLabel(card.original_title)` a `textwidth=1024`, aby posouvaný název nepřekrýval velikost. Párový `ControlLabel 5850–5861` dostane `setLabel(card.size_label)` a zarovnání vpravo. Kodi 21.2 `CGUIButtonControl.ProcessText()` samo provádí `SetScrolling(HasFocus())`; žádný Python text-scroll se neimplementuje.
 - Každý slot vytvoří stejnou identity vazbu `(section, card)` jako karta. Focus frame použije skutečnou šířku/výšku bloku; dosavadní `120`-pixel card předpoklad se zobecní na renderer slot height.
 - Neaktivní card, file, status, heading i focus pooly jsou při každém renderu explicitně skryté. Nové dynamické XML controls **nemají literál `<visible>false</visible>`**, protože Kodi 21.2 by jinak Python nemohl znovu zobrazit (`a32db39`). Nepoužité sloty skryje renderer při `onInit` a každém dalším bindu.
 - File sloty se zahrnou do společných click/focus/snapshot podmínek; žádná větev nesmí spoléhat pouze na rozsah `5600–5635`.
@@ -119,7 +119,7 @@ Název se v modelu neusekává, nedělí podle závorek a nereparsuje se ze slo�
 4. RED: Default a Nocturne CTA šířky dokazují menší primární pravou rezervu; všechny non-primary widths a complete-text hranice zůstávají.
 5. RED: `webshare_card()` oddělí úplný `original_title` a `size_label`; zvlášť dlouhý název se nikde programově nezkrátí.
 6. RED: files dokument má jednu `56`-vysokou row na kartu, column navigation je stabilní, scroll/clamp/nearest fallback odhalí celý řádek.
-7. RED: oba XML layouty mají 12 dynamických button slotů bez permanent skin-hidden; renderer plní `label/label2`, identity, ohraničený pool a focus. Native scrolling se zdrojově opírá o Kodi button behavior, ne o domový mock posuvník.
+7. RED: oba XML layouty mají 12 dynamických button slotů a 12 párových labelů bez permanent skin-hidden; renderer plní hlavní/pravý label, identity, ohraničený pool a focus. Native scrolling se zdrojově opírá o Kodi button behavior, ne o domový mock posuvník.
 8. RED: detail Back, search paging, retry, async late result, playback stop i ended obnoví file list/card/focus/offset bez replay a bez starého outcome.
 9. Celá `unittest` sada, Python 3.8 AST, kontrola XML ID/poolů, release verifier a nezávislé read-only review musí projít před přestavěním lokálního ZIPu.
 10. Nové nativní regrese nesmí být prohlášeny za vizuálně ověřené jen z fake `setVisible`, pozic ani `.label` hodnot.

@@ -89,7 +89,11 @@ class NativeGridRendererTests(unittest.TestCase):
 
         button = self.controls[5800]
         self.assertEqual(button.label, filename)
-        self.assertEqual(button.label2, "1.00GB")
+        self.assertFalse(hasattr(button, "setLabel2"), "Kodi 21.2 ControlButton has no setLabel2")
+        size = self.controls[5850]
+        self.assertEqual(size.label, "1.00GB")
+        self.assertEqual(size.position, (1092, 423))
+        self.assertEqual(size.getHeight(), 56)
         self.assertEqual(button.position, (32, 423))
         self.assertEqual((button.getWidth(), button.getHeight()), (1216, 56))
         self.assertEqual(self.renderer.slot_target(5800), (0, 0))
@@ -120,8 +124,10 @@ class NativeGridRendererTests(unittest.TestCase):
             self.assertEqual(section, 0)
             self.assertGreaterEqual(index, 11)
             self.assertLessEqual(index, 20)
+            slot = identifier - 5800
             self.assertEqual(self.controls[identifier].label, "File {0}".format(index))
-            self.assertEqual(self.controls[identifier].label2, "1B")
+            self.assertEqual(self.controls[5850 + slot].label, "1B")
+            self.assertTrue(self.controls[5850 + slot].visible)
         for identifier in range(5800 + len(visible), 5812):
             self.assertIsNone(self.renderer.slot_target(identifier))
 
