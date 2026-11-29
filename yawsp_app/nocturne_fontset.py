@@ -171,6 +171,8 @@ class NocturneFontScope:
             path = self._skin_xml()
             if path is None:
                 return self
+            if any(part.lower() == "windowsapps" for part in path.parts):
+                return self
             with path.open("r", encoding="utf-8", newline="") as stream:
                 source = stream.read()
             root = ET.fromstring(source)

@@ -131,6 +131,26 @@ class FontScopeTests(unittest.TestCase):
         self.assertEqual(self.kodi.calls, [])
         self.assertEqual(self.skin_xml.read_text(encoding="utf-8"), self.original)
 
+    def test_windows_store_skin_never_attempts_protected_font_registration(self):
+        self.skin = (
+            self.root / "Program Files" / "WindowsApps" / "XBMCFoundation.Kodi_test"
+            / "addons" / "skin.estuary"
+        )
+        self.skin_xml = self.skin / "xml" / "Font.xml"
+        self.skin_xml.parent.mkdir(parents=True)
+        self.skin_xml.write_text(self.original, encoding="utf-8")
+        self.kodi = Kodi(self.skin)
+
+        with mock.patch.object(NocturneFontScope, "_atomic_write") as atomic_write:
+            with self.scope() as scope:
+                self.assertEqual(scope.layout_filename, "NetflixHome.xml")
+
+        atomic_write.assert_not_called()
+        self.assertEqual(self.kodi.calls, [])
+        self.assertEqual(self.kodi.font, "Default")
+        self.assertEqual(self.skin_xml.read_text(encoding="utf-8"), self.original)
+        self.assertFalse((self.profile / "netflix_font_backup.xml").exists())
+
     def test_activation_is_atomic_and_existing_user_value_is_restored(self):
         before = self.scope()
         with before as scope:
