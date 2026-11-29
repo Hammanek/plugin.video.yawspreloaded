@@ -1,0 +1,94 @@
+"""Pure visual geometry for the vertically scrolling Nocturne card grid."""
+
+from dataclasses import dataclass
+from types import MappingProxyType
+
+
+CARD_COLUMNS = 6
+HEADING_HEIGHT = 20
+CARD_ROW_HEIGHT = 120
+BLOCK_GAP = 12
+
+
+@dataclass(frozen=True)
+class GridBlock:
+    kind: str
+    section: int
+    card_indices: tuple
+    top: int
+    height: int
+
+
+@dataclass(frozen=True)
+class GridPlacement:
+    block: GridBlock
+    top: int
+    height: int
+
+
+@dataclass(frozen=True)
+class GridDocument:
+    blocks: tuple
+    content_height: int
+    section_rows: object
+
+    def __post_init__(self):
+        object.__setattr__(self, "blocks", tuple(self.blocks))
+        object.__setattr__(
+            self,
+            "section_rows",
+            MappingProxyType({
+                section: tuple(rows)
+                for section, rows in self.section_rows.items()
+            }),
+        )
+
+
+def build_grid_document(rails, hero_bottom):
+    blocks = []
+    section_rows = {}
+    top = hero_bottom
+    for section, rail in enumerate(rails):
+        blocks.append(GridBlock("heading", section, (), top, HEADING_HEIGHT))
+        top += HEADING_HEIGHT + BLOCK_GAP
+        rows = []
+        for start in range(0, len(rail.cards), CARD_COLUMNS):
+            block = GridBlock(
+                "cards",
+                section,
+                tuple(range(start, min(start + CARD_COLUMNS, len(rail.cards)))),
+                top,
+                CARD_ROW_HEIGHT,
+            )
+            blocks.append(block)
+            rows.append(block)
+            top += CARD_ROW_HEIGHT + BLOCK_GAP
+        if not rail.cards:
+            blocks.append(GridBlock("status", section, (), top, CARD_ROW_HEIGHT))
+            top += CARD_ROW_HEIGHT + BLOCK_GAP
+        section_rows[section] = tuple(rows)
+    return GridDocument(
+        tuple(blocks),
+        top - BLOCK_GAP if blocks else hero_bottom,
+        section_rows,
+    )
+
+
+def max_scroll(document, viewport_bottom, bottom_margin):
+    return max(0, document.content_height + bottom_margin - viewport_bottom)
+
+
+def clamp_scroll(document, offset, viewport_bottom, bottom_margin):
+    return min(max(0, offset), max_scroll(document, viewport_bottom, bottom_margin))
+
+
+def visible_blocks(document, offset, viewport_top, viewport_bottom):
+    placements = []
+    for block in document.blocks:
+        block_top = block.top - offset
+        block_bottom = block_top + block.height
+        top = max(block_top, viewport_top)
+        bottom = min(block_bottom, viewport_bottom)
+        if top < bottom:
+            placements.append(GridPlacement(block, top, bottom - top))
+    return tuple(placements)
