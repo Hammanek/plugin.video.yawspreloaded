@@ -37,6 +37,8 @@ def next_lifecycle_action(value, now_ms):
             if now_ms - int(raw_timestamp) < PENDING_TIMEOUT_MS:
                 return "wait"
             return "launch"
+    if value == "exited":
+        return "launch"
     return "consume"
 
 

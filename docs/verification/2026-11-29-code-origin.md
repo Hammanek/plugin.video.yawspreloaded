@@ -23,9 +23,9 @@ Změřené hodnoty:
 | Původní Python/XML soubory | 5 |
 | Aktuální Python/XML soubory | 41 |
 | Původní neprázdné nekomentářové řádky | 803 |
-| Aktuální neprázdné nekomentářové řádky | 12 958 |
+| Aktuální neprázdné nekomentářové řádky | 12 964 |
 | Multiset shodných aktuálních řádků | 249 |
-| `249 / 12958 × 100` | **1,92 %** |
+| `249 / 12964 × 100` | **1,92 %** |
 
 Metrika zachovává identické řádky přesunuté mezi soubory. Nepozná přepsanou shodnou logiku, ale ani nerozlišuje závěr původní funkce od běžné obecné syntaxe, například opakovaného `return` nebo `else:`. Proto se v prezentaci jedná o **orientační shodu řádků**, nikoli o autoritativní podíl původního autorství. Komentáře a prázdné řádky se v tomto režimu jako kód nezapočítávají. Nejde o univerzální standard počítání zdrojových řádků.
 
@@ -43,19 +43,19 @@ git diff --cached --numstat <base> -- *.py *.xml :(exclude)tests
 
 Z výstupu byly sečteny přidané a odebrané řádky produkčního Pythonu/XML, včetně metadata XML. Složky `tests` a `docs`, obrázky, README a LICENSE byly vyloučeny.
 
-S jmenovatelem se však pracuje ve **stejném filtrovaném režimu jako u prvního srovnání**: strip okolního whitespace, vynechání prázdných řádků a řádků začínajících `#`, `<!--` nebo `#:`. Skutečných fyzických Python/XML řádků je 15 013, ale těmito fyzickými řádky se zde **nepočítá**.
+S jmenovatelem se však pracuje ve **stejném filtrovaném režimu jako u prvního srovnání**: strip okolního whitespace, vynechání prázdných řádků a řádků začínajících `#`, `<!--` nebo `#:`. Skutečných fyzických Python/XML řádků je 15 019, ale těmito fyzickými řádky se zde **nepočítá**.
 
-Jmenovatel je **12 958 aktuálních neprázdných nekomentářových řádků**. Od něj se odečte **4 879 všech přidaných řádků hlášených `git diff --numstat`**, tedy číslo, které samo zahrnuje i případné přidané prázdné řádky a komentáře. Jde proto o **kombinovaný orientační odhad**, ne o přesné mapování zachovaných fyzických řádků nebo autorství.
+Jmenovatel je **12 964 aktuálních neprázdných nekomentářových řádků**. Od něj se odečte **4 887 všech přidaných řádků hlášených `git diff --numstat`**, tedy číslo, které samo zahrnuje i případné přidané prázdné řádky a komentáře. Jde proto o **kombinovaný orientační odhad**, ne o přesné mapování zachovaných fyzických řádků nebo autorství.
 
 | Hodnota | Výsledek |
 | --- | ---: |
-| Aktuální neprázdné nekomentářové Python/XML řádky | 12 958 |
-| Přidané podle `git diff --numstat` | 4 879 |
+| Aktuální neprázdné nekomentářové Python/XML řádky | 12 964 |
+| Přidané podle `git diff --numstat` | 4 887 |
 | Odebrané podle `git diff --numstat` | 188 |
-| `12958 - 4879` odhadově zbývajících filtrovaných řádků | 8 079 |
-| `8079 / 12958 × 100` | **62,35 %** |
+| `12964 - 4887` odhadově zbývajících filtrovaných řádků | 8 077 |
+| `8077 / 12964 × 100` | **62,30 %** |
 
-Proto README odděluje podíl řádkové shody s původním YAWsP od tohoto orientačního podílu zachování oproti dřívějšímu veřejnému `Hammanek/main`. Skutečný počet fyzických řádků 15 013 je uveden pouze pro odlišení metrik a není použit ve výpočtu 62,35 %.
+Proto README odděluje podíl řádkové shody s původním YAWsP od tohoto orientačního podílu zachování oproti dřívějšímu veřejnému `Hammanek/main`. Skutečný počet fyzických řádků 15 019 je uveden pouze pro odlišení metrik a není použit ve výpočtu 62,30 %.
 
 ## Screenshot README
 

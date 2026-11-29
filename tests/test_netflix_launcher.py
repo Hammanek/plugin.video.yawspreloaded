@@ -91,7 +91,7 @@ class NetflixLauncherTests(unittest.TestCase):
             (None, 200000, "launch"),
             ("", 200000, "launch"),
             ("running", 200000, "restore"),
-            ("exited", 200000, "consume"),
+            ("exited", 200000, "launch"),
             ("unknown", 200000, "consume"),
             ("pending:not-a-number", 200000, "consume"),
             ("pending:-1", 200000, "consume"),
@@ -141,8 +141,18 @@ class NetflixLauncherTests(unittest.TestCase):
         self.assertEqual(runtime.builtins, [])
         self.assertEqual(runtime.items, [])
 
-    def test_exited_and_malformed_states_consume_with_explanatory_non_action_row(self):
-        for value in ("exited", "bad"):
+    def test_exited_starts_fresh_launch_instead_of_closed_message(self):
+        runtime = Runtime(state="exited")
+        result = build_netflix_root(runtime, lock_factory=nullcontext)
+        self.assertEqual(runtime.items, [])
+        self.assertEqual(len(runtime.property_calls), 1)
+        self.assertTrue(runtime.property_calls[0][1].startswith("pending:200000:"))
+        result.post_complete()
+        self.assertEqual(len(runtime.builtins), 1)
+        self.assertTrue(runtime.builtins[0].startswith('RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py",'))
+
+    def test_malformed_state_consumes_with_explanatory_non_action_row(self):
+        for value in ("bad",):
             with self.subTest(value=value):
                 runtime = Runtime(state=value)
                 result = build_netflix_root(runtime, lock_factory=nullcontext)

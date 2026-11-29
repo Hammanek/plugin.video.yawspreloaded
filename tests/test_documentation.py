@@ -255,14 +255,14 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("https://github.com/cache-sk/plugin.video.yawsp", self.readme)
         self.assertIn("https://github.com/Tigi-avio/plugin.video.yawsp", self.readme)
         self.assertIn("f1892bb", self.readme)
-        self.assertIn("249 shodných řádků z 12 958", self.readme)
+        self.assertIn("249 shodných řádků z 12 964", self.readme)
         self.assertIn("1,92 %", self.readme)
         self.assertNotIn("62,35 %", self.readme)
         self.assertNotIn("(12958 − 4879) / 12958", self.readme)
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
     def test_user_readme_marks_current_release_as_nocturne(self):
-        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.2\.0`.*obsahuje dokončený režim Nocturne")
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.2\.1`.*obsahuje dokončený režim Nocturne")
         self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
@@ -270,14 +270,14 @@ class UserReadmeDocumentationTests(unittest.TestCase):
     def test_previous_main_metric_discloses_filtered_denominator(self):
         metrics = (ROOT / "docs/verification/2026-11-29-code-origin.md").read_text(encoding="utf-8")
         comparison = metrics.split("## Druhé, jiné srovnání:", 1)[1]
-        self.assertIn("12 958 aktuálních neprázdných nekomentářových řádků", comparison)
-        self.assertIn("4 879 všech přidaných řádků", comparison)
-        self.assertIn("`8079 / 12958 × 100`", comparison)
-        self.assertIn("62,35 %", comparison)
+        self.assertIn("12 964 aktuálních neprázdných nekomentářových řádků", comparison)
+        self.assertIn("4 887 všech přidaných řádků", comparison)
+        self.assertIn("`8077 / 12964 × 100`", comparison)
+        self.assertIn("62,30 %", comparison)
         self.assertNotIn("Aktuální fyzické Python/XML řádky", comparison)
         self.assertNotIn("Blanks/comments included", comparison)
         self.assertNotIn("orientační podíl zachování", self.readme)
-        self.assertNotIn("12 958 neprázdných nekomentářových aktuálních řádků", self.readme)
+        self.assertNotIn("12 964 neprázdných nekomentářových aktuálních řádků", self.readme)
 
     def test_user_readme_retains_original_project_credit_and_license(self):
         self.assertIn("YAWsP od autora cache", self.readme)
@@ -328,10 +328,10 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.2.0")
-        self.assertIn("verze-2.2.0-blue.svg", self.readme)
-        self.assertIn("releases/download/v2.2.0/plugin.video.yawspreloaded-2.2.0.zip", self.readme)
-        self.assertIn("release v2.2.0", self.readme)
+        self.assertEqual(addon_version, "2.2.1")
+        self.assertIn("verze-2.2.1-blue.svg", self.readme)
+        self.assertIn("releases/download/v2.2.1/plugin.video.yawspreloaded-2.2.1.zip", self.readme)
+        self.assertIn("release v2.2.1", self.readme)
         self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
@@ -389,14 +389,14 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_2_2_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.2.0")
+        self.assertEqual(addon.get("version"), "2.2.1")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.2.0", "Nocturne", "Moje filmy", "Moje seriály", "vybran",
+            "2.2.1", "ukončení Nocturne", "Nocturne", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
             "watchlist", "front", "histori", "Kodi",
         ):

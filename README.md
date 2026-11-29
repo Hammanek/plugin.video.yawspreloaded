@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.2.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.2.1-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -60,15 +60,15 @@ Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README p
 
 ### Stabilní vydání
 
-Aktuální stabilní vydání je **[release v2.2.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.0)**.
+Aktuální stabilní vydání je **[release v2.2.1](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.1)**.
 
-1. Stáhněte **[instalační ZIP verze 2.2.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.0/plugin.video.yawspreloaded-2.2.0.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
+1. Stáhněte **[instalační ZIP verze 2.2.1](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.1/plugin.video.yawspreloaded-2.2.1.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.2.0` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Starší instalační ZIP `v2.1.0` tyto funkce neobsahoval.
+**Obsah vydání:** instalační ZIP `v2.2.1` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Nově také opravuje opětovné spuštění Nocturne po jeho předchozím zavření. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
 
 ### Připojení TMDB Watchlistu
 
@@ -95,7 +95,7 @@ Aktuální projekt má **41 produkčních Python/XML souborů**, zatímco použi
 
 Přímé řádkové porovnání s poslední verzí v dochovaném zrcadle původního YAWsP našlo:
 
-- **249 shodných řádků z 12 958**, tedy přibližně **1,92 %**;
+- **249 shodných řádků z 12 964**, tedy přibližně **1,92 %**;
 - porovnávány byly pouze neprázdné a nekomentářové řádky produkčního Pythonu a XML;
 - identifikátor doplňku byl před porovnáním sjednocen, opakované řádky byly započítány nejvýše tolikrát, kolikrát se vyskytují v původním zdroji.
 
