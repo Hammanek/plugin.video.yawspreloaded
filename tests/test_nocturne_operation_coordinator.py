@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 import xml.etree.ElementTree as ET
 
-from tests.test_netflix_window import Addon, ListItem, Providers, WindowXML, media_card
+from tests.test_netflix_window import Addon, ListItem, Providers, WindowXML, media_card, legacy_grid_control, legacy_grid_slots
 from tests.test_netflix_providers import Genres, Runtime, SnapshotStore
 from tests.test_tmdb_service_client import Settings, ScriptedStore
 from yawsp_app import tmdb_service_protocol as protocol
@@ -1159,8 +1159,8 @@ class CurrentClientReadWindowTests(unittest.TestCase):
             Rail("popular_movies", "Popular label", status="cold"),
             Rail("top_rated_movies", "Top label", status="cold"),
         ])
-        window.setFocusId(5001)
-        window.setFocusId(5002)
+        window.setFocusId(legacy_grid_control(window, 5001))
+        window.setFocusId(legacy_grid_control(window, 5002))
         self.assertEqual([rail.status for rail in window.controller.rails], ["loading", "loading"])
 
         self.store.candidates["b" * 32] = True
@@ -1177,7 +1177,7 @@ class CurrentClientReadWindowTests(unittest.TestCase):
         self.assertEqual(window.controller.rails[1].cards[0].title, "Top current")
         self.assertEqual(
             window.getControl(5001).items[0].label, "Popular current",
-            (window._rail_slots, window._visible_start, window.getFocusId()),
+            (legacy_grid_slots(window), window._visible_start, window.getFocusId()),
         )
         self.assertEqual(window.getControl(5002).items[0].label, "Top current")
         self.assertEqual(window.getControl(5101).label, "Popular movies")

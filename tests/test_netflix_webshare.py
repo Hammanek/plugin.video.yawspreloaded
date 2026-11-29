@@ -3,6 +3,7 @@ from unittest import mock
 
 from tests.test_netflix_window import (
     BASE, Addon, KodiOnlyControl, ListItem, NativeWindowTests, Providers, WindowXML, create_window, media_card,
+    legacy_grid_slots,
 )
 from yawsp_app.netflix_data import Card, Rail
 from yawsp_app.netflix_providers import NetflixProviders
@@ -276,7 +277,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.setFocusId(5001)
         self.window.onClick(5001)
         self.assertEqual(self.window.controller.rails[2].status, "error")
-        error_control = next(control_id for control_id, index in self.window._rail_slots.items() if index == 2)
+        error_control = next(control_id for control_id, index in legacy_grid_slots(self.window).items() if index == 2)
         self.assertEqual(self.window.getControl(error_control).items[0].label, "Zkusit znovu")
 
     def test_queue_and_history_empty_states_name_the_actual_collection(self):
@@ -391,7 +392,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertEqual(self.window.screen, "home")
         self.assertEqual(self.window.hero, original_card)
-        self.assertIsNot(self.window.hero, original_card)  # coordinator payloads are detached
+        self.assertIs(self.window.hero, original_card)  # exact immutable presentation card is restored from history
         self.assertEqual(self.window.getControl(5001).getSelectedPosition(), 1)
 
     def test_original_detail_native_rails_survive_entry_and_webshare_back_in_both_layouts(self):
@@ -422,15 +423,15 @@ class NetflixWebshareTests(NativeWindowTests):
                         current is original
                         for current, original in zip(self.window.controller.rails, original_rails)
                     ))
-                    self.assertEqual(len(self.window._rail_slots), 2)
+                    self.assertEqual(len(legacy_grid_slots(self.window)), 2)
                     self.assertEqual(
                         tuple(
                             (self.window.controller.rails[index].key, control_id)
-                            for control_id, index in sorted(self.window._rail_slots.items())
+                            for control_id, index in sorted(legacy_grid_slots(self.window).items())
                         ),
                         ((expected[0][0], 5001), (expected[1][0], 5002)),
                     )
-                    for control_id, index in sorted(self.window._rail_slots.items()):
+                    for control_id, index in sorted(legacy_grid_slots(self.window).items()):
                         control = self.window.getControl(control_id)
                         rail = self.window.controller.rails[index]
                         self.assertTrue(control.visible)
@@ -824,7 +825,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         control_id = self.window.getFocusId()
         self.assertTrue(self.window.getControl(control_id).visible)
-        self.assertEqual(self.window._rail_slots[control_id], self.window.controller.section_index)
+        self.assertEqual(self.window._grid_renderer.slot_target(control_id)[0], self.window.controller.section_index)
         self.assertEqual(self.window.controller.hero.title, "Public")
 
     def test_back_restores_results_and_paging_without_stale_detail_context(self):

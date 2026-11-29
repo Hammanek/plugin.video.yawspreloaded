@@ -44,11 +44,15 @@ class GridDocument:
         )
 
 
-def build_grid_document(rails, hero_bottom):
+def build_grid_document(rails, hero_bottom, sections=None):
+    rails = tuple(rails)
+    section_ids = tuple(range(len(rails))) if sections is None else tuple(sections)
+    if len(section_ids) != len(rails):
+        raise ValueError("grid section identity count must match rails")
     blocks = []
     section_rows = {}
     top = hero_bottom
-    for section, rail in enumerate(rails):
+    for section, rail in zip(section_ids, rails):
         blocks.append(GridBlock("heading", section, (), top, HEADING_HEIGHT))
         top += HEADING_HEIGHT + BLOCK_GAP
         rows = []
@@ -111,19 +115,36 @@ def move_grid_target(document, section, card, direction):
         if 0 <= row_position + step < len(rows):
             row = rows[row_position + step]
             return section, row.card_indices[min(column, len(row.card_indices) - 1)]
-    for next_section in range(section + step, len(section_rows) if step > 0 else -1, step):
+    section_ids = sorted(section_rows)
+    if section not in section_ids:
+        return section, card
+    current_position = section_ids.index(section)
+    for position in range(current_position + step, len(section_ids) if step > 0 else -1, step):
+        next_section = section_ids[position]
         rows = section_rows.get(next_section, ())
         if rows:
             row = rows[0] if step > 0 else rows[-1]
             return next_section, row.card_indices[min(column, len(row.card_indices) - 1)]
+        status = next((
+            block for block in document.blocks
+            if block.kind == "status" and block.section == next_section
+        ), None)
+        if status is not None:
+            return next_section, 0
     return section, card
 
 
 def scroll_to_target(document, section, card, offset, viewport_top, viewport_bottom, bottom_margin):
     location = _grid_row(document, section, card)
     if location is None:
+        row = next((
+            block for block in document.blocks
+            if block.kind == "status" and block.section == section
+        ), None)
+    else:
+        row = location[1]
+    if row is None:
         return clamp_scroll(document, offset, viewport_bottom, bottom_margin)
-    row = location[1]
     candidate = offset
     if row.top - offset < viewport_top:
         candidate = row.top - viewport_top

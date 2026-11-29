@@ -55,12 +55,12 @@ class NativeGridRenderer:
         for control_id in range(5401, 5405):
             self._get_control(control_id).setVisible(False)
 
-    def _frame(self, x, top):
+    def _frame(self, x, top, card_width=194):
         for control_id, (dx, dy, width, height) in {
-            5401: (2, 0, 190, 2),
-            5402: (2, 118, 190, 2),
+            5401: (2, 0, card_width - 4, 2),
+            5402: (2, 118, card_width - 4, 2),
             5403: (0, 0, 2, 120),
-            5404: (192, 0, 2, 120),
+            5404: (card_width - 2, 0, 2, 120),
         }.items():
             control = self._get_control(control_id)
             control.setPosition(x + dx, top + dy)
@@ -81,8 +81,6 @@ class NativeGridRenderer:
         placements = visible_blocks(document, offset, self.viewport_top, self.viewport_bottom)
         for placement in placements:
             block = placement.block
-            if placement.height != block.height:
-                continue
             if block.section >= len(rails):
                 continue
             rail = rails[block.section]
@@ -91,6 +89,7 @@ class NativeGridRenderer:
                     continue
                 control = self._get_control(5660 + heading_slot)
                 control.setPosition(32, placement.top)
+                control.setHeight(placement.height)
                 control.setLabel(rail.title)
                 control.setVisible(True)
                 more = self._get_control(5301 + heading_slot)
@@ -106,10 +105,13 @@ class NativeGridRenderer:
                 control = self._get_control(5650 + status_slot)
                 control.setPosition(32, placement.top)
                 control.setWidth(1216)
-                control.setHeight(120)
+                control.setHeight(placement.height)
                 control.setLabel(self.status_label(rail))
                 control.setVisible(True)
-                self._slot_targets[5650 + status_slot] = (block.section, 0)
+                status_id = 5650 + status_slot
+                self._slot_targets[status_id] = (block.section, 0)
+                if selected == (block.section, 0) and focus_id == status_id and placement.height == 120:
+                    self._frame(32, placement.top, 1216)
                 status_slot += 1
                 continue
             if block.kind != "cards":
@@ -122,19 +124,22 @@ class NativeGridRenderer:
                 card = rail.cards[card_index]
                 image = self._get_control(5500 + slot)
                 image.setPosition(x, placement.top)
+                image.setHeight(placement.height)
                 image.setImage(card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "") or _EMPTY_POSTER)
                 image.setVisible(True)
                 shade = self._get_control(5550 + slot)
                 shade.setPosition(x, placement.top + 80)
-                shade.setVisible(True)
+                shade.setHeight(min(40, max(0, placement.height - 80)))
+                shade.setVisible(placement.height > 80)
                 button = self._get_control(5600 + slot)
                 button.setPosition(x, placement.top)
+                button.setHeight(placement.height)
                 button.setLabel(card.title)
                 button.setVisible(True)
                 button_id = 5600 + slot
                 self._slot_targets[button_id] = (block.section, card_index)
                 card_slots.append(button_id)
-                if selected == (block.section, card_index):
+                if selected == (block.section, card_index) and placement.height == 120:
                     self._frame(x, placement.top)
         self._card_slots = tuple(card_slots)
         self.set_scroll(offset, self.max_offset)

@@ -158,15 +158,15 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertEqual(root.find(".//control[visible='Control.IsVisible(1005)']").findtext("posy"), str(342 + offset))
                 self.assertEqual(int(root.find(".//control[@id='5660']").findtext("posy")) - (329 + offset + 36), 20)
 
-    def test_live_rail_title_and_more_positions_follow_reference(self):
+    def test_live_grid_title_and_more_positions_follow_reference(self):
         window = create_window(Addon(), providers=Providers(), gui=mock.Mock(WindowXML=WindowXML, ListItem=ListItem))
         window.controller.rails = (Rail("test_movies", "Filmy"), Rail("test_shows", "Seriály"))
-        window._rail_slots = {5001: 0, 5002: 1}
+        window._visible_start = 0
         window._render_rail_controls()
-        for control_id in (5101, 5301):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 391))
-        for control_id in (5102, 5302):
-            self.assertEqual(window.getControl(control_id).position, (32 if control_id < 5300 else 1120, 550))
+        for control_id in (5660, 5301):
+            self.assertEqual(window.getControl(control_id).position, (1120 if 5300 <= control_id < 5400 else 32, 391))
+        for control_id in (5661, 5302):
+            self.assertEqual(window.getControl(control_id).position, (1120 if 5300 <= control_id < 5400 else 32, 555))
 
     def test_more_links_use_readable_active_text_color(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):

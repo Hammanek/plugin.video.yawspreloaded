@@ -49,6 +49,18 @@ class GridDocumentTests(unittest.TestCase):
         self.assertEqual(document.content_height, 839)
         self.assertEqual(max_scroll(document, 702, 18), 155)
 
+    def test_explicit_section_mapping_survives_skipped_home_category(self):
+        rails = (
+            Rail("popular_movies", "Popular", (card(10),)),
+            Rail("popular_shows", "Shows", (card(20),)),
+        )
+
+        document = build_grid_document(rails, 391, sections=(2, 3))
+
+        self.assertEqual([block.section for block in document.blocks], [2, 2, 3, 3])
+        self.assertEqual(document.section_rows[2][0].card_indices, (0,))
+        self.assertEqual(move_grid_target(document, 2, 0, "down"), (3, 0))
+
     def test_clamps_negative_oversized_and_short_document_offsets(self):
         document = build_grid_document(
             (Rail("movies", "Movies", tuple(card(index) for index in range(8))),
@@ -104,7 +116,7 @@ class GridNavigationTests(unittest.TestCase):
             hero_bottom=391,
         )
         self.assertEqual(move_grid_target(document, 0, 0, "down"), (1, 0))
-        self.assertEqual(move_grid_target(document, 1, 0, "up"), (1, 0))
+        self.assertEqual(move_grid_target(document, 1, 0, "up"), (0, 0))
 
     def test_navigation_skips_heading_to_nearest_adjacent_category(self):
         document = build_grid_document(
@@ -115,6 +127,17 @@ class GridNavigationTests(unittest.TestCase):
 
         self.assertEqual(move_grid_target(document, 0, 7, "down"), (1, 1))
         self.assertEqual(move_grid_target(document, 1, 1, "up"), (0, 7))
+
+    def test_error_status_is_navigable_and_can_be_revealed(self):
+        document = build_grid_document(
+            (Rail("movies", "Movies", (card(0),)),
+             Rail("broken", "Broken", status="error")),
+            hero_bottom=391,
+        )
+
+        self.assertEqual(move_grid_target(document, 0, 0, "down"), (1, 0))
+        self.assertEqual(move_grid_target(document, 1, 0, "up"), (0, 0))
+        self.assertEqual(scroll_to_target(document, 1, 0, 0, 60, 702, 18), 5)
 
     def test_wheel_and_page_scroll_clamps_without_moving_card_identity(self):
         document = build_grid_document(

@@ -11,6 +11,7 @@ from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.netflix_data import Card, Rail, episode_search, largest_search
 from yawsp_app.netflix_providers import NetflixProviders
 from yawsp_app.netflix_window import create_window as create_native_window
+from yawsp_app.nocturne_grid import scroll_to_target
 from yawsp_app.tmdb import TMDBError
 from yawsp_app.watchlist_snapshot import SnapshotScope, WatchlistSnapshotStore
 from yawsp_app.webshare_operations import SearchResult
@@ -77,6 +78,46 @@ class ListItem:
         self.properties[key] = value
 
 
+def legacy_grid_section(window, control_id):
+    position = window._visible_start + (control_id - 5001)
+    indices = window._display_rail_indices()
+    return indices[position] if 0 <= position < len(indices) else control_id - 5001
+
+
+def reveal_legacy_grid_control(window, control_id, section):
+    if not 0 <= section < len(window.controller.rails):
+        return None
+    rail = window.controller.rails[section]
+    card = window.controller.card_index if window.controller.section_index == section else window._rail_positions.get(rail.key, 0)
+    document = window._grid_document or window._new_grid_document()
+    window._grid_offset = scroll_to_target(
+        document, section, card, window._grid_offset,
+        window._grid_renderer.viewport_top, window._grid_renderer.viewport_bottom,
+        window._grid_renderer.bottom_margin,
+    )
+    window._render_rail_controls()
+    return window._grid_control_for_target(section, card)
+
+
+def legacy_grid_slots(window):
+    """Legacy comparison of source identities behind the first two former rails."""
+    indices = window._display_rail_indices()
+    start = min(window._visible_start, max(0, len(indices) - 1))
+    return {
+        5001 + offset: index
+        for offset, index in enumerate(indices[start:start + 2])
+    }
+
+
+def legacy_grid_control(window, control_id):
+    """Translate a retired physical rail ID into a real rendered grid slot."""
+    section = legacy_grid_section(window, control_id)
+    if not 0 <= section < len(window.controller.rails):
+        return None
+    target = window._grid_control_for_target(section)
+    return target if target is not None else reveal_legacy_grid_control(window, control_id, section)
+
+
 class Control:
     def __init__(self, control_id):
         self.control_id, self.items, self.selected = control_id, [], -1
@@ -136,6 +177,82 @@ class Control:
         self.label = value
 
 
+class LegacyRailControl(Control):
+    """Read-only observation and explicit selection adapter for retired test IDs."""
+
+    def __init__(self, control_id, window):
+        self._legacy_window = window
+        self.control_id = control_id
+        super().__init__(control_id)
+
+    @property
+    def section(self):
+        return legacy_grid_section(self._legacy_window, self.control_id)
+
+    @property
+    def rail(self):
+        if 0 <= self.section < len(self._legacy_window.controller.rails):
+            return self._legacy_window.controller.rails[self.section]
+        return Rail("", "", status="error")
+
+    @property
+    def items(self):
+        if self.rail.cards:
+            return tuple(ListItem(label=card.title) for card in self.rail.cards)
+        status_control = next((
+            control_id for control_id in range(5650, 5656)
+            if self._legacy_window._grid_renderer.slot_target(control_id) == (self.section, 0)
+        ), None)
+        status_label = self._legacy_window.getControl(status_control).label if status_control is not None else ""
+        if self.rail.status == "error":
+            return (ListItem(label=status_label),)
+        if self.rail.status == "loading":
+            return (ListItem(label=status_label),)
+        if self.rail.key == "files" and self.rail.status == "content":
+            return (ListItem(label=status_label),)
+        return ()
+
+    @items.setter
+    def items(self, unused_value):
+        pass
+
+    def size(self):
+        return len(self.items)
+
+    def getSelectedPosition(self):
+        rail = self.rail
+        if self._legacy_window.controller.section_index == self.section:
+            return self._legacy_window.controller.card_index
+        return self._legacy_window._rail_positions.get(rail.key, 0)
+
+    def selectItem(self, index):
+        rail = self.rail
+        if not rail:
+            raise IndexError("legacy test rail does not exist")
+        index = min(max(0, index), len(rail.cards) - 1) if rail.cards else 0
+        if rail.cards:
+            self._legacy_window.controller.focus(self.section, index)
+        else:
+            self._legacy_window.controller.section_index = self.section
+            self._legacy_window.controller.card_index = 0
+        self._legacy_window._rail_positions[rail.key] = index
+        Control.selectItem(self, index)
+        self._legacy_window._render_rail_controls()
+        target = self._legacy_window._grid_control_for_target(self.section, index)
+        if target is None:
+            target = reveal_legacy_grid_control(self._legacy_window, self.control_id, self.section)
+        if target is not None:
+            self._legacy_window.setFocusId(target)
+
+    @property
+    def visible(self):
+        return self._legacy_window._grid_control_for_target(self.section, self.getSelectedPosition()) is not None
+
+    @visible.setter
+    def visible(self, unused_value):
+        pass
+
+
 class KodiOnlyControl(Control):
     def __getattribute__(self, name):
         if name == "visible":
@@ -153,7 +270,14 @@ class WindowXML:
         self.close_count = 0
 
     def getControl(self, control_id):
-        return self.controls.setdefault(control_id, Control(control_id))
+        if 5101 <= control_id <= 5106:
+            control_id = 5660 + (control_id - 5101)
+        if control_id not in self.controls:
+            if 5001 <= control_id <= 5006:
+                self.controls[control_id] = LegacyRailControl(control_id, self)
+            else:
+                self.controls[control_id] = Control(control_id)
+        return self.controls[control_id]
 
     def setFocusId(self, control_id):
         self.focus = control_id
@@ -261,6 +385,11 @@ class OwnerDrainedWindow:
             return value
 
         def operator(*args, **kwargs):
+            if args and type(args[0]) is int and 5001 <= args[0] <= 5006:
+                control = legacy_grid_control(self._window, args[0])
+                if control is None:
+                    raise AssertionError("retired test rail does not identify a visible grid target")
+                args = (control,) + args[1:]
             result = value(*args, **kwargs)
             self.drain(self._window)
             return result
@@ -584,13 +713,13 @@ class NativeWindowTests(unittest.TestCase):
         self.assertIn("backdrop-1", self.window.getControl(1001).image)
         self.assertEqual(self.window.getControl(5001).size(), 2)
         self.assertTrue(self.window.getControl(5401).visible)
-        self.assertEqual(self.window.getControl(5401).position, (34, 422))
+        self.assertEqual(self.window.getControl(5401).position, (34, 423))
         self.assertEqual((self.window.getControl(5401).getWidth(), self.window.getControl(5401).getHeight()), (190, 2))
         self.assertEqual(self.window.getControl(5401).position[0], self.window.getControl(5403).position[0] + self.window.getControl(5403).getWidth())
         self.assertEqual(self.window.getControl(5401).position[0] + self.window.getControl(5401).getWidth(), self.window.getControl(5404).position[0])
-        self.assertEqual(self.window.getControl(5402).position, (34, 540))
-        self.assertEqual(self.window.getControl(5403).position, (32, 422))
-        self.assertEqual(self.window.getControl(5404).position, (224, 422))
+        self.assertEqual(self.window.getControl(5402).position, (34, 541))
+        self.assertEqual(self.window.getControl(5403).position, (32, 423))
+        self.assertEqual(self.window.getControl(5404).position, (224, 423))
 
     def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
@@ -611,15 +740,15 @@ class NativeWindowTests(unittest.TestCase):
         self.window.getControl(5001).selectItem(1)
         self.window.onFocus(5001)
         self.assertEqual(self.window.controller.hero.title, "Beta")
-        self.assertEqual(self.window.getControl(5401).position, (238, 422))
+        self.assertEqual(self.window.getControl(5401).position, (238, 423))
         self.window.onFocus(2001)
-        self.assertEqual(self.window.getControl(5401).position, (238, 422))
+        self.assertEqual(self.window.getControl(5401).position, (238, 423))
         self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
 
         self.window.getControl(5001).selectItem(0)
         self.window._update_focus_frame(2001)
-        self.assertEqual(self.window.controller.hero.title, "Beta")
-        self.assertTrue(all(not self.window.getControl(part).visible for part in range(5401, 5405)))
+        self.assertEqual(self.window.controller.hero.title, "Alpha")
+        self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
 
     def test_no_hero_or_empty_collection_has_no_persistent_card_frame(self):
         self.providers.webshare_collection = lambda kind: Rail(kind, kind, status="content")
@@ -634,14 +763,16 @@ class NativeWindowTests(unittest.TestCase):
         self.providers.show_values = [media_card(index, "Show {0}".format(index), "tvshow") for index in range(1, 24)]
         self.window.doModal()
         self.assertEqual(self.window.getControl(2004).label, "Můj seznam")
+        self.assertEqual(self.window._grid_renderer.more_target(5301), 0)
         self.assertTrue(self.window.getControl(5301).visible)
-        self.assertTrue(self.window.getControl(5302).visible)
+        self.assertIsNone(self.window._grid_renderer.more_target(5302))
         for category, count in (("movies", 25), ("shows", 23)):
             with self.subTest(category=category):
+                self.window.onFocus(5001 if category == "movies" else 5002)
                 more = next(
-                    control_id + 300
-                    for control_id, index in self.window._rail_slots.items()
-                    if self.window.controller.rails[index].key == "watchlist_" + category
+                    control_id for control_id in range(5301, 5307)
+                    if self.window._grid_renderer.more_target(control_id) is not None
+                    and self.window.controller.rails[self.window._grid_renderer.more_target(control_id)].key == "watchlist_" + category
                 )
                 self.assertTrue(self.window.getControl(more).visible, "{0} view-all control must remain visible in full watchlist".format(category))
                 self.window.onClick(more)
@@ -713,16 +844,16 @@ class NativeWindowTests(unittest.TestCase):
         self.providers.read_watchlist_preview = preview
         self.window.doModal()
 
-        self.assertEqual(self.window._rail_slots[5001], 0)
-        self.assertEqual(self.window._rail_slots[5002], 2)
+        self.assertEqual(legacy_grid_slots(self.window)[5001], 0)
+        self.assertEqual(legacy_grid_slots(self.window)[5002], 2)
         self.assertEqual(self.window.getControl(5101).label, "Moje filmy")
         self.assertEqual(self.window.getControl(5102).label, "Populární filmy")
         self.assertTrue(self.window.getControl(5002).visible)
         self.assertEqual(self.window.getControl(5002).size(), 1)
         self.window.onAction(mock.Mock(getId=lambda: 4))
         self.assertEqual(self.window._visible_start, 1)
-        self.assertEqual(self.window._rail_slots[5001], 2)
-        self.assertEqual(self.window.getControl(5101).label, "Populární filmy")
+        self.assertEqual(legacy_grid_slots(self.window)[5001], 2)
+        self.assertEqual(self.window.getControl(5102).label, "Populární filmy")
         self.assertTrue(self.window.getControl(5001).visible)
         self.assertEqual(self.window.controller.hero.title, "Discovery movie")
 
@@ -742,7 +873,7 @@ class NativeWindowTests(unittest.TestCase):
 
         self.setUp()
         self.window.doModal()
-        self.assertEqual(self.window.getFocusId(), 5001)
+        self.assertEqual(self.window.getFocusId(), self.window._active_rail_control)
 
     def test_first_visit_to_public_rail_starts_at_first_card(self):
         self.providers.load_discovery = lambda source, retry_generation=0: Rail(
@@ -782,7 +913,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.setFocusId(5001)
         self.window.setFocusId(1005)
         self.window.onAction(mock.Mock(getId=lambda: 3))
-        self.assertEqual(self.window.getFocusId(), 5001)
+        self.assertEqual(self.window.getFocusId(), self.window._active_rail_control)
         self.assertEqual(self.window.controller.hero.media_id, 1)
         self.assertEqual(self.window._visible_start, 0)
 
@@ -800,7 +931,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.getControl(5001).selectItem(5)
         self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getControl(5401).position, (1056, 422))
+        self.assertEqual(self.window.getControl(5401).position, (1056, 423))
 
     def test_native_click_and_select_action_open_one_detail(self):
         self.window.doModal()
@@ -970,7 +1101,7 @@ class NativeWindowTests(unittest.TestCase):
         for _ in range(3):
             self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertEqual(self.window.screen, "shows")
-        self.assertEqual(self.window.getFocusId(), 5002)
+        self.assertEqual(self.window.getFocusId(), self.window._active_rail_control)
         self.window.onClick(5002)
         self.assertEqual(self.window.detail_card.title, "Discovery tvshow")
 
@@ -998,6 +1129,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onFocus(5002)
         self.window.onClick(5002)
         selected_show = self.window.detail_card
+        self.window.setFocusId(1005)
         self.window.onClick(1005)
         self.window.onClick(5001)
         self.assertEqual(self.window.screen, "episodes")
@@ -1026,11 +1158,11 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.controller.hero.title, "Discovery movie")
         visible_slots = {
             control_id: index
-            for control_id, index in self.window._rail_slots.items()
+            for control_id, index in legacy_grid_slots(self.window).items()
             if self.window.getControl(control_id).visible
         }
         self.assertEqual(len(set(visible_slots.values())), len(visible_slots))
-        self.assertEqual(self.window._rail_slots[self.window.getFocusId()], 2)
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (2, 0))
         self.window.onClick(self.window.getFocusId())
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.detail_card.title, "Discovery movie")
@@ -1042,8 +1174,8 @@ class NativeWindowTests(unittest.TestCase):
         self.window._render_rail_controls()
         self.window.controller.section_index = 1
         self.window.setFocusId(5002)
-        self.assertEqual(self.window.getFocusId(), 5002)
-        self.assertEqual(self.window._rail_slots[5002], 2)
+        self.assertEqual(self.window.getFocusId(), self.window._active_rail_control)
+        self.assertEqual(legacy_grid_slots(self.window)[5002], 2)
         self.assertTrue(self.window.getControl(5002).visible)
         self.assertEqual(self.window.controller.hero.title, "Discovery tvshow")
         self.window.onClick(5002)
@@ -1274,7 +1406,7 @@ class NativeWindowTests(unittest.TestCase):
             observations.append((
                 self.window.screen,
                 tuple((rail.key, rail.status) for rail in self.window.controller.rails),
-                self.window._rail_slots.get(5001),
+                legacy_grid_slots(self.window).get(5001),
                 tuple(item.label for item in self.window.getControl(5001).items),
             ))
             raise OSError("private discovery transport details")
@@ -1660,7 +1792,7 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.detail_card.title, "Discovery movie")
         self.window.onAction(mock.Mock(getId=lambda: 92))
-        retry_control = next((control_id for control_id, index in self.window._rail_slots.items() if self.window.controller.rails[index].key == "popular_movies"), None)
+        retry_control = next((control_id for control_id, index in legacy_grid_slots(self.window).items() if self.window.controller.rails[index].key == "popular_movies"), None)
         self.assertIsNotNone(retry_control)
         self.assertEqual(self.window.getControl(retry_control).size(), 1)
 
@@ -1868,7 +2000,7 @@ class DelayedReadWindowTests(unittest.TestCase):
         first_registration = tuple(window._operation_coordinator._seen_keys)
 
         self.providers.release.clear()
-        window.onClick(5001)
+        window.onClick(legacy_grid_control(window, 5001))
         self.assertEqual(window.controller.rails[0].status, "loading")
         self.assertEqual(len(window._operation_coordinator._seen_keys), 2)
         self.assertNotEqual(tuple(window._operation_coordinator._seen_keys), first_registration)
@@ -1933,7 +2065,7 @@ class DelayedReadWindowTests(unittest.TestCase):
             "new_query", "query", "browse_recent", "browse_largest",
             "queue", "history", "settings",
         ])
-        self.assertEqual(window.getControl(5101).label, "Hledat")
+        self.assertEqual(window.getControl(5660).label, "Hledat")
         self.assertEqual(window.getControl(5001).items[1].label, "Saved")
         self.assertTrue(all(card.action == "" for card in rail.cards))
         self.assertEqual(window._operation_coordinator.presented_history[-1].terminal_identity, ())
@@ -1977,10 +2109,10 @@ class DelayedReadWindowTests(unittest.TestCase):
         window._primary = primary
         window._synchronize_rail_slots(start=2)
         window._render_rail_controls()
-        window.setFocusId(5001)
+        window.setFocusId(legacy_grid_control(window, 5001))
 
         self.providers.release.clear()
-        window.onClick(5001)
+        window.onClick(legacy_grid_control(window, 5001))
         self.assertEqual(window.controller.rails[2].status, "loading")
         self.assertEqual(window._nocturne_active_intent.kind, "discovery")
         self.assertEqual(window._nocturne_active_intent.source_key[:2], ("popular_movies", 1))
@@ -2044,73 +2176,61 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.window._reset_rails([rail])
         return self.window.getControl(5001)
 
-    def test_same_rail_reuses_its_own_items_without_stealing_selection(self):
+    def test_same_grid_preserves_card_identities_without_kodi_list_items(self):
         rail = Rail(
             "watchlist_movies", "Movies",
             (media_card(1, "One"), media_card(2, "Two"), media_card(3, "Three")),
             status="content",
         )
-        control = self.install_rail(rail)
-        original_items = tuple(control.items)
-        reset = self.spy(5001, "reset")
-        add_items = self.spy(5001, "addItems")
-        select = self.spy(5001, "selectItem")
+        self.install_rail(rail)
+        original_cards = self.window.controller.rails[0].cards
         self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
+        self.window.initialized = True
+        self.window._rail_positions[rail.key] = 2
+        self.window.controller.focus(0, 2)
+        self.window.setFocusId(self.window._grid_control_for_target(0, 2))
 
         self.window._render_rail_controls()
 
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (0, 0, 0))
-        self.assertEqual(select.call_count, 0)
-        self.assertEqual(tuple(control.items), original_items)
-        self.assertTrue(all(current is original for current, original in zip(control.items, original_items)))
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 0)
+        self.assertIs(self.window.controller.rails[0].cards[2], original_cards[2])
+        self.assertEqual(self.window._grid_renderer.slot_target(5602), (0, 2))
+        self.assertEqual(self.window.getControl(5401).position, (443, 423))
 
-        self.window._rail_positions[rail.key] = 99
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (0, 0, 0))
-        select.assert_called_once_with(2)
-        self.assertEqual(control.getSelectedPosition(), 2)
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 0)
+        for index, card in enumerate(original_cards):
+            self.assertIs(self.window.controller.rails[0].cards[index], card)
 
-        select.reset_mock()
-        self.window._render_rail_controls()
-        select.assert_not_called()
-
-    def test_new_rail_slot_swap_and_unbound_controls_replace_native_items(self):
+    def test_grid_slot_swap_rebinds_every_slot_without_kodi_list_items(self):
         first = Rail("watchlist_movies", "First", (media_card(1, "Old"),), status="content")
         second = Rail("popular_movies", "Second", (media_card(2, "Public"),), status="content")
         self.window._reset_rails([first, second])
-        controls = [self.window.getControl(5001), self.window.getControl(5002)]
-        resets = [self.spy(control_id, "reset") for control_id in (5001, 5002)]
-        additions = [self.spy(control_id, "addItems") for control_id in (5001, 5002)]
         self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
 
         replacement = Rail("watchlist_movies", "First", (media_card(3, "New generation"),), status="content")
         self.window.controller.rails = (replacement, second)
         self.window._render_rail_controls()
-        self.assertEqual([spy.call_count for spy in resets], [1, 0])
-        self.assertEqual([spy.call_count for spy in additions], [1, 0])
-        self.assertEqual(self.xbmcgui.ListItem.call_count, 1)
-        self.assertEqual(controls[0].items[0].label, "New generation")
+        self.assertEqual(self.window._grid_renderer.slot_target(5600), (0, 0))
+        self.assertEqual(self.window.getControl(5600).label, "New generation")
+        self.assertEqual(self.window._grid_renderer.slot_target(5601), (1, 0))
 
-        old_generation_item = controls[0].items[0]
-        for spy in resets + additions:
-            spy.reset_mock()
-        self.xbmcgui.ListItem.reset_mock()
         self.window.controller.rails = (second, replacement)
         self.window._render_rail_controls()
-        self.assertEqual([spy.call_count for spy in resets], [1, 1])
-        self.assertEqual([spy.call_count for spy in additions], [1, 1])
-        self.assertEqual(self.xbmcgui.ListItem.call_count, 2)
-        self.assertEqual([control.items[0].label for control in controls], ["Public", "New generation"])
-        self.assertIsNot(controls[1].items[0], old_generation_item)
+        self.assertEqual(self.window._grid_renderer.slot_target(5600), (0, 0))
+        self.assertEqual(self.window.getControl(5600).label, "Public")
+        self.assertEqual(self.window._grid_renderer.slot_target(5601), (1, 0))
+        self.assertEqual(self.window.getControl(5601).label, "New generation")
+        self.assertIs(self.window.controller.rails[1].cards[0], replacement.cards[0])
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 0)
 
-        for spy in resets + additions:
-            spy.reset_mock()
         self.window.controller.rails = ()
-        self.window._rail_slots = {}
+        self.window._active_rail_control = None
         self.window._render_rail_controls()
-        self.assertEqual([spy.call_count for spy in resets], [1, 1])
-        self.assertEqual([spy.call_count for spy in additions], [0, 0])
-        self.assertTrue(all(control.size() == 0 and not control.visible for control in controls))
+        for control_id in range(5600, 5636):
+            self.assertIsNone(self.window._grid_renderer.slot_target(control_id))
+            self.assertFalse(self.window.getControl(control_id).visible)
+            self.assertEqual(self.window.getControl(control_id).label, "")
 
     def test_placeholder_transitions_rebuild_current_localized_labels(self):
         original_label = self.addon.getLocalizedString
@@ -2120,60 +2240,74 @@ class PresentationInvalidationTests(unittest.TestCase):
             else localized["empty"] if string_id == 30205
             else original_label(string_id)
         )
-        content = Rail("files", "Query", (media_card(1, "Result"),), status="content")
-        control = self.install_rail(content)
-        reset = self.spy(5001, "reset")
-        add_items = self.spy(5001, "addItems")
+        self.install_rail(Rail("files", "Query", (media_card(1, "Result"),), status="content"))
+        control = self.window.getControl(5650)
         self.xbmcgui.ListItem = mock.Mock(wraps=ListItem)
 
-        loading = Rail("files", "Query", status="loading")
-        self.window.controller.rails = (loading,)
+        self.window.controller.rails = (Rail("files", "Query", status="loading"),)
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
-        self.assertEqual([item.label for item in control.items], ["Loading one"])
-
-        for spy in (reset, add_items, self.xbmcgui.ListItem):
-            spy.reset_mock()
+        self.assertEqual(control.label, "Loading one")
         localized["loading"] = "Loading two"
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
-        self.assertEqual([item.label for item in control.items], ["Loading two"])
-
-        for spy in (reset, add_items, self.xbmcgui.ListItem):
-            spy.reset_mock()
+        self.assertEqual(control.label, "Loading two")
         self.window.controller.rails = (Rail("files", "Query", status="content"),)
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
-        self.assertEqual([item.label for item in control.items], ["Search one"])
-
-        for spy in (reset, add_items, self.xbmcgui.ListItem):
-            spy.reset_mock()
+        self.assertEqual(control.label, "Search one")
         self.window.controller.rails = (Rail("files", "Query", status="error", error="Error"),)
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 1, 1))
-        self.assertEqual([item.label for item in control.items], ["Zkusit znovu"])
-
-        for spy in (reset, add_items, self.xbmcgui.ListItem):
-            spy.reset_mock()
+        self.assertEqual(control.label, "Zkusit znovu")
         self.window.controller.rails = (Rail("queue", "Queue", status="content"),)
         self.window._render_rail_controls()
-        self.assertEqual((reset.call_count, add_items.call_count, self.xbmcgui.ListItem.call_count), (1, 0, 0))
-        self.assertEqual(control.size(), 0)
+        self.assertEqual(control.label, "Fronta je prázdná")
+        self.assertEqual(self.xbmcgui.ListItem.call_count, 0)
 
     def test_close_resources_drops_rail_and_hero_reuse_state(self):
         rail = Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content")
-        control = self.install_rail(rail)
-        reset = self.spy(5001, "reset")
+        self.install_rail(rail)
+        visible = self.spy(5600, "setVisible")
         title = self.spy(1002, "setLabel")
         self.window.close_resources()
+        self.assertEqual(self.window._rendered_rails, {})
 
         self.window._render_rail_controls()
         self.window._update_hero()
 
-        reset.assert_called_once_with()
+        self.assertTrue(any(call == mock.call(True) for call in visible.call_args_list))
         title.assert_called_once_with("One")
 
-    def test_focus_frame_uses_native_visible_column_after_horizontal_scroll(self):
+    def test_scrolled_click_and_hover_use_current_slot_identity(self):
+        rail = Rail(
+            "watchlist_movies", "Movies",
+            tuple(media_card(index, "Movie {0}".format(index)) for index in range(20)),
+            status="content",
+        )
+        self.install_rail(rail)
+        self.window.initialized = True
+        self.window.onAction(mock.Mock(getId=lambda: 105))
+
+        self.assertEqual(self.window._grid_offset, 132)
+        selected_control = next(
+            control_id for control_id in range(5600, 5636)
+            if self.window._grid_renderer.slot_target(control_id) == (0, 7)
+        )
+        self.window.setFocusId(selected_control)
+
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 7))
+        selected_card = self.window.hero
+        self.assertIs(selected_card, rail.cards[7])
+        self.assertEqual(self.window.getControl(5401).position, (238, 423))
+        self.assertEqual(self.window.getControl(1002).position[1], 41)
+        self.assertEqual(self.window.getControl(1005).position[1], 203)
+        self.window.onClick(selected_control)
+        self.assertIs(self.window.detail_card, selected_card)
+
+        self.window.onAction(mock.Mock(getId=lambda: 9))
+        self.assertIs(self.window.controller.hero, selected_card)
+        self.assertEqual(self.window._grid_offset, 132)
+        self.assertEqual(self.window.getFocusId(), selected_control)
+        self.assertEqual(self.window.getControl(5401).position, (238, 423))
+
+    def test_focus_frame_uses_second_grid_row(self):
         rail = Rail(
             "watchlist_movies", "Movies",
             tuple(media_card(index, "Movie {0}".format(index)) for index in range(8)),
@@ -2182,18 +2316,13 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.install_rail(rail)
         self.window.initialized = True
         self.window.getControl(5001).selectItem(6)
-        info = mock.Mock()
-        info.getInfoLabel.side_effect = lambda label: (
-            "2" if label == "Container(5001).Column" else ""
-        )
-        with mock.patch.dict("sys.modules", {"xbmc": info}):
-            self.window._sync_focus(5001)
+        self.window._sync_focus(5001)
 
         self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 6))
-        self.assertEqual(self.window.getControl(5401).position, (443, 422))
-        self.assertEqual(self.window.getControl(5402).position, (443, 540))
+        self.assertEqual(self.window.getControl(5401).position, (34, 555))
+        self.assertEqual(self.window.getControl(5402).position, (34, 673))
 
-    def test_invalid_native_visible_column_retains_absolute_selection_fallback(self):
+    def test_grid_identity_does_not_read_stale_container_info_labels(self):
         for native_value in ("-7", "not-an-index"):
             with self.subTest(native_value=native_value):
                 rail = Rail(
@@ -2205,13 +2334,12 @@ class PresentationInvalidationTests(unittest.TestCase):
                 self.window.initialized = True
                 self.window.getControl(5001).selectItem(6)
                 info = mock.Mock()
-                info.getInfoLabel.side_effect = lambda label: (
-                    native_value if label == "Container(5001).Column" else ""
-                )
+                info.getInfoLabel.return_value = native_value
                 with mock.patch.dict("sys.modules", {"xbmc": info}):
                     self.window._sync_focus(5001)
 
-                self.assertEqual(self.window.getControl(5401).position, (1056, 422))
+                self.assertEqual(self.window.getControl(5401).position, (34, 555))
+                info.getInfoLabel.assert_not_called()
 
     def test_three_row_hero_reserve_reflows_all_content_without_layout_timer(self):
         for layout_filename, offset in (("NetflixHome.xml", 6), ("NetflixFontsetHome.xml", 4)):
@@ -2233,13 +2361,13 @@ class PresentationInvalidationTests(unittest.TestCase):
                     self.assertEqual(window.getControl(control_id).position[1], 329 + offset)
                 self.assertEqual(window.getControl(1013).position[1], 342 + offset)
                 for control_id, baseline in (
-                    (5101, 385), (5301, 385), (5001, 416),
-                    (5102, 544), (5302, 544), (5002, 576),
+                    (5660, 385), (5301, 385), (5500, 417), (5600, 417),
+                    (5661, 549), (5302, 549), (5501, 581), (5601, 581),
                 ):
                     self.assertEqual(window.getControl(control_id).position[1], baseline + offset)
-                for control_id, baseline in ((5401, 416), (5402, 534), (5403, 416), (5404, 416)):
+                for control_id, baseline in ((5401, 417), (5402, 535), (5403, 417), (5404, 417)):
                     self.assertEqual(window.getControl(control_id).position[1], baseline + offset)
-                self.assertEqual(window.getFocusId(), 5001)
+                self.assertEqual(window.getFocusId(), window._active_rail_control)
                 timer.assert_not_called()
 
     def test_identical_hero_document_skips_all_hero_writes(self):
