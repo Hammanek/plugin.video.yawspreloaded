@@ -5,6 +5,9 @@ from yawsp_app.nocturne_grid import (
     build_grid_document,
     clamp_scroll,
     max_scroll,
+    move_grid_target,
+    page_scroll,
+    scroll_to_target,
     visible_blocks,
 )
 
@@ -73,6 +76,71 @@ class GridDocumentTests(unittest.TestCase):
             visible_blocks(document, offset=10_000, viewport_top=60, viewport_bottom=702),
             (),
         )
+
+
+class GridNavigationTests(unittest.TestCase):
+    def test_short_last_row_navigation_and_scroll_boundaries(self):
+        for count in (8, 14):
+            with self.subTest(count=count):
+                document = build_grid_document(
+                    (Rail("movies", "Movies", tuple(card(index) for index in range(count))),),
+                    hero_bottom=391,
+                )
+                self.assertEqual(move_grid_target(document, 0, 0, "left"), (0, 0))
+                self.assertEqual(move_grid_target(document, 0, 5, "right"), (0, 5))
+                if count == 8:
+                    self.assertEqual(move_grid_target(document, 0, 1, "down"), (0, 7))
+                    self.assertEqual(move_grid_target(document, 0, 7, "up"), (0, 1))
+                else:
+                    self.assertEqual(move_grid_target(document, 0, 6, "down"), (0, 12))
+                    self.assertEqual(move_grid_target(document, 0, 12, "up"), (0, 6))
+                self.assertEqual(move_grid_target(document, 0, 6, "right"), (0, 7))
+                self.assertEqual(move_grid_target(document, 0, 7, "left"), (0, 6))
+                self.assertEqual(move_grid_target(document, 0, count - 1, "down"), (0, count - 1))
+
+        document = build_grid_document(
+            (Rail("broken", "Broken", status="error"),
+             Rail("movies", "Movies", (card(0), card(1), card(2)))),
+            hero_bottom=391,
+        )
+        self.assertEqual(move_grid_target(document, 0, 0, "down"), (1, 0))
+        self.assertEqual(move_grid_target(document, 1, 0, "up"), (1, 0))
+
+    def test_navigation_skips_heading_to_nearest_adjacent_category(self):
+        document = build_grid_document(
+            (Rail("movies", "Movies", tuple(card(index) for index in range(8))),
+             Rail("shows", "Shows", tuple(card(index + 8) for index in range(3)))),
+            hero_bottom=391,
+        )
+
+        self.assertEqual(move_grid_target(document, 0, 7, "down"), (1, 1))
+        self.assertEqual(move_grid_target(document, 1, 1, "up"), (0, 7))
+
+    def test_wheel_and_page_scroll_clamps_without_moving_card_identity(self):
+        document = build_grid_document(
+            (Rail("movies", "Movies", tuple(card(index) for index in range(8))),
+             Rail("shows", "Shows", status="error")),
+            hero_bottom=391,
+        )
+
+        self.assertEqual(page_scroll(document, 0, -132, 60, 702, 18), 0)
+        self.assertEqual(page_scroll(document, 0, 132, 60, 702, 18), 132)
+        self.assertEqual(page_scroll(document, 132, 660, 60, 702, 18), 155)
+        self.assertEqual(page_scroll(document, 155, 132, 60, 702, 18), 155)
+        self.assertEqual(page_scroll(document, 155, -660, 60, 702, 18), 0)
+        self.assertEqual((document.section_rows[0][0].section, document.section_rows[0][0].card_indices[0]), (0, 0))
+
+    def test_focus_reveal_scrolls_next_category_card_into_viewport(self):
+        document = build_grid_document(
+            (Rail("movies", "Movies", tuple(card(index) for index in range(8))),
+             Rail("shows", "Shows", (card(8), card(9)))),
+            hero_bottom=391,
+        )
+
+        self.assertEqual(scroll_to_target(document, 1, 1, 0, 60, 702, 18), 137)
+        self.assertEqual(scroll_to_target(document, 1, 1, 155, 60, 702, 18), 155)
+        self.assertEqual(scroll_to_target(document, 0, 0, 155, 60, 702, 18), 155)
+        self.assertEqual(scroll_to_target(document, 0, 0, 155, 60, 222, 18), 321)
 
 
 if __name__ == "__main__":

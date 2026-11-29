@@ -82,6 +82,60 @@ def clamp_scroll(document, offset, viewport_bottom, bottom_margin):
     return min(max(0, offset), max_scroll(document, viewport_bottom, bottom_margin))
 
 
+def _grid_row(document, section, card):
+    rows = document.section_rows.get(section, ())
+    for position, row in enumerate(rows):
+        if card in row.card_indices:
+            return position, row, row.card_indices.index(card)
+    return None
+
+
+def move_grid_target(document, section, card, direction):
+    location = _grid_row(document, section, card)
+    if direction in ("left", "right"):
+        if location is None:
+            return section, card
+        unused_position, row, column = location
+        column += -1 if direction == "left" else 1
+        column = min(max(0, column), len(row.card_indices) - 1)
+        return section, row.card_indices[column]
+    if direction not in ("up", "down"):
+        return section, card
+
+    step = -1 if direction == "up" else 1
+    column = 0 if location is None else location[2]
+    section_rows = document.section_rows
+    if location is not None:
+        row_position = location[0]
+        rows = section_rows[section]
+        if 0 <= row_position + step < len(rows):
+            row = rows[row_position + step]
+            return section, row.card_indices[min(column, len(row.card_indices) - 1)]
+    for next_section in range(section + step, len(section_rows) if step > 0 else -1, step):
+        rows = section_rows.get(next_section, ())
+        if rows:
+            row = rows[0] if step > 0 else rows[-1]
+            return next_section, row.card_indices[min(column, len(row.card_indices) - 1)]
+    return section, card
+
+
+def scroll_to_target(document, section, card, offset, viewport_top, viewport_bottom, bottom_margin):
+    location = _grid_row(document, section, card)
+    if location is None:
+        return clamp_scroll(document, offset, viewport_bottom, bottom_margin)
+    row = location[1]
+    candidate = offset
+    if row.top - offset < viewport_top:
+        candidate = row.top - viewport_top
+    elif row.top + row.height - offset > viewport_bottom:
+        candidate = row.top + row.height - viewport_bottom
+    return clamp_scroll(document, candidate, viewport_bottom, bottom_margin)
+
+
+def page_scroll(document, offset, delta, viewport_top, viewport_bottom, bottom_margin):
+    return clamp_scroll(document, offset + delta, viewport_bottom, bottom_margin)
+
+
 def visible_blocks(document, offset, viewport_top, viewport_bottom):
     placements = []
     for block in document.blocks:
