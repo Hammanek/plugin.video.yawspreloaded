@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.2.3-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.2.4-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -44,7 +44,7 @@ Ne všechno je přepracované od začátku. Pro vyhledávání, přihlášení, 
 - **Sezóny a epizody:** výběr konkrétní epizody bez hledání v dlouhém seznamu souborů.
 - **Hledání:** vlastní dotaz na Webshare a přehled nalezených souborů.
 - **Fronta a historie:** dostupné z akcí v detailu a navigačních prvků, včetně přidání či odebrání položky.
-- **Ovládání dálkou i klávesnicí:** výrazný fokus, čitelná tlačítka, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků.
+- **Ovládání dálkou i klávesnicí:** výrazný fokus, čitelná tlačítka, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků. Hero a řady jsou posunuté nahoru pro volný prostor pod nimi a rámeček sleduje nativní viditelný sloupec vybrané karty i při posouvání řady.
 
 Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
 
@@ -60,15 +60,15 @@ Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README p
 
 ### Stabilní vydání
 
-Aktuální stabilní vydání je **[release v2.2.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.3)**.
+Aktuální stabilní vydání je **[release v2.2.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.4)**.
 
-1. Stáhněte **[instalační ZIP verze 2.2.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.3/plugin.video.yawspreloaded-2.2.3.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
+1. Stáhněte **[instalační ZIP verze 2.2.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.4/plugin.video.yawspreloaded-2.2.4.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.2.3` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Opravuje opětovné spuštění Nocturne po jeho předchozím zavření a překrývání delších popisů třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+**Obsah vydání:** instalační ZIP `v2.2.4` obsahuje dokončený režim Nocturne, kolekce **Moje filmy** a **Moje seriály** i přístup k úplnému watchlistu přes **zobrazit vše ›**. Opravuje opětovné spuštění Nocturne po jeho předchozím zavření a překrývání delších popisů třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
 
 ### Připojení TMDB Watchlistu
 

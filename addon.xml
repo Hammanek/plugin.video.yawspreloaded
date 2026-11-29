@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.2.3" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.2.4" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.2.3 opravuje překrývání delších popisů v Nocturne. Popis používá nativní automatickou výšku v Kodi v mezích tří řádků a delší text se bezpečně posouvá uvnitř textboxu, takže nepřekrývá tlačítka ani řady. Ovládání si ponechává viditelný fokus a nevyužívá žádné časované přepočty layoutu. Logování chyb TMDB nově obsahuje bezpečný typ příčiny bez citlivých údajů. Režim zachovává hero detail, obrys vybrané karty i při fokusu ovládání, kolekce Moje filmy a Moje seriály, zobrazit vše do úplných watchlistů a pořadí created_at.desc. Zachované jsou Webshare fronta, historie stahování, TMDB watchlist a jediná nativní služba s nejvýše 32 rezervacemi na pozadí a jednou interaktivní. Zachována je také oprava nového startu po ukončení Nocturne.</news>
+        <news>Verze 2.2.4 opravuje překrývání delších popisů v Nocturne. Popis používá nativní automatickou výšku v Kodi v mezích tří řádků a delší text se bezpečně posouvá uvnitř textboxu, takže nepřekrývá tlačítka ani řady. Hero a navazující bloky se posouvají o 17 pixelů nahoru pro volný prostor pod seriálovými řadami. Rámeček fokusu sleduje nativní viditelný sloupec vybrané karty i po horizontálním posunu řady. Ovládání nevyužívá žádné časované přepočty layoutu. Logování chyb TMDB nově obsahuje bezpečný typ příčiny bez citlivých údajů. Režim zachovává hero detail, obrys vybrané karty i při fokusu ovládání, kolekce Moje filmy a Moje seriály, zobrazit vše do úplných watchlistů a pořadí created_at.desc. Zachované jsou Webshare fronta, historie stahování, TMDB watchlist a jediná nativní služba s nejvýše 32 rezervacemi na pozadí a jednou interaktivní. Zachována je také oprava nového startu po ukončení Nocturne.</news>
     </extension>
 </addon>

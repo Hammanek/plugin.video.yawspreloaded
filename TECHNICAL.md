@@ -4,14 +4,14 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Aktuální reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`.
 
-[![Version](https://img.shields.io/badge/verze-2.2.3-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.2.4-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.2.3** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.2.4** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, horizontálními řadami, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
 - 🏷️ **Nativní metadata Kodi** – Adaptér `yawsp_app/metadata.py` používá `InfoTagVideo` z `getVideoInfoTag()` a dedikované settery včetně `setFirstAired`. Řádek může obsahovat rok/datování zvlášť od samotného titulku, takže v nativním detailu nedochází k jejich duplicitě. Kodi 19 nemá všechny dedikované settery z Kodi 20, proto adaptér v takovém případě jednou předá celý vstup přes `setInfo("video", info)`. Nešlo o živé ověření běhu na Kodi 19.
@@ -36,7 +36,7 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.2.3.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.3/plugin.video.yawspreloaded-2.2.3.zip)** z [release v2.2.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.3) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP nesedávat do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.2.4.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.4/plugin.video.yawspreloaded-2.2.4.zip)** z [release v2.2.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.4) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP nesedávat do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
@@ -65,7 +65,7 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** aktuální stabilní release je `v2.2.3`. Jeho instalační ZIP obsahuje dokončený režim Nocturne, opravu opětovného spuštění po jeho zavření a třířádkový textbox s nativním minimem/maximem a automatickým posouváním delšího popisu. Rezervace výšky dává CTA, ikoně a řadám staticky bezpečné souřadnice bez měření `getHeight()`, Timerů nebo samostatného `59998`; operační drain zůstává výhradně na `59999`. Diagnostika TMDB operací zaznamenává bezpečné doménové chyby a typy příčin bez libovolného textu výjimek a citlivých údajů. Starší release `v2.1.0` Nocturne neobsahoval. Nativní ověření popsaná níže zůstávají vymezena konkrétním izolovaným prostředím; nová omezená geometrie prošla automatizovanými regresními testy, nikoli samostatnou vizuální akceptací v hlavním Microsoft Store profilu.
+**Stav dodání:** aktuální stabilní release je `v2.2.4`. Jeho instalační ZIP obsahuje dokončený režim Nocturne, opravu opětovného spuštění po jeho zavření a třířádkový textbox s nativním minimem/maximem a automatickým posouváním delšího popisu. Celý hero a bloky pod ním jsou o dalších 17 layout pixelů výše s rezerví místem 18/20 pod druhou řadou. Rámeček fokusu používá `Container(<id>).Column`, tedy nativně hlášený viditelný slot po horizontálním posouvání, nikoli absolutní index karty. Nepoužívá se měření `getHeight()`, Timer ani samostatné `59998`; operační drain zůstává výhradně na `59999`. Diagnostika TMDB operací zaznamenává bezpečné doménové chyby a typy příčin bez libovolného textu výjimek a citlivých údajů. Starší release `v2.1.0` Nocturne neobsahoval. Nativní ověření popsaná níže zůstávají vymezena konkrétním izolovaným prostředím; nová geometrie prošla automatizovanými regresními testy a uživatelskými indexovými logy, nikoli samostatnou vizuální akceptací v hlavním Microsoft Store profilu.
 
 **Nocturne je výchozí režim (`ui_mode=1`)**. Alternativní **Classic** lze zvolit v **Nastavení doplňku → Vzhled → Režim rozhraní**. Všechny existující nativní routy a záložky zůstávají dostupné nezávisle na zvoleném režimu.
 
