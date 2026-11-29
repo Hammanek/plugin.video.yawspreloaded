@@ -4,14 +4,14 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Aktuální reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`.
 
-[![Version](https://img.shields.io/badge/verze-2.1.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.2.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.1.0** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.2.0** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, horizontálními řadami, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
 - 🏷️ **Nativní metadata Kodi** – Adaptér `yawsp_app/metadata.py` používá `InfoTagVideo` z `getVideoInfoTag()` a dedikované settery včetně `setFirstAired`. Řádek může obsahovat rok/datování zvlášť od samotného titulku, takže v nativním detailu nedochází k jejich duplicitě. Kodi 19 nemá všechny dedikované settery z Kodi 20, proto adaptér v takovém případě jednou předá celý vstup přes `setInfo("video", info)`. Nešlo o živé ověření běhu na Kodi 19.
@@ -36,7 +36,7 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.1.0.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.1.0/plugin.video.yawspreloaded-2.1.0.zip)** z [release v2.1.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.1.0) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP nesedávat do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.2.0.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.2.0/plugin.video.yawspreloaded-2.2.0.zip)** z [release v2.2.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.2.0) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP nesedávat do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
@@ -65,7 +65,7 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** tento režim je nová funkcionalita zdrojové větve. Starší veřejný instalační ZIP `v2.1.0` odkazovaný výše ji **neobsahuje**. Neoznačujte stávající release za Nocturne instalaci; verze, README a instalační archiv se připraví společně až při samostatně schváleném vydání.
+**Stav dodání:** aktuální stabilní release je `v2.2.0`. Jeho instalační ZIP obsahuje dokončený režim Nocturne. Starší release `v2.1.0` jej neobsahoval. Nativní ověření popsaná níže zůstávají vymezena konkrétním izolovaným prostředím; dokončená akceptace vlastní font sady v hlavním Microsoft Store profilu se netvrdí.
 
 **Nocturne je výchozí režim (`ui_mode=1`)**. Alternativní **Classic** lze zvolit v **Nastavení doplňku → Vzhled → Režim rozhraní**. Všechny existující nativní routy a záložky zůstávají dostupné nezávisle na zvoleném režimu.
 
@@ -121,7 +121,7 @@ Vlastní okno je on-demand `WindowXML` skript po dokončení jediného root dire
 
 ## ⚡ Výkon, snapshoty a úlohy na pozadí
 
-Verze **2.1.0** navazuje na modulární architekturu 2.0.0 a přidává nativní ošetření TMDB životního cyklu, použitelný kompletní fallback a úpravu titulků tak, aby Kodi nezdvojovalo rok/datování. Měření níže rozlišuje počty requestů, I/O a souběžných rezervací od tvrzení o latenci.
+Historická verze **2.1.0** navázala na modulární architekturu 2.0.0 a přidala nativní ošetření TMDB životního cyklu, použitelný kompletní fallback a úpravu titulků tak, aby Kodi nezdvojovalo rok/datování. Měření níže rozlišuje počty requestů, I/O a souběžných rezervací od tvrzení o latenci.
 
 - **TMDB watchlist:** kompletní snapshot je klíčovaný podle **účtu TMDB, typu média, jazyka a verze schématu**, bez tokenů či přihlašovacích údajů. Warm kompatibilní snapshot se vykreslí lokálně s **nulovými account/watchlist HTTP požadavky**; filtrování a globální řazení stále pracují nad celým seznamem. Data mohou být **dočasně zastaralá**, protože obnova na pozadí se projeví až při **pozdějším otevření** (stale-while-revalidate). Při chybějícím, nekompatibilním nebo poškozeném snapshotu cold cesta znovu načte všechny stránky. Uloží se až po úspěchu a validaci **všech stránek**; při chybě vznikne **žádný částečný snapshot** a předchozí kompletní data zůstanou zachována. Změna identity, autentizace a pravidla watched akcí invalidují pouze příslušný rozsah.
 - **Ruční refresh a lokální cache:** řádek **Obnovit** je viditelný i u prázdného watchlistu a otevírá stejnou kategorii s explicitním `refresh=1`. Manuální cesta načte a validuje všechny stránky před uložením. Kategorie **TMDB Watchlist / Místní mezipaměť** vysvětluje, že se právě ukazuje lokální snapshot; po chybě se opět použije poslední platný snapshot, pokud existuje a odpovídá aktuální identitě, a ohlásí se chyba načtení, nikoli částečná nová data. Dokončení manuální cesty nezařazuje duplicitní okamžitý watchlist refresh na pozadí. Běžné teplé otevření si ponechává dříve popsané stale-while-revalidate chování.

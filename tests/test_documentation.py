@@ -261,9 +261,9 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertNotIn("(12958 − 4879) / 12958", self.readme)
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
-    def test_user_readme_distinguishes_current_main_from_the_existing_release(self):
-        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.1\.0`.*neobsahuje.*Nocturne")
-        self.assertIn("vývojovou větev `main`", self.readme)
+    def test_user_readme_marks_current_release_as_nocturne(self):
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.2\.0`.*obsahuje dokončený režim Nocturne")
+        self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
 
@@ -328,8 +328,11 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.1.0")
-        self.assertIn("verze-2.1.0-blue.svg", self.readme)
+        self.assertEqual(addon_version, "2.2.0")
+        self.assertIn("verze-2.2.0-blue.svg", self.readme)
+        self.assertIn("releases/download/v2.2.0/plugin.video.yawspreloaded-2.2.0.zip", self.readme)
+        self.assertIn("release v2.2.0", self.readme)
+        self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
             self.readme,
@@ -384,18 +387,18 @@ class DocumentationContractTests(unittest.TestCase):
             with self.subTest(benchmark=benchmark):
                 self.assertIn(benchmark, self.readme)
 
-    def test_addon_news_is_concise_xml_for_the_2_1_lifecycle_and_ui_release(self):
+    def test_addon_news_is_concise_xml_for_the_2_2_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.1.0")
+        self.assertEqual(addon.get("version"), "2.2.0")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.1.0", "jednotným routerem", "nativní služba", "32", "Objevit",
-            "lokální mezipaměti", "duplicitních roků", "watchlist", "QR",
-            "front", "histori", "Kodi",
+            "2.2.0", "Nocturne", "Moje filmy", "Moje seriály", "vybran",
+            "created_at.desc", "zobrazit vše", "nativní služba", "32",
+            "watchlist", "front", "histori", "Kodi",
         ):
             with self.subTest(phrase=phrase):
                 self.assertRegex(normalized, "(?i)" + re.escape(phrase))
