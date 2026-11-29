@@ -1810,6 +1810,157 @@ class NativeWindowTests(unittest.TestCase):
         primary.assert_not_called()
         self.assertEqual(self.window.screen, "movies")
 
+    def test_native_position_reads_use_kodi_api_not_python_control_attributes(self):
+        class KodiPositionControl(Control):
+            def __getattribute__(self, name):
+                if name == "position":
+                    raise AttributeError("Kodi controls expose getY(), not Python position")
+                return Control.__getattribute__(self, name)
+
+            def setPosition(self, x, y):
+                object.__setattr__(self, "native_y", y)
+
+            def getY(self):
+                return object.__getattribute__(self, "native_y")
+
+        native = create_native_window(Addon(), providers=Providers(), gui=self.xbmcgui)
+        self.addCleanup(native.close_resources)
+        native.initialized = True
+        original_get = native.getControl
+        strict = {}
+
+        def get_control(control_id):
+            if control_id not in (1002, 1003, 1004):
+                return original_get(control_id)
+            if control_id not in strict:
+                strict[control_id] = KodiPositionControl(control_id)
+            return strict[control_id]
+
+        native.getControl = get_control
+        native._reset_rails([Rail(
+            "popular_movies", "Movies", (media_card(1, "Native position"),), status="content",
+        )])
+        self.assertEqual(native.hero.title, "Native position")
+        self.assertEqual(native._grid_offset, 0)
+
+    def test_reopening_current_screen_requests_each_visible_cold_source_once(self):
+        self.window.doModal()
+        for source in ("popular_movies", "popular_shows", "top_rated_movies"):
+            self.assertEqual(self.providers.calls.count(("discover", source)), 1)
+        self.window.onClick(2001)
+        for source in ("popular_movies", "popular_shows", "top_rated_movies"):
+            self.assertEqual(self.providers.calls.count(("discover", source)), 2, source)
+        self.assertNotIn(("discover", "top_rated_shows"), self.providers.calls)
+        self.assertTrue(self.window.controller.rails[3].cards)
+        self.assertTrue(self.window.controller.rails[4].cards)
+
+        self.window.onClick(2002)
+        baseline = self.providers.calls.count(("discover", "top_rated_movies"))
+        self.window.onClick(2002)
+        self.assertEqual(self.providers.calls.count(("discover", "top_rated_movies")), baseline + 1)
+        self.assertTrue(self.window.controller.rails[2].cards)
+
+    def test_unrelated_late_result_does_not_restore_stale_slot_over_new_focus(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        self.window._reset_rails([
+            Rail("popular_movies", "Movies", (media_card(1, "Changed"),), status="content"),
+            Rail("top_rated_movies", "Other", (media_card(2, "A"), media_card(3, "B")), status="content"),
+        ])
+        first = self.window._grid_control_for_target(1, 0)
+        second = self.window._grid_control_for_target(1, 1)
+        self.assertIsNotNone(first)
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second)
+        self.window.setFocusId(first)
+        self.window._begin_nocturne_read(
+            "discovery", ("popular_movies", 0, "Popular"), (0,),
+        )
+        second = self.window._grid_control_for_target(1, 1)
+        self.window.setFocusId(second)
+        self.assertEqual(self.window.hero.title, "B")
+        self.window.onFocus(59999)
+
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (1, 1))
+        self.assertEqual(self.window.hero.title, "B")
+
+    def test_wheel_never_leaves_selected_card_partially_visible(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        for _ in range(8):
+            self.window.onAction(mock.Mock(getId=lambda: 105))
+            focus = self.window.getFocusId()
+            selected = (self.window.controller.section_index, self.window.controller.card_index)
+            self.assertEqual(self.window._grid_renderer.slot_target(focus), selected)
+            self.assertEqual(self.window.getControl(focus).getHeight(), 120)
+            self.assertTrue(all(self.window.getControl(control_id).visible for control_id in range(5401, 5405)))
+
+    def test_wheel_to_status_viewport_restores_an_actionable_retry(self):
+        self.window.initialized = True
+        self.window.screen = "movies"
+        self.window._reset_rails([
+            Rail("popular_movies", "Movies", tuple(
+                media_card(index, "Card {0}".format(index)) for index in range(12)
+            ), status="content"),
+            Rail("popular_shows", "Failed shows", status="error"),
+            Rail("top_rated_movies", "Failed top movies", status="error"),
+            Rail("top_rated_shows", "Failed top shows", status="error"),
+            Rail("broken_four", "Fourth failed collection", status="error"),
+            Rail("broken_five", "Fifth failed collection", status="error"),
+        ])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        self.window._scroll_grid(10000)
+
+        focus = self.window.getFocusId()
+        self.assertIn(focus, range(5650, 5656))
+        target = self.window._grid_renderer.slot_target(focus)
+        self.assertIsNotNone(target)
+        self.assertEqual(self.window.getControl(focus).getHeight(), 120)
+        self.assertEqual(self.window.controller.rails[target[0]].status, "error")
+        retry_key = self.window.controller.rails[target[0]].key
+        self.assertIn(retry_key, ("popular_shows", "top_rated_movies", "top_rated_shows"))
+        self.assertEqual(self.providers.calls.count(("discover", retry_key)), 0)
+        self.window.onClick(focus)
+        self.assertEqual(self.providers.calls.count(("discover", retry_key)), 1)
+        self.assertEqual(self.window.controller.rails[target[0]].status, "content")
+
+    def test_scrollbar_click_and_drag_clamp_offset_without_media_activation(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        selected = self.window.hero
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        maximum = self.window._grid_renderer.max_offset
+        self.assertGreater(maximum, 0)
+
+        def pointer(action_id, y):
+            return mock.Mock(getId=lambda: action_id, getPosX=lambda: 1250, getPosY=lambda: y)
+
+        for action_id, y, expected in ((100, -90, 0), (106, 381, maximum // 2), (106, 2000, maximum)):
+            with self.subTest(pointer_y=y):
+                self.window.setFocusId(5703)
+                self.window.onAction(pointer(action_id, y))
+                if expected == maximum // 2:
+                    self.assertLess(abs(self.window._grid_offset - maximum / 2.0), 2)
+                else:
+                    self.assertEqual(self.window._grid_offset, expected)
+                selected = self.window.hero
+                self.assertIsNotNone(selected)
+                selected_target = (self.window.controller.section_index, self.window.controller.card_index)
+                self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), selected_target)
+                self.assertIs(self.window.controller.rails[selected_target[0]].cards[selected_target[1]], selected)
+                self.assertNotEqual(self.window.getFocusId(), 5703)
+        primary.assert_not_called()
+        self.assertEqual(self.window.screen, "home")
+
     def test_unrelated_grid_read_error_does_not_steal_selected_identity(self):
         self.window.initialized = True
         self.window.screen = "movies"

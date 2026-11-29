@@ -150,6 +150,11 @@ def create_window(
             self._grid_screen = None
             self._grid_offset = 0
             self._grid_requested_sources = set()
+            self._grid_presentation = 0
+            self._presentation_focus_revision = 0
+            self._native_focus_id = None
+            self._grid_pointer_y = None
+            self._grid_dragging = False
             self._grid_renderer = NativeGridRenderer(
                 self.getControl, self._action_layout_family,
                 status_label=self._placeholder_for_rail,
@@ -467,6 +472,8 @@ def create_window(
             if target is None or not 0 <= target[0] < len(self.controller.rails):
                 return False
             section, card = target
+            if target != (self.controller.section_index, self.controller.card_index):
+                self._presentation_focus_revision += 1
             rail = self.controller.rails[section]
             if rail.cards:
                 self._visited_rails.add(rail.key)
@@ -517,7 +524,10 @@ def create_window(
             self._render_rail_controls()
             self._update_hero()
 
-        def _present_rail(self, index, rail, previous_focus, preserve_slot=False, queue_epoch=None):
+        def _present_rail(
+            self, index, rail, previous_focus, preserve_slot=False, queue_epoch=None,
+            focus_revision=None, focused_target=None,
+        ):
             if queue_epoch is not None and queue_epoch != self._queue_epoch:
                 return None
             if rail.status in ("error", "configuration") and not rail.error:
@@ -528,23 +538,49 @@ def create_window(
                 if self.controller.hero is None or self.controller.section_index == index:
                     self.controller.focus(index, position)
                 self._rail_positions[rail.key] = position
-            elif rail.status in ("error", "configuration"):
+            elif rail.status in ("error", "configuration") and (
+                self.controller.hero is None or self.controller.section_index == index
+            ):
                 self.controller.section_index = index
                 self.controller.card_index = 0
             self._synchronize_rail_slots(start=self._visible_start if preserve_slot else None)
             self._render_rail_controls()
             self._update_hero()
             self._focus_after_actions(previous_focus)
-            self._restore_read_focus(previous_focus)
+            if focus_revision is None:
+                focus_revision = self._presentation_focus_revision
+            if focused_target is None:
+                focused_target = self._grid_renderer.slot_target(previous_focus)
+            self._restore_read_focus(previous_focus, focus_revision, focused_target)
+            focus_id = self.getFocusId()
+            selected = (self.controller.section_index, self.controller.card_index)
+            if (
+                focus_id not in self._visible_actions and self.controller.hero is not None
+                and self._grid_renderer.slot_target(focus_id) != selected
+            ):
+                target = self._grid_control_for_target(*selected)
+                if target is not None:
+                    self._active_rail_control = target
+                    self.setFocusId(target)
             self._update_focus_frame(self.getFocusId())
             return rail
 
-        def _restore_read_focus(self, previous_focus):
+        def _restore_read_focus(self, previous_focus, focus_revision=None, focused_target=None):
+            if self.closed or type(previous_focus) is not int:
+                return
+            if focus_revision is None:
+                focus_revision = self._presentation_focus_revision
+            if focus_revision != self._presentation_focus_revision:
+                return
+            if focused_target is not None and (
+                self.getFocusId() != previous_focus
+                or self._grid_renderer.slot_target(previous_focus) != focused_target
+            ):
+                return
             if previous_focus in self._visible_actions:
                 self.setFocusId(previous_focus)
             elif (
-                type(previous_focus) is int
-                and self._rail_control_visible(previous_focus)
+                self._rail_control_visible(previous_focus)
                 and self._rail_has_action(self._grid_renderer.slot_target(previous_focus)[0])
             ):
                 self.setFocusId(previous_focus)
@@ -574,8 +610,11 @@ def create_window(
                 "registration": registration,
                 "lifetime_generation": self._nocturne_generation,
                 "screen": self.screen,
+                "presentation_epoch": self._grid_presentation,
                 "previous": previous,
                 "previous_focus": previous_focus,
+                "focus_revision": self._presentation_focus_revision,
+                "focused_target": focused_target,
                 "preserve_slots": {
                     index: focused_rail == index and focused_target is not None
                     for index in indices
@@ -586,6 +625,7 @@ def create_window(
             self._nocturne_active_intent = intent
             for index in indices:
                 self._show_loading(index)
+            context["focus_revision"] = self._presentation_focus_revision
             if self._operation_coordinator.start(intent):
                 return True
             self._nocturne_read_contexts.pop(intent.sequence, None)
@@ -625,7 +665,10 @@ def create_window(
                 start = display_indices.index(selected) if selected in display_indices else 0
             self._visible_start = min(max(0, start), len(display_indices) - 1)
 
-        def _reset_rails(self, rails, previous=None):
+        def _reset_rails(self, rails, previous=None, preserve_read_epoch=False):
+            if not preserve_read_epoch:
+                self._grid_presentation += 1
+                self._grid_requested_sources.clear()
             previous_focus = self.getFocusId()
             if self._grid_screen != self.screen:
                 self._grid_offset = 0
@@ -846,7 +889,7 @@ def create_window(
             for control_id, (x, y) in positions.items():
                 self.getControl(control_id).setPosition(x, y - offset)
             for control_id, height in heights.items():
-                y = self.getControl(control_id).position[1]
+                y -= offset
                 fully_visible = viewport_top <= y and y + height <= viewport_bottom
                 if control_id == 1002:
                     fully_visible = fully_visible and bool(self._hero_signature and self._hero_signature[1])
@@ -904,17 +947,72 @@ def create_window(
                 source_key = (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key))
                 active = self._nocturne_active_intents.get(presentation_domain("discovery", source_key))
                 context = self._nocturne_read_contexts.get(active.sequence) if active is not None else None
-                if context is not None and context["screen"] == self.screen:
+                if (
+                    context is not None and context["screen"] == self.screen
+                    and context["presentation_epoch"] == self._grid_presentation
+                ):
                     continue
                 self._grid_requested_sources.add(rail.key)
                 self._begin_nocturne_read("discovery", source_key, (section,))
 
-        def _grid_selection_visible(self):
-            selected = (self.controller.section_index, self.controller.card_index)
-            return any(
-                self._grid_renderer.slot_target(control_id) == selected
-                for control_id in self._grid_renderer.visible_card_slots()
+        def _grid_slot_fully_visible(self, control_id):
+            return (
+                self._grid_renderer.slot_target(control_id) is not None
+                and self.getControl(control_id).getHeight() == CARD_ROW_HEIGHT
             )
+
+        def _grid_selection_visible(self):
+            return (
+                self.getFocusId() == self._grid_control_for_target(
+                    self.controller.section_index, self.controller.card_index,
+                )
+                and self._grid_slot_fully_visible(self.getFocusId())
+            )
+
+        def _reconcile_grid_focus(self, delta):
+            selected = (self.controller.section_index, self.controller.card_index)
+            selected_control = self._grid_control_for_target(*selected)
+            if selected_control is not None and not self._grid_slot_fully_visible(selected_control):
+                self._grid_offset = scroll_to_target(
+                    self._grid_document, selected[0], selected[1], self._grid_offset,
+                    self._grid_renderer.viewport_top, self._grid_renderer.viewport_bottom,
+                    self._grid_renderer.bottom_margin,
+                )
+                self._render_rail_controls()
+            selected_control = self._grid_control_for_target(*selected)
+            if self._grid_slot_fully_visible(selected_control) and self._rail_has_action(selected[0]):
+                self._active_rail_control = selected_control
+                if self.getFocusId() != selected_control:
+                    self.setFocusId(selected_control)
+                else:
+                    self._update_focus_frame(selected_control)
+                return
+
+            candidates = [
+                (control_id, self._grid_renderer.slot_target(control_id))
+                for control_id in list(range(5600, 5636)) + list(range(5650, 5656))
+                if self._grid_slot_fully_visible(control_id)
+                and self._rail_has_action(self._grid_renderer.slot_target(control_id)[0])
+            ]
+            if not candidates:
+                self._active_rail_control = None
+                self.setFocusId(2001)
+                return
+            unused_control, target = candidates[0] if delta > 0 else candidates[-1]
+            self._apply_grid_target(self._directional_target(selected, target))
+            indices = self._display_rail_indices()
+            if self.controller.section_index in indices:
+                self._synchronize_rail_slots(start=indices.index(self.controller.section_index))
+            self._render_rail_controls()
+            focus_id = self._grid_control_for_target(
+                self.controller.section_index, self.controller.card_index,
+            )
+            if self._grid_slot_fully_visible(focus_id):
+                self._active_rail_control = focus_id
+                self.setFocusId(focus_id)
+            elif candidates:
+                self._active_rail_control = candidates[0][0]
+                self.setFocusId(candidates[0][0])
 
         def _scroll_grid(self, delta):
             if self._grid_document is None:
@@ -926,25 +1024,34 @@ def create_window(
             )
             self._render_rail_controls()
             if self._active_rail_control is not None and not self._grid_selection_visible():
-                targets = [
-                    self._grid_renderer.slot_target(control_id)
-                    for control_id in self._grid_renderer.visible_card_slots()
-                ]
-                if targets:
-                    selected = self._directional_target(
-                        (self.controller.section_index, self.controller.card_index),
-                        targets[0] if delta > 0 else targets[-1],
-                    )
-                    self._apply_grid_target(selected)
-                    display_indices = self._display_rail_indices()
-                    if self.controller.section_index in display_indices:
-                        self._synchronize_rail_slots(start=display_indices.index(self.controller.section_index))
-                    self._render_rail_controls()
-                    focus_id = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
-                    if focus_id is not None:
-                        self._active_rail_control = focus_id
-                        self.setFocusId(focus_id)
+                self._reconcile_grid_focus(delta)
             return True
+
+        def _scroll_grid_pointer(self, pointer_y):
+            if self._grid_renderer.max_offset > 0 and type(pointer_y) in (int, float):
+                thumb_height = self.getControl(5702).getHeight()
+                travel = max(1, self._grid_renderer.viewport_height - thumb_height)
+                ratio = (
+                    pointer_y - self._grid_renderer.viewport_top - thumb_height / 2.0
+                ) / float(travel)
+                ratio = min(1.0, max(0.0, ratio))
+                self._scroll_grid(
+                    int(round(ratio * self._grid_renderer.max_offset)) - self._grid_offset,
+                )
+            elif self._active_rail_control is not None and not self._grid_selection_visible():
+                self._reconcile_grid_focus(0)
+
+        def _pointer_y(self, action):
+            get_y = getattr(action, "getPosY", None)
+            value = get_y() if callable(get_y) else None
+            if type(value) in (int, float):
+                self._grid_pointer_y = value
+            elif self._grid_pointer_y is None:
+                import xbmc
+                value = xbmc.getInfoLabel("System.Pointer(y)")
+                if type(value) in (int, float):
+                    self._grid_pointer_y = value
+            return self._grid_pointer_y
 
         def _update_focus_frame(self, control_id):
             self._render_rail_controls()
@@ -1561,10 +1668,16 @@ def create_window(
                 self._present_rail(
                     index, rail, context["previous_focus"],
                     context["preserve_slots"].get(index, False),
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
                 )
-            self._reset_rails(self.controller.rails, previous=context["previous"])
+            self._reset_rails(
+                self.controller.rails, previous=context["previous"], preserve_read_epoch=True,
+            )
             self._focus_after_actions(context["previous_focus"])
-            self._restore_read_focus(context["previous_focus"])
+            self._restore_read_focus(
+                context["previous_focus"], context["focus_revision"], context["focused_target"],
+            )
             self._update_focus_frame(self.getFocusId())
             return rails
 
@@ -1578,6 +1691,7 @@ def create_window(
                 or context["lifetime_generation"] != self._nocturne_generation
                 or intent.generation != self._nocturne_source_generations.get(registration)
                 or context["screen"] != self.screen
+                or context["presentation_epoch"] != self._grid_presentation
             ):
                 return False
             payload = outcome.payload_or_symbolic_failure
@@ -1615,6 +1729,8 @@ def create_window(
                 self._present_rail(
                     index, rail, context["previous_focus"],
                     context["preserve_slots"].get(index, False),
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
                 )
                 return True
             if kind in ("seasons", "episodes"):
@@ -1623,7 +1739,11 @@ def create_window(
                     failure = payload
                 else:
                     rail, failure = payload
-                self._present_rail(0, rail, context["previous_focus"])
+                self._present_rail(
+                    0, rail, context["previous_focus"],
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
+                )
                 if rail.status == "error":
                     destination = self.controller.back()
                     self._restore_back(destination)
@@ -1662,6 +1782,8 @@ def create_window(
                     0,
                     Rail(rail.key, source[1], rail.cards + tuple(utilities), status=rail.status, error=rail.error),
                     context["previous_focus"], context["preserve_slots"].get(0, False),
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
                 )
                 return True
             if kind == "webshare_search":
@@ -1680,7 +1802,11 @@ def create_window(
                 else:
                     self.previous_offset = previous_offset
                     self.next_offset = next_offset
-                self._present_rail(0, rail, context["previous_focus"])
+                self._present_rail(
+                    0, rail, context["previous_focus"],
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
+                )
                 if rail.status == "content" and not self.controller.hero:
                     self.getControl(1004).setText(labels.text(30440))
                 self._update_action_buttons()
@@ -1695,6 +1821,8 @@ def create_window(
                 collection = self._present_rail(
                     0, rail, context["previous_focus"],
                     context["preserve_slots"].get(0, False), queue_epoch=epoch,
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
                 )
                 self._refresh_queue_membership(name, collection, epoch)
                 self._update_action_buttons()
@@ -1780,9 +1908,15 @@ def create_window(
             if controlId == NOTIFICATION_CONTROL_ID:
                 self._drain_nocturne_operations()
                 return
+            if controlId != self._native_focus_id:
+                self._native_focus_id = controlId
+                self._presentation_focus_revision += 1
             if 1005 <= controlId <= 1011:
                 self._grid_offset = 0
                 self._render_rail_controls()
+            elif controlId == 5703:
+                self._grid_dragging = True
+                self._update_focus_frame(controlId)
             elif self._grid_renderer.slot_target(controlId) is not None:
                 self._sync_focus(controlId)
             else:
@@ -1792,6 +1926,16 @@ def create_window(
             if self.closed:
                 return
             action_id = action.getId()
+            if action_id == 107:
+                self._pointer_y(action)
+            if action_id == 101:
+                self._grid_dragging = False
+            if (
+                action_id in (100, 106)
+                and (self.getFocusId() == 5703 or action_id == 106 and self._grid_dragging)
+            ):
+                self._scroll_grid_pointer(self._pointer_y(action))
+                return
             if action_id in (5, 6, 104, 105):
                 if action_id in (104, 105):
                     delta = CARD_ROW_HEIGHT + BLOCK_GAP
@@ -1849,6 +1993,9 @@ def create_window(
         def _handle_click(self, controlId):
             if self.closed:
                 return
+            if controlId == 5703:
+                self._scroll_grid_pointer(self._grid_pointer_y)
+                return True
             if controlId in _NAVIGATION:
                 self._native_select_control = None
                 target = _NAVIGATION[controlId]
