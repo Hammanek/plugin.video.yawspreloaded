@@ -1,7 +1,9 @@
 """Opt-in Netflix launcher and process-scoped GUI reentry protection."""
 
 from contextlib import contextmanager
+import ntpath
 import os
+import posixpath
 import re
 import uuid
 
@@ -41,7 +43,9 @@ def next_lifecycle_action(value, now_ms):
 def launch_command(addon_path, script_name="netflix_home.py", activation_id=None):
     if not isinstance(script_name, str) or not _SCRIPT_NAME.fullmatch(script_name):
         raise ValueError("Netflix launcher accepts a local script basename only")
-    path = os.path.join(os.fspath(addon_path), script_name)
+    addon_path = os.fspath(addon_path)
+    path_module = ntpath if "\\" in addon_path else posixpath
+    path = path_module.join(addon_path, script_name)
     if activation_id is not None:
         if not isinstance(activation_id, str) or not _ACTIVATION_ID.fullmatch(activation_id):
             raise ValueError("Netflix activation identity must be a safe local token")

@@ -73,7 +73,8 @@ class FontScopeTests(unittest.TestCase):
     def scope(self, **kwargs):
         return NocturneFontScope(
             self.addon, kodi=self.kodi, skin_path=self.skin,
-            windir=kwargs.pop("windir", self.root), **kwargs
+            windir=kwargs.pop("windir", self.root),
+            platform_name=kwargs.pop("platform_name", "nt"), **kwargs
         )
 
     def test_kodi_21_relative_estuary_path_resolves_via_xbmcvfs(self):
@@ -87,7 +88,7 @@ class FontScopeTests(unittest.TestCase):
         vfs = mock.Mock()
         vfs.translatePath.return_value = str(self.skin)
         with mock.patch.dict(sys.modules, {"xbmcvfs": vfs}):
-            with NocturneFontScope(self.addon, kodi=self.kodi, windir=self.root) as scope:
+            with NocturneFontScope(self.addon, kodi=self.kodi, windir=self.root, platform_name="nt") as scope:
                 self.assertEqual(scope.layout_filename, "NetflixFontsetHome.xml")
                 self.assertTrue(self.skin_xml.is_file())
         self.assertEqual(self.kodi.font, "Default")
