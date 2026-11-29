@@ -257,8 +257,8 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("f1892bb", self.readme)
         self.assertIn("249 shodných řádků z 12 958", self.readme)
         self.assertIn("1,92 %", self.readme)
-        self.assertIn("62,35 %", self.readme)
-        self.assertIn("(12958 − 4879) / 12958", self.readme)
+        self.assertNotIn("62,35 %", self.readme)
+        self.assertNotIn("(12958 − 4879) / 12958", self.readme)
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
     def test_user_readme_distinguishes_current_main_from_the_existing_release(self):
@@ -276,8 +276,8 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("62,35 %", comparison)
         self.assertNotIn("Aktuální fyzické Python/XML řádky", comparison)
         self.assertNotIn("Blanks/comments included", comparison)
-        self.assertIn("orientační podíl zachování", self.readme)
-        self.assertIn("12 958 neprázdných nekomentářových aktuálních řádků", self.readme)
+        self.assertNotIn("orientační podíl zachování", self.readme)
+        self.assertNotIn("12 958 neprázdných nekomentářových aktuálních řádků", self.readme)
 
     def test_user_readme_retains_original_project_credit_and_license(self):
         self.assertIn("YAWsP od autora cache", self.readme)

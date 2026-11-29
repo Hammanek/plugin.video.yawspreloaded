@@ -103,7 +103,7 @@ Přímé řádkové porovnání s poslední verzí v dochovaném zrcadle původn
 
 Původní repozitář **[cache-sk/plugin.video.yawsp](https://github.com/cache-sk/plugin.video.yawsp)** už není veřejně dostupný. Pro srovnání byla použita historie zachovaná v **[Tigi-avio/plugin.video.yawsp](https://github.com/Tigi-avio/plugin.video.yawsp)**, konkrétně commit `f1892bb` z 6. 12. 2022. Původ autora a původní odkaz potvrzuje [oznámení na XBMC-Kodi.cz](https://www.xbmc-kodi.cz/prispevek-yet-another-webshare-plugin).
 
-Pro odlišení dvou pohledů: oproti dřívějšímu veřejnému stavu **`Hammanek/main`** vychází **orientační podíl zachování 62,35 %**. Je spočten jako `(12958 − 4879) / 12958`: jmenovatelem je **12 958 neprázdných nekomentářových aktuálních řádků** a odečítají se všechny přidané řádky podle `git diff --numstat`. Kombinace filtrovaného a nefiltrovaného počítání dává srovnávací odhad, nikoli přesnou stopu původu fyzických řádků. Toto druhé číslo **není** podíl kódu původního `cache-sk` repozitáře. Podrobnou metodiku a přesné vstupy uvádí [technický záznam měření](docs/verification/2026-11-29-code-origin.md).
+Podrobnou metodiku tohoto porovnání a přesné vstupy uvádí [technický záznam měření](docs/verification/2026-11-29-code-origin.md).
 
 ## Podpora a licence
 
