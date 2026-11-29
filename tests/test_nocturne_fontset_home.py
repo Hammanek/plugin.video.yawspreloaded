@@ -177,13 +177,30 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertEqual(link.findtext("textcolor"), "FFF6F6F7")
                     self.assertEqual(link.findtext("shadowcolor"), "FF101014")
 
-    def test_more_links_start_hidden_until_renderer_binds_categories(self):
+    def test_more_links_leave_initial_visibility_to_runtime_binding(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):
                 root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
                 for identifier in range(5301, 5307):
                     link = root.find(".//control[@id='{0}']".format(identifier))
-                    self.assertEqual(link.findtext("visible"), "false")
+                    self.assertIsNone(link.find("visible"))
+
+    def test_dynamic_grid_controls_do_not_use_permanent_skin_hidden(self):
+        identifiers = (
+            set(range(5301, 5307)) | set(range(5401, 5405))
+            | set(range(5500, 5536)) | set(range(5550, 5586)) | set(range(5600, 5636))
+            | set(range(5650, 5656)) | set(range(5660, 5666)) | set(range(5701, 5704))
+        )
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
+                permanently_hidden = []
+                for identifier in sorted(identifiers):
+                    control = root.find(".//control[@id='{0}']".format(identifier))
+                    self.assertIsNotNone(control, identifier)
+                    if control.findtext("visible") == "false":
+                        permanently_hidden.append(identifier)
+                self.assertEqual([], permanently_hidden, "Kodi 21 cannot reveal XML-static hidden controls through Python setVisible(True)")
 
     def test_fontset_layout_has_no_custom_glyph_slots(self):
         paired = ET.parse(str(ROOT / "resources/skins/default/720p/NetflixFontsetHome.xml")).getroot()
