@@ -6,6 +6,7 @@ from yawsp_app.nocturne_grid import clamp_scroll, max_scroll, visible_blocks
 MAX_VISIBLE_ROWS = 6
 CARD_COLUMNS = 6
 CARD_SLOT_COUNT = MAX_VISIBLE_ROWS * CARD_COLUMNS
+FILE_SLOT_COUNT = 12
 _CARD_X = (32, 236, 441, 645, 849, 1054)
 _EMPTY_POSTER = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/poster-empty.png"
 
@@ -20,6 +21,7 @@ class NativeGridRenderer:
         self.status_label = status_label or (lambda rail: rail.error or "")
         self.show_more = show_more or (lambda key: False)
         self._slot_targets = {}
+        self._slot_heights = {}
         self._more_targets = {}
         self._card_slots = ()
         self.scroll_offset = 0
@@ -50,17 +52,23 @@ class NativeGridRenderer:
             control.setVisible(False)
             control.setLabel("")
             control.setPosition(32, -120)
+        for control_id in range(5800, 5800 + FILE_SLOT_COUNT):
+            control = self._get_control(control_id)
+            control.setVisible(False)
+            control.setLabel("")
+            control.setLabel2("")
+            control.setPosition(32, -56)
         for control_id in range(5301, 5307):
             self._get_control(control_id).setVisible(False)
         for control_id in range(5401, 5405):
             self._get_control(control_id).setVisible(False)
 
-    def _frame(self, x, top, card_width=194):
+    def _frame(self, x, top, card_width=194, card_height=120):
         for control_id, (dx, dy, width, height) in {
             5401: (2, 0, card_width - 4, 2),
-            5402: (2, 118, card_width - 4, 2),
-            5403: (0, 0, 2, 120),
-            5404: (card_width - 2, 0, 2, 120),
+            5402: (2, card_height - 2, card_width - 4, 2),
+            5403: (0, 0, 2, card_height),
+            5404: (card_width - 2, 0, 2, card_height),
         }.items():
             control = self._get_control(control_id)
             control.setPosition(x + dx, top + dy)
@@ -73,9 +81,11 @@ class NativeGridRenderer:
         self.scroll_offset = offset
         self.max_offset = max_scroll(document, self.viewport_bottom, self.bottom_margin)
         self._slot_targets = {}
+        self._slot_heights = {}
         self._more_targets = {}
         self._hide_cards()
         card_slots = []
+        file_slots = []
         heading_slot = 0
         status_slot = 0
         placements = visible_blocks(document, offset, self.viewport_top, self.viewport_bottom)
@@ -110,9 +120,32 @@ class NativeGridRenderer:
                 control.setVisible(True)
                 status_id = 5650 + status_slot
                 self._slot_targets[status_id] = (block.section, 0)
+                self._slot_heights[status_id] = block.height
                 if selected == (block.section, 0) and focus_id == status_id and placement.height == 120:
                     self._frame(32, placement.top, 1216)
                 status_slot += 1
+                continue
+            if block.kind == "file_row":
+                if len(file_slots) >= FILE_SLOT_COUNT or not block.card_indices:
+                    continue
+                card_index = block.card_indices[0]
+                if card_index >= len(rail.cards):
+                    continue
+                slot = len(file_slots)
+                card = rail.cards[card_index]
+                button = self._get_control(5800 + slot)
+                button.setPosition(32, placement.top)
+                button.setWidth(1216)
+                button.setHeight(placement.height)
+                button.setLabel(card.original_title)
+                button.setLabel2(card.size_label)
+                button.setVisible(True)
+                button_id = 5800 + slot
+                self._slot_targets[button_id] = (block.section, card_index)
+                self._slot_heights[button_id] = block.height
+                file_slots.append(button_id)
+                if selected == (block.section, card_index) and placement.height == block.height:
+                    self._frame(32, placement.top, 1216, block.height)
                 continue
             if block.kind != "cards":
                 continue
@@ -138,6 +171,7 @@ class NativeGridRenderer:
                 button.setVisible(True)
                 button_id = 5600 + slot
                 self._slot_targets[button_id] = (block.section, card_index)
+                self._slot_heights[button_id] = block.height
                 card_slots.append(button_id)
                 if selected == (block.section, card_index) and placement.height == 120:
                     self._frame(x, placement.top)
@@ -146,6 +180,9 @@ class NativeGridRenderer:
 
     def slot_target(self, control_id):
         return self._slot_targets.get(control_id)
+
+    def slot_height(self, control_id):
+        return self._slot_heights.get(control_id)
 
     def more_target(self, control_id):
         return self._more_targets.get(control_id)

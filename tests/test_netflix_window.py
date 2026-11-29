@@ -123,6 +123,7 @@ class Control:
         self.control_id, self.items, self.selected = control_id, [], -1
         self.width, self.height = 100, 20
         self.label, self.image, self.visible, self.enabled = "", "", True, True
+        self.label2 = ""
         self.textcolor = None
 
     def reset(self):
@@ -163,6 +164,9 @@ class Control:
             self.textcolor = kwargs["textColor"]
         if "focusedColor" in kwargs:
             self.focusedcolor = kwargs["focusedColor"]
+
+    def setLabel2(self, value):
+        self.label2 = value
 
     def setImage(self, value, *args):
         self.image = value

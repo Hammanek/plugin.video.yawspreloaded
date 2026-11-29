@@ -202,6 +202,21 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                         permanently_hidden.append(identifier)
                 self.assertEqual([], permanently_hidden, "Kodi 21 cannot reveal XML-static hidden controls through Python setVisible(True)")
 
+    def test_file_row_pool_has_no_permanent_skin_hidden(self):
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
+                for identifier in range(5800, 5812):
+                    control = root.find(".//control[@id='{0}']".format(identifier))
+                    self.assertIsNotNone(control, identifier)
+                    self.assertEqual(control.get("type"), "button")
+                    self.assertIsNone(control.find("visible"))
+                    self.assertEqual(control.findtext("posx"), "32")
+                    self.assertEqual(control.findtext("width"), "1216")
+                    self.assertEqual(control.findtext("height"), "56")
+                    self.assertEqual(control.findtext("align"), "left")
+                    self.assertEqual(control.findtext("aligny"), "center")
+
     def test_fontset_layout_has_no_custom_glyph_slots(self):
         paired = ET.parse(str(ROOT / "resources/skins/default/720p/NetflixFontsetHome.xml")).getroot()
         for offset in range(64):

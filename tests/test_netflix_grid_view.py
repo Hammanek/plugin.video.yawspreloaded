@@ -1,3 +1,4 @@
+from dataclasses import replace
 import unittest
 
 from tests.test_nocturne_grid import card
@@ -73,6 +74,56 @@ class NativeGridRendererTests(unittest.TestCase):
         self.assertEqual(self.controls[5301].position, (1120, 236))
         self.assertEqual(self.renderer.more_target(5301), 0)
         self.assertTrue(self.controls[5301].visible)
+
+    def test_file_rows_use_full_name_and_right_aligned_size(self):
+        filename = "Příliš žluťoučký kůň 😀 … " * 18 + "1080p.CZ.mkv"
+        file = replace(
+            card(1), media="file", title=filename + " (1.00GB)",
+            original_title=filename, size_label="1.00GB",
+        )
+        rails = (Rail("files", "Files", (file,)),)
+
+        self.renderer.render(
+            build_grid_document(rails, 391, file_rows=True), rails, 0, (0, 0), 5800,
+        )
+
+        button = self.controls[5800]
+        self.assertEqual(button.label, filename)
+        self.assertEqual(button.label2, "1.00GB")
+        self.assertEqual(button.position, (32, 423))
+        self.assertEqual((button.getWidth(), button.getHeight()), (1216, 56))
+        self.assertEqual(self.renderer.slot_target(5800), (0, 0))
+        self.assertEqual(self.renderer.slot_height(5800), 56)
+        self.assertFalse(self.controls[5500].visible)
+        self.assertFalse(self.controls[5550].visible)
+        self.assertFalse(self.controls[5600].visible)
+
+    def test_file_row_pool_is_bounded_and_identity_follows_current_block(self):
+        rails = (Rail("files", "Files", tuple(
+            replace(
+                card(index), media="file", title="File {0}".format(index),
+                original_title="File {0}".format(index), size_label="1B",
+            ) for index in range(40)
+        )),)
+        document = build_grid_document(rails, 391, file_rows=True)
+        self.renderer.render(document, rails, 0, (0, 0), 5800)
+        self.assertEqual(self.renderer.slot_target(5800), (0, 0))
+
+        self.renderer.render(document, rails, 1137, (0, 20), 5800)
+
+        visible = [identifier for identifier in range(5800, 5812) if self.controls[identifier].visible]
+        self.assertEqual(len(visible), 10)
+        self.assertEqual(len({self.renderer.slot_target(identifier) for identifier in visible}), len(visible))
+        self.assertEqual(self.renderer.slot_target(5800), (0, 11))
+        for identifier in visible:
+            section, index = self.renderer.slot_target(identifier)
+            self.assertEqual(section, 0)
+            self.assertGreaterEqual(index, 11)
+            self.assertLessEqual(index, 20)
+            self.assertEqual(self.controls[identifier].label, "File {0}".format(index))
+            self.assertEqual(self.controls[identifier].label2, "1B")
+        for identifier in range(5800 + len(visible), 5812):
+            self.assertIsNone(self.renderer.slot_target(identifier))
 
     def test_scrollbar_stays_inside_family_viewports(self):
         for family, bottom in (("default", 702), ("nocturne", 700)):
