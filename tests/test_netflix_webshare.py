@@ -808,10 +808,20 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window._grid_offset, offset_before_pages)
         self.assertIn(self.window.getFocusId(), range(5800, 5812))
         expected_detail = self.window.controller.hero
+        real_set_focus = self.window.setFocusId
 
+        def reject_invisible_cta_focus(control_id):
+            if control_id == 1005 and not self.window.getControl(control_id).visible:
+                return
+            real_set_focus(control_id)
+
+        self.window.setFocusId = reject_invisible_cta_focus
         self.window.onAction(mock.Mock(getId=lambda: 7))
         self.assertEqual(self.window.screen, "detail")
         self.assertEqual(self.window.detail_card.media_id, expected_detail.media_id)
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertTrue(self.window.getControl(1005).visible)
+        self.assertEqual(self.window._grid_offset, 0)
         self.assertFalse(self.window.closed)
         self.window.onAction(mock.Mock(getId=lambda: 92))
         self.window.setFocusId(5703)

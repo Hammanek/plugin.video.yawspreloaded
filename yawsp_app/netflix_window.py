@@ -1696,8 +1696,9 @@ def create_window(
             self._push_screen("detail", origin_rails)
             self.controller.focus(origin_section, origin_index)
             # Detail retains the exact immutable origin rails on both stacks.
-            # Rebind their visible native slot contents now; ordinary Back will
-            # restore the same identities through the controller/history path.
+            # Its own hero starts exposed at the top; the origin scroll remains
+            # in presentation history and ordinary Back restores it verbatim.
+            self._grid_offset = 0
             self._synchronize_rail_slots(start=origin_start)
             self._render_rail_controls()
             self.controller.activate()
