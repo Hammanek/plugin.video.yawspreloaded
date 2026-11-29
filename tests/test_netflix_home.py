@@ -253,6 +253,151 @@ class ActivationFenceTests(unittest.TestCase):
         self.assertEqual(resources, ["closed"])
         mocked_xbmc.executebuiltin.assert_called_once_with("Container.Update(" + destination + ")")
 
+class PlaybackResumeTests(ActivationFenceTests):
+    def setUp(self):
+        super().setUp()
+        self.destination = "plugin://plugin.video.yawspreloaded/?action=play&ident=file-1&name=Example"
+        self.builtin = mock.Mock()
+        self.events = []
+
+        outer = self
+
+        class Scope:
+            layout_filename = "NetflixFontsetHome.xml"
+
+            def __enter__(self):
+                outer.events.append("font_enter")
+                return self
+
+            def __exit__(self, *args):
+                outer.events.append("font_restore")
+                return False
+
+        self.scope = Scope()
+
+    def run_windows(self, destinations, outcomes):
+        snapshots = [object() for unused in destinations]
+        self.snapshots = snapshots
+        self.windows = []
+        self.factory_snapshots = []
+
+        outer = self
+
+        class Window:
+            def __init__(self, index):
+                self.index = index
+                self.destination = destinations[index]
+                self.closed = 0
+                self.snapshot_calls = 0
+
+            def doModal(self):
+                outer.events.append("modal-{0}".format(self.index))
+
+            def capture_presentation_snapshot(self):
+                self.snapshot_calls += 1
+                return snapshots[self.index]
+
+            def close_resources(self):
+                self.closed += 1
+                outer.events.append("close-{0}".format(self.index))
+
+        def factory(addon, **kwargs):
+            index = len(self.windows)
+            self.factory_snapshots.append(kwargs.get("presentation_snapshot"))
+            outer.events.append("factory-{0}".format(index))
+            window = Window(index)
+            self.windows.append(window)
+            return window
+
+        operations = iter(outcomes)
+
+        def waiter(destination, start_playback):
+            outer.events.append(("wait", self.properties.value))
+            start_playback(destination)
+            outcome = next(operations)
+            outer.events.append(outcome)
+            return outcome
+
+        with mock.patch.dict("sys.modules", {"xbmc": self.builtin}):
+            result = netflix_home.run(
+                addon=self.addon, properties=self.properties,
+                window_factory=factory, activation_id="a", lock_factory=self.lock,
+                fontset_scope=self.scope, playback_waiter=waiter,
+            )
+        return result
+
+    def test_owned_playback_restores_snapshot_then_publishes_one_exit(self):
+        result = self.run_windows([self.destination, None], ["restore"])
+
+        self.assertEqual(result, self.destination)
+        self.assertEqual(len(self.windows), 2)
+        self.assertIs(self.windows[1].snapshot_calls, 0)
+        self.assertEqual([window.closed for window in self.windows], [1, 1])
+        self.assertEqual(self.windows[0].snapshot_calls, 1)
+        self.assertIs(self.windows[1].destination, None)
+        self.assertIsNone(self.factory_snapshots[0])
+        self.assertIs(self.factory_snapshots[1], self.snapshots[0])
+        self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + self.destination + ")")
+        self.assertEqual(self.properties.value, "exited")
+        self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
+        self.assertEqual(self.events[-2:], ["close-1", "font_restore"])
+        self.assertLess(self.events.index("restore"), self.events.index("factory-1"))
+
+    def test_failed_start_abort_and_non_owned_destination_exit_without_restore(self):
+        for outcome in ("exit", "exit"):
+            with self.subTest(outcome=outcome):
+                self.setUp()
+                result = self.run_windows([self.destination], [outcome])
+                self.assertEqual(result, self.destination)
+                self.assertEqual(len(self.windows), 1)
+                self.assertEqual(self.windows[0].closed, 1)
+                self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + self.destination + ")")
+
+        self.setUp()
+        non_owned = "plugin://plugin.video.yawspreloaded/?action=download&ident=file-1"
+        result = self.run_windows([non_owned], [])
+        self.assertEqual(result, non_owned)
+        self.assertEqual(len(self.windows), 1)
+        self.assertEqual(self.windows[0].snapshot_calls, 0)
+        self.builtin.executebuiltin.assert_called_once_with("Container.Update(" + non_owned + ")")
+
+        self.properties.value = "running:a"
+        self.builtin.executebuiltin.reset_mock()
+        self.factory_snapshots = []
+        with mock.patch.dict("sys.modules", {"xbmc": self.builtin}):
+            result = netflix_home.run(
+                addon=self.addon, properties=self.properties,
+                window_factory=lambda addon, **kwargs: self.factory_snapshots.append(kwargs),
+                activation_id="a", lock_factory=self.lock,
+                playback_waiter=lambda destination, start: "restore",
+            )
+        self.assertIsNone(result)
+        self.assertEqual(self.factory_snapshots, [])
+        self.builtin.executebuiltin.assert_not_called()
+
+    def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):
+        result = self.run_windows(
+            [self.destination, self.destination, None], ["restore", "restore"],
+        )
+        self.assertEqual(result, self.destination)
+        self.assertEqual([window.snapshot_calls for window in self.windows], [1, 1, 0])
+        self.assertEqual(self.windows[2].destination, None)
+        self.assertIs(self.factory_snapshots[1], self.snapshots[0])
+        self.assertIs(self.factory_snapshots[2], self.snapshots[1])
+        self.assertEqual(self.builtin.executebuiltin.call_count, 2)
+        self.assertEqual(self.events.count("font_enter"), 3)
+        self.assertEqual(self.events.count("font_restore"), 3)
+        self.assertLess(self.events.index("font_restore"), self.events.index(("wait", "running:a")))
+        for index in (1, 2):
+            self.assertLess(
+                self.events.index("close-{0}".format(index - 1)),
+                self.events.index(("wait", "running:a"), self.events.index("factory-{0}".format(index - 1))),
+            )
+        self.assertEqual(self.properties.value, "exited")
+        self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
+
+
+class LauncherCompatibilityTests(unittest.TestCase):
     def test_launcher_passes_activation_id_to_script(self):
         self.assertEqual(
             launch_command("C:\\Kodi Addons", activation_id="a"),

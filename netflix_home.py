@@ -44,16 +44,30 @@ def _publish_exit(properties, activation_id, profile, lock_factory):
             properties.setProperty(LIFECYCLE_PROPERTY, "exited")
 
 
-def _accepts_layout_filename(factory):
+def _accepts_keyword(factory, name):
     try:
         parameters = inspect.signature(factory).parameters.values()
     except (TypeError, ValueError):
         return False
     return any(
-        parameter.kind == inspect.Parameter.VAR_KEYWORD
-        or parameter.name == "layout_filename"
+        parameter.kind == inspect.Parameter.VAR_KEYWORD or parameter.name == name
         for parameter in parameters
     )
+
+
+def _accepts_layout_filename(factory):
+    return _accepts_keyword(factory, "layout_filename")
+
+
+def _create_window(factory, addon, scope, default_factory, snapshot=None):
+    kwargs = {}
+    if default_factory or _accepts_layout_filename(factory):
+        kwargs["layout_filename"] = scope.layout_filename
+    if snapshot is not None and (
+        default_factory or _accepts_keyword(factory, "presentation_snapshot")
+    ):
+        kwargs["presentation_snapshot"] = snapshot
+    return factory(addon, **kwargs)
 
 
 def _destination_builtin_name(destination, addon_id=ADDON_ID):
@@ -69,8 +83,11 @@ def _destination_builtin_name(destination, addon_id=ADDON_ID):
     return "Container.Update"
 
 
-def run(addon=None, window_factory=None, properties=None, activation_id=None, lock_factory=None, fontset_scope=None):
-    """Claim one activation before constructing GUI and publish only its owned exit."""
+def run(
+    addon=None, window_factory=None, properties=None, activation_id=None,
+    lock_factory=None, fontset_scope=None, playback_waiter=None,
+):
+    """Own one activation across initial presentation, playback and any restore."""
     if properties is None:
         import xbmcgui
         properties = xbmcgui.Window(10000)
@@ -90,25 +107,52 @@ def run(addon=None, window_factory=None, properties=None, activation_id=None, lo
             from yawsp_app.netflix_window import create_window
             window_factory = create_window
         scope = fontset_scope if fontset_scope is not None else NocturneFontScope(addon)
-        with scope:
+        resume_factory = default_factory or _accepts_keyword(window_factory, "presentation_snapshot")
+        resume_snapshot = None
+        last_destination = None
+        while True:
             window = None
-            try:
-                if default_factory or _accepts_layout_filename(window_factory):
-                    window = window_factory(addon, layout_filename=scope.layout_filename)
-                else:
-                    window = window_factory(addon)
-                window.doModal()
-                destination = getattr(window, "destination", None)
-                if destination:
+            snapshot = None
+            with scope:
+                try:
+                    window = _create_window(
+                        window_factory, addon, scope, default_factory, resume_snapshot,
+                    )
+                    window.doModal()
+                    destination = getattr(window, "destination", None)
+                    owned_play = _destination_builtin_name(destination) == "PlayMedia"
+                    if destination and owned_play and resume_factory:
+                        capture = getattr(window, "capture_presentation_snapshot", None)
+                        if callable(capture):
+                            snapshot = capture()
+                finally:
+                    if window is not None and hasattr(window, "close_resources"):
+                        try:
+                            window.close_resources()
+                        except Exception:
+                            _LOGGER.exception("Unable to close Nocturne resources")
+
+            if not destination:
+                break
+            last_destination = destination
+            if owned_play and snapshot is not None:
+                if playback_waiter is None:
+                    from yawsp_app.nocturne_playback import wait_for_playback_return
+                    playback_waiter = wait_for_playback_return
+
+                def start_playback(target):
                     import xbmc
-                    xbmc.executebuiltin("{0}({1})".format(_destination_builtin_name(destination), destination))
-                return destination
-            finally:
-                if window is not None and hasattr(window, "close_resources"):
-                    try:
-                        window.close_resources()
-                    except Exception:
-                        _LOGGER.exception("Unable to close Nocturne resources")
+                    xbmc.executebuiltin("PlayMedia({0})".format(target))
+
+                outcome = playback_waiter(destination, start_playback)
+                if outcome == "restore":
+                    resume_snapshot = snapshot
+                    continue
+            else:
+                import xbmc
+                xbmc.executebuiltin("{0}({1})".format(_destination_builtin_name(destination), destination))
+            break
+        return last_destination
     finally:
         if legacy:
             properties.setProperty(LIFECYCLE_PROPERTY, "exited")
