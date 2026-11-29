@@ -144,9 +144,9 @@ def measure_action(layout_family, label, legacy_width, primary=False, play_icon=
     extent = lookup[layout_family].get(label)
     offset = PRIMARY_TEXT_OFFSET_X if primary else 0
     left = PRIMARY_TEXT_OFFSET_X if primary else ACTION_HORIZONTAL_PADDING
-    # With no XML textwidth, native ControlButton reserves the left-aligned
-    # origin on both sides. A final real-route capture rejected width-30-14.
-    right = PRIMARY_TEXT_OFFSET_X if primary else ACTION_HORIZONTAL_PADDING
+    # The primary left origin reserves its native text/icon region. Its right
+    # side uses the standard action padding instead of duplicating that reserve.
+    right = ACTION_HORIZONTAL_PADDING
     # Native auto-width calibration (native-auto-20261128-007) independently
     # measured 161/174 for Nocturne/Default Webshare: one boundary unit above
     # ink+2*origin. This is measured renderer boundary slack, not a glyph guess.

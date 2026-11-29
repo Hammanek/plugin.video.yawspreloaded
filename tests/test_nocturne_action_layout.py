@@ -12,11 +12,11 @@ class NativeCalibratedActionLayoutTests(unittest.TestCase):
         # Webshare: 150 px / 1.5 -> 100 units. Native XML primary offset is 30.
         self.assertEqual(
             measure_action("nocturne", "Přehrát", 149, primary=True, play_icon=True),
-            (101, 40, 30),
+            (85, 40, 30),
         )
         self.assertEqual(
             measure_action("nocturne", "Najít na Webshare", 149, primary=True),
-            (161, 100, 30),
+            (145, 100, 30),
         )
 
     def test_centered_secondary_uses_full_measured_region_and_padding(self):
@@ -30,12 +30,18 @@ class NativeCalibratedActionLayoutTests(unittest.TestCase):
         # Default cs Play: 67 px / 1.5 -> 45, not the Nocturne value 40.
         self.assertEqual(
             measure_action("default", "Přehrát", 149, primary=True, play_icon=True),
-            (107, 45, 30),
+            (91, 45, 30),
         )
+
+    def test_compact_primary_padding_does_not_change_secondary_actions(self):
+        self.assertEqual(measure_action("default", "Informace o souboru", 174), (157, 129, 0))
+        self.assertEqual(measure_action("nocturne", "Informace o souboru", 174), (142, 114, 0))
+        unknown = "A future unmeasured translation"
+        self.assertEqual(measure_action("nocturne", unknown, 174), (174, 146, 0))
 
     def test_unknown_label_uses_complete_legacy_role_width_not_character_estimate(self):
         unknown = "A future translation with an unmeasured width"
-        self.assertEqual(measure_action("nocturne", unknown, 149, primary=True), (149, 89, 30))
+        self.assertEqual(measure_action("nocturne", unknown, 149, primary=True), (149, 105, 30))
         self.assertEqual(measure_action("nocturne", unknown, 174), (174, 146, 0))
 
     def test_positions_accumulate_only_visible_actions_in_native_order(self):
@@ -48,10 +54,10 @@ class NativeCalibratedActionLayoutTests(unittest.TestCase):
         # No fixed textwidth means a left-aligned primary reserves its native
         # 30-unit origin on both sides. Obnovit extent is 44; hidden 1007 is 0.
         widths, text_widths, offsets, positions = layout_actions("nocturne", actions)
-        self.assertEqual(widths, {1005: 101, 1006: 142, 1008: 72})
+        self.assertEqual(widths, {1005: 85, 1006: 142, 1008: 72})
         self.assertEqual(text_widths, {1005: 40, 1006: 114, 1008: 44})
         self.assertEqual(offsets, {1005: 30, 1006: 0, 1008: 0})
-        self.assertEqual(positions, {1005: (32, 329), 1006: (139, 329), 1008: (287, 329)})
+        self.assertEqual(positions, {1005: (32, 329), 1006: (123, 329), 1008: (271, 329)})
         for left, right in ((1005, 1006), (1006, 1008)):
             self.assertEqual(positions[right][0], positions[left][0] + widths[left] + 6)
 

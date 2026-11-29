@@ -1061,7 +1061,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onFocus(5002)
         self.window.onClick(5002)
         self.assertEqual(self.window.getControl(1005).label, "Zobrazit sezóny")
-        self.assertEqual(self.window.getControl(1005).getWidth(), 159)
+        self.assertEqual(self.window.getControl(1005).getWidth(), 143)
         self.window.onClick(1005)
         self.assertEqual(self.window.screen, "seasons")
 
@@ -1069,7 +1069,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.window.onClick(2004)
         self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1008, 1009])
-        for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1008, 573), (1009, 656)):
+        for control_id, expected_x in ((1005, 32), (1006, 197), (1007, 377), (1008, 557), (1009, 640)):
             self.assertEqual(self.window.getControl(control_id).position, (expected_x, 335))
         self.window.setFocusId(1005)
         for control_id in (1006, 1007, 1008, 1009):
@@ -1099,7 +1099,7 @@ class NativeWindowTests(unittest.TestCase):
     def test_movie_actions_keep_their_existing_primary_to_trailer_order(self):
         self.window.doModal()
         self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
-        for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1009, 573)):
+        for control_id, expected_x in ((1005, 32), (1006, 197), (1007, 377), (1009, 557)):
             self.assertEqual(self.window.getControl(control_id).position, (expected_x, 335))
 
     def test_show_opens_seasons_then_canonical_episode_search(self):
@@ -3192,10 +3192,10 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(len(result), 8)
         signature, labels, visibility, actions, widths, text_widths, offsets, positions = result
         self.assertEqual(actions, [1005, 1006, 1007, 1009])
-        self.assertEqual(widths, {1005: 175, 1006: 174, 1007: 174, 1008: 77, 1009: 69, 1010: 150, 1011: 140})
+        self.assertEqual(widths, {1005: 159, 1006: 174, 1007: 174, 1008: 77, 1009: 69, 1010: 150, 1011: 140})
         self.assertEqual(text_widths, {1005: 113, 1006: 146, 1007: 146, 1008: 49, 1009: 41, 1010: 122, 1011: 112})
         self.assertEqual(offsets, {1005: 30, 1006: 0, 1007: 0, 1008: 0, 1009: 0, 1010: 0, 1011: 0})
-        self.assertEqual(positions, {1005: (32, 335), 1006: (213, 335), 1007: (393, 335), 1009: (573, 335)})
+        self.assertEqual(positions, {1005: (32, 335), 1006: (197, 335), 1007: (377, 335), 1009: (557, 335)})
         self.assertEqual(labels[1005], "Najít na Webshare")
         self.assertFalse(visibility[1013])
         for control_id in actions:
@@ -3203,8 +3203,8 @@ class PresentationInvalidationTests(unittest.TestCase):
             self.assertEqual(control.getWidth(), widths[control_id])
             self.assertGreaterEqual(control.getWidth(), text_widths[control_id])
             self.assertEqual(control.position, positions[control_id])
-        self.assertIn((1005, 175, 113, 30, (32, 335)), signature[2])
-        self.assertIn((1009, 69, 41, 0, (573, 335)), signature[2])
+        self.assertIn((1005, 159, 113, 30, (32, 335)), signature[2])
+        self.assertIn((1009, 69, 41, 0, (557, 335)), signature[2])
 
     def test_metric_change_invalidates_complete_action_signature_before_writes(self):
         from yawsp_app import nocturne_action_layout
@@ -3216,9 +3216,9 @@ class PresentationInvalidationTests(unittest.TestCase):
         with mock.patch.object(nocturne_action_layout, "NATIVE_TEXT_EXTENTS", {"default": replacement, "nocturne": {}}):
             second = self.window._action_presentation()
         self.assertNotEqual(first[0], second[0])
-        self.assertEqual(second[4][1005], 182)
+        self.assertEqual(second[4][1005], 166)
         self.assertEqual(second[5][1005], 120)
-        self.assertEqual(second[7][1006], (220, 335))
+        self.assertEqual(second[7][1006], (204, 335))
 
     def test_action_output_invalidates_for_queue_origin_and_paging(self):
         from tests.test_netflix_webshare import file_card
