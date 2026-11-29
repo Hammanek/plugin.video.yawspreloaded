@@ -4,6 +4,7 @@ import unittest
 
 from yawsp_app.discovery_ui import DiscoveryRecord
 from yawsp_app.netflix_data import (
+    Card,
     card_from_discovery,
     card_from_watchlist,
     episode_card,
@@ -136,6 +137,25 @@ class NetflixDataTests(unittest.TestCase):
         self.assertEqual(card.rating, 0.0)
         self.assertEqual(card.art, {"thumb": "https://img/file.jpg"})
         self.assertEqual(card.action, "plugin://play/abc")
+
+    def test_webshare_card_separates_exact_unicode_filename_and_safe_size(self):
+        filename = "Příliš žluťoučký kůň 😀 … " + "velmi dlouhý název. " * 12 + "1080p.CZ.mkv"
+        card = webshare_card(
+            {"ident": "unicode-file", "name": filename, "size": "1073741824"},
+            "plugin://play/unicode",
+        )
+
+        self.assertEqual(card.original_title, filename)
+        self.assertEqual(card.title, filename + " (1.00GB)")
+        self.assertEqual(card.size_label, "1.00GB")
+        for size, expected in ((None, "?"), (0, "?"), ("invalid-size", "invalid-size")):
+            with self.subTest(size=size):
+                current = webshare_card(
+                    {"ident": "size", "name": "File.mkv", "size": size}, "unused",
+                )
+                self.assertEqual(current.size_label, expected)
+        non_file = Card("movie", 1, "Title", "Original", 0, (), 0.0, "", {}, "")
+        self.assertEqual(non_file.size_label, "")
 
 
 if __name__ == "__main__":

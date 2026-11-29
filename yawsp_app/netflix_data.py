@@ -39,6 +39,7 @@ class Card:
     season: int = 0
     episode: int = 0
     duration: int = 0
+    size_label: str = ""
 
     def __post_init__(self):
         object.__setattr__(self, "genres", tuple(self.genres))
@@ -230,10 +231,11 @@ def webshare_card(value, action):
     name = _text(value.get("name"))
     if not ident or not name:
         return None
+    size_label = _sizelize(value.get("size") or value.get("sizelized") or "?")
     return Card(
         media="file",
         media_id=ident,
-        title="{0} ({1})".format(name, _sizelize(value.get("size") or value.get("sizelized") or "?")),
+        title="{0} ({1})".format(name, size_label),
         original_title=name,
         year=0,
         genres=(),
@@ -241,4 +243,5 @@ def webshare_card(value, action):
         plot="",
         art=_clean_art({"thumb": _text(value.get("img"))}),
         action=action,
+        size_label=size_label,
     )
