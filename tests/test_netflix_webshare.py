@@ -159,11 +159,9 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.doModal()
         self.providers.following = 500
         self.window.onClick(5001)
-        self.window.onClick(1005)
         self.assertEqual(self.window.next_offset, 500)
         self.assertEqual(self.window.search_query, "Alpha")
         self.window.onClick(2001)
-        self.window.onClick(5001)
         original_search = self.providers.webshare_search
         attempts = []
 
@@ -371,28 +369,24 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.providers.searches[-1][1], 500)
         self.assertFalse(self.window.closed_by_kodi)
 
-    def test_original_detail_survives_webshare_back(self):
+    def test_original_card_survives_direct_webshare_back(self):
         self.window.doModal()
         self.window.getControl(5001).selectItem(1)
         self.window.onFocus(5001)
-        self.window.onClick(5001)
-        original_card = self.window.detail_card
-        self.window.setFocusId(1005)
+        original_card = self.window.controller.hero
 
-        self.window.onClick(1005)
+        self.window.onClick(5001)
         self.assertEqual(self.window.screen, "files")
         self.window.onAction(mock.Mock(getId=lambda: 92))
 
-        self.assertEqual(self.window.screen, "detail")
-        self.assertIs(self.window.detail_card, original_card)
-        self.assertEqual(self.window.detail_origin, "home")
-        self.assertEqual(self.window.getControl(1002).label, "Beta")
-        self.assertEqual(self.window.getFocusId(), 1005)
-
-        self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertEqual(self.window.screen, "home")
-        self.assertEqual(self.window.hero, original_card)
-        self.assertIs(self.window.hero, original_card)  # exact immutable presentation card is restored from history
+        self.assertIsNone(self.window.detail_card)
+        self.assertEqual(self.window.getControl(1002).label, "Beta")
+        self.assertIs(self.window.hero, original_card)
+        self.assertEqual(
+            self.window._grid_renderer.slot_target(self.window.getFocusId()),
+            (self.window.controller.section_index, 1),
+        )
         self.assertEqual(self.window.getControl(5001).getSelectedPosition(), 1)
 
     def test_original_detail_native_rails_survive_entry_and_webshare_back_in_both_layouts(self):
@@ -448,22 +442,22 @@ class NetflixWebshareTests(NativeWindowTests):
                     self.assertEqual(self.window.controller.section_index, original_section)
                     self.assertEqual(self.window.controller.card_index, original_index)
 
-                self.window.onClick(5001)
-                original_card = self.window.detail_card
-                self.window.setFocusId(1005)
-                assert_native_origin_rails()
                 self.assertEqual(expected, (
                     ("watchlist_movies", (("movie", 1), ("movie", 2))),
                     ("watchlist_shows", (("tvshow", 3),)),
                 ))
-
-                self.window.onClick(1005)
+                original_card = self.window.controller.hero
+                self.window.onClick(5001)
                 self.assertEqual(self.window.screen, "files")
                 self.window.onAction(mock.Mock(getId=lambda: 92))
 
-                self.assertEqual(self.window.screen, "detail")
-                self.assertIs(self.window.detail_card, original_card)
-                self.assertEqual(self.window.getFocusId(), 1005)
+                self.assertEqual(self.window.screen, "home")
+                self.assertIsNone(self.window.detail_card)
+                self.assertIs(self.window.controller.hero, original_card)
+                self.assertEqual(
+                    self.window._grid_renderer.slot_target(self.window.getFocusId()),
+                    (original_section, original_index),
+                )
                 assert_native_origin_rails()
 
     def test_webshare_primary_uses_search_except_real_file_play(self):
@@ -488,6 +482,12 @@ class NetflixWebshareTests(NativeWindowTests):
                 else:
                     self.open_file()
 
+                if media in ("movie", "query"):
+                    self.assertEqual(self.window.screen, "files")
+                    self.assertIsNone(self.window.detail_card)
+                    self.assertTrue(self.window.getControl(1013).visible)
+                    continue
+
                 self.assertEqual(self.window.detail_card.media, media)
                 self.assertEqual(self.window.getControl(1013).visible, media == "file")
                 if media == "file":
@@ -511,7 +511,6 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1007)
         self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
         self.window.doModal()
-        self.window.onClick(5001)
         self.window.onClick(1009)
         self.assertEqual(self.providers.runtime.builtins, [
             "RunPlugin(" + BASE + "?action=info&ident=file-1)",
@@ -574,11 +573,12 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.assertEqual(self.providers.removed_queries, [])
 
-    def test_existing_query_opens_search_and_can_be_removed(self):
+    def test_existing_query_can_be_removed_from_focused_secondary_action(self):
         self.open_search()
         self.window.getControl(5001).selectItem(1)
-        self.window.onClick(5001)
-        self.assertEqual(self.window.detail_card.title, "Old query")
+        self.window.onFocus(5001)
+        self.assertIsNone(self.window.detail_card)
+        self.assertEqual(self.window.screen, "search")
         self.window.onClick(1006)
         self.assertEqual(self.providers.removed_queries, ["Old query"])
         self.assertFalse(self.window.closed_by_kodi)
@@ -790,8 +790,8 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.doModal()
         self.window.onClick(2004)
         self.window.getControl(5001).selectItem(2)
-        self.window.onClick(5001)
-        self.assertEqual(self.window.detail_card.media_id, 3)
+        self.window.onFocus(5001)
+        self.assertEqual(self.window.controller.hero.media_id, 3)
         self.window.onClick(1007)
         selected = self.window.getControl(5001).getSelectedPosition()
         self.assertEqual(selected, 1)
@@ -859,8 +859,11 @@ class NetflixWebshareTests(NativeWindowTests):
     def test_directional_action_focus_skips_hidden_buttons(self):
         self.window.doModal()
         self.window.setFocusId(1005)
-        self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getFocusId(), 1009)
+        for expected in (1006, 1007, 1009):
+            self.window.onAction(mock.Mock(getId=lambda: 2))
+            self.assertEqual(self.window.getFocusId(), expected)
+        self.window.onAction(mock.Mock(getId=lambda: 1))
+        self.window.onAction(mock.Mock(getId=lambda: 1))
         self.window.onAction(mock.Mock(getId=lambda: 1))
         self.assertEqual(self.window.getFocusId(), 1005)
 
@@ -877,10 +880,10 @@ class NetflixWebshareTests(NativeWindowTests):
     def test_watched_moves_focus_from_the_hidden_button_to_a_visible_action(self):
         self.window.doModal()
         self.window.onClick(2004)
-        self.window.onClick(5001)
+        self.window.onFocus(5001)
         self.window.setFocusId(1007)
         self.window.onClick(1007)
-        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertIn(self.window.getFocusId(), self.window._visible_actions)
         self.assertTrue(self.window.getControl(self.window.getFocusId()).visible)
 
     def test_removing_last_collection_card_does_not_leave_focus_on_a_hidden_action(self):
@@ -902,11 +905,11 @@ class NetflixWebshareTests(NativeWindowTests):
     def test_focus_fallback_does_not_require_a_python_visible_attribute(self):
         self.window.doModal()
         self.window.onClick(2004)
-        self.window.onClick(5001)
+        self.window.onFocus(5001)
         self.window.setFocusId(1007)
         self.window.controls[1007] = KodiOnlyControl(1007)
         self.window.onClick(1007)
-        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertIn(self.window.getFocusId(), self.window._visible_actions)
 
     def test_empty_collection_focus_does_not_require_a_list_visible_attribute(self):
         self.window.doModal()
@@ -921,7 +924,6 @@ class NetflixWebshareTests(NativeWindowTests):
 
     def test_native_action_and_click_do_not_duplicate_trailer_handoff(self):
         self.window.doModal()
-        self.window.onClick(5001)
         original_trailer = self.providers.trailer_action
         reentered = [False]
 
@@ -953,15 +955,15 @@ class NetflixWebshareTests(NativeWindowTests):
         self.providers.mark_watched = mark
         self.window.setFocusId(1007)
         self.window.onClick(1007)
-        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertIn(self.window.getFocusId(), self.window._visible_actions)
         self.assertFalse(self.window.closed)
 
     def test_watched_uses_nearest_surviving_card_instead_of_first(self):
         self.window.doModal()
         self.window.onClick(2004)
         self.window.getControl(5001).selectItem(1)
-        self.window.onClick(5001)
-        self.assertEqual(self.window.detail_card.media_id, 2)
+        self.window.onFocus(5001)
+        self.assertEqual(self.window.controller.hero.media_id, 2)
         self.providers.watchlist_values = [self.providers.watchlist_values[0]]
         self.window.onClick(1007)
         self.assertEqual(self.window.controller.hero.media_id, 1)

@@ -794,7 +794,6 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2004)
         self.assertTrue(self.window.getControl(5301).visible)
         self.window.onClick(5001)
-        self.window.onClick(1005)
         self.assertEqual(self.window.screen, "files")
         self.assertFalse(self.window.getControl(5301).visible)
         self.window.onClick(2005)
@@ -938,36 +937,85 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onAction(mock.Mock(getId=lambda: 2))
         self.assertEqual(self.window.getControl(5401).position, (1056, 423))
 
-    def test_native_click_and_select_action_open_one_detail(self):
-        self.window.doModal()
-        self.window.onClick(5001)
-        self.window.onAction(mock.Mock(getId=lambda: 7))
+    def test_movie_card_activation_goes_directly_to_webshare_without_detail(self):
+        for activation in ("click", "enter"):
+            with self.subTest(activation=activation):
+                window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                window.doModal()
+                if activation == "click":
+                    window.onClick(5001)
+                else:
+                    window.onAction(mock.Mock(getId=lambda: 7))
 
-        self.assertEqual(self.window.screen, "detail")
-        self.assertEqual(self.window.getControl(1002).label, "Alpha")
-        self.assertFalse(self.window.closed_by_kodi)
+                self.assertEqual(window.screen, "files")
+                self.assertIsNone(window.detail_card)
+                self.assertIsNone(window.destination)
+                self.assertFalse(window.closed_by_kodi)
+                self.assertEqual(
+                    self.providers.calls[-1], ("webshare", "Alpha", 0, None, "largest"),
+                )
 
-    def test_detail_and_original_action_never_auto_plays_media(self):
+    def test_saved_query_activation_repeats_query_without_detail_or_stale_filters(self):
+        query = replace(
+            media_card(51, "Saved", "query", ""),
+            original_title="Saved", action="", original_action="",
+        )
+        queries = ["Saved"]
+        self.providers.search_menu = lambda: Rail("search", "Search", (query,), status="content")
+        self.providers.remember_query = lambda value: queries.append(value)
         self.window.doModal()
+        self.window.onClick(2005)
+        self.window.search_category = "stale"
+        self.window.search_sort = "stale"
+
         self.window.onClick(5001)
-        self.assertFalse(self.window.closed_by_kodi)
-        self.assertEqual(self.window.screen, "detail")
+
+        self.assertEqual(self.window.screen, "files")
+        self.assertIsNone(self.window.detail_card)
+        self.assertEqual(self.window.search_query, "Saved")
+        self.assertIsNone(self.window.search_category)
+        self.assertIsNone(self.window.search_sort)
+        self.assertEqual(queries, ["Saved"])
+        self.assertEqual(
+            self.providers.calls[-1], ("webshare", "Saved", 0, None, None),
+        )
+
+    def test_movie_focus_updates_metadata_without_opening_detail_or_search(self):
+        self.window.doModal()
+        self.window._open_detail = mock.Mock()
+        self.window._show_webshare_results = mock.Mock()
+
+        self.window.onFocus(5001)
+
         self.assertEqual(self.window.getControl(1002).label, "Alpha")
+        self.assertEqual(self.window.screen, "home")
+        self.window._open_detail.assert_not_called()
+        self.window._show_webshare_results.assert_not_called()
+
+    def test_focused_movie_keeps_original_action_without_auto_play(self):
+        self.window.doModal()
+        self.assertEqual(self.window.screen, "home")
+        self.assertIn(1006, self.window._visible_actions)
+        self.assertEqual(self.window.getControl(1002).label, "Alpha")
+
         self.window.onClick(1006)
+
         self.assertIn(("webshare", "Alpha Original", 0, None, "largest"), self.providers.calls)
         self.assertEqual(self.window.screen, "files")
         self.assertFalse(self.window.closed_by_kodi)
         self.assertIsNone(self.window.destination)
 
-    def test_primary_detail_action_uses_largest_search_and_watched_refreshes(self):
+    def test_direct_movie_keeps_largest_search_and_focused_watched_refresh(self):
         self.window.doModal()
-        self.window.onClick(5001)
         self.window.onClick(1005)
         self.assertIn(("webshare", "Alpha", 0, None, "largest"), self.providers.calls)
         self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
         self.window.doModal()
-        self.window.onClick(5001)
+        self.assertIn(1007, self.window._visible_actions)
+
         self.window.onClick(1007)
+
         self.assertIn(1, self.providers.watched)
 
     def test_tv_primary_label_describes_opening_seasons(self):
@@ -983,15 +1031,13 @@ class NativeWindowTests(unittest.TestCase):
     def test_watchlist_actions_are_ordered_from_left_to_right(self):
         self.window.doModal()
         self.window.onClick(2004)
-        self.assertEqual(self.window._visible_actions, [1005, 1008, 1009])
-        self.assertEqual(self.window.getControl(1005).position, (32, 335))
-        self.assertEqual(self.window.getControl(1008).position, (213, 335))
-        self.assertEqual(self.window.getControl(1009).position, (296, 335))
+        self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1008, 1009])
+        for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1008, 573), (1009, 656)):
+            self.assertEqual(self.window.getControl(control_id).position, (expected_x, 335))
         self.window.setFocusId(1005)
-        self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getFocusId(), 1008)
-        self.window.onAction(mock.Mock(getId=lambda: 2))
-        self.assertEqual(self.window.getFocusId(), 1009)
+        for control_id in (1006, 1007, 1008, 1009):
+            self.window.onAction(mock.Mock(getId=lambda: 2))
+            self.assertEqual(self.window.getFocusId(), control_id)
         self.window.onAction(mock.Mock(getId=lambda: 1))
         self.assertEqual(self.window.getFocusId(), 1008)
 
@@ -1015,7 +1061,6 @@ class NativeWindowTests(unittest.TestCase):
 
     def test_movie_actions_keep_their_existing_primary_to_trailer_order(self):
         self.window.doModal()
-        self.window.onClick(5001)
         self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
         for control_id, expected_x in ((1005, 32), (1006, 213), (1007, 393), (1009, 573)):
             self.assertEqual(self.window.getControl(control_id).position, (expected_x, 335))
@@ -1168,8 +1213,8 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(len(set(visible_slots.values())), len(visible_slots))
         self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (1, 0))
         self.window.onClick(self.window.getFocusId())
-        self.assertEqual(self.window.screen, "detail")
-        self.assertEqual(self.window.detail_card.title, "Discovery movie")
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.window.search_query, "Discovery movie")
 
     def test_lazy_second_rail_preserves_its_physical_focus_and_card_after_loading(self):
         self.window.doModal()
@@ -1351,7 +1396,7 @@ class NativeWindowTests(unittest.TestCase):
                 self.assertEqual(self.window.getControl(2001).textcolor, "FF9D9D9D")
         self.window.onClick(2001)
         self.window.onClick(5001)
-        self.assertEqual(self.window.getControl(2004).textcolor, "FFF6F6F7")
+        self.assertEqual(self.window.getControl(2005).textcolor, "FFF6F6F7")
         for hidden in (2006, 2007, 2008):
             self.assertFalse(self.window.getControl(hidden).visible)
 
@@ -1704,8 +1749,7 @@ class NativeWindowTests(unittest.TestCase):
         self.providers.mark_watched = fail_watched
         self.providers.runtime = mock.Mock()
         self.window.doModal()
-        self.window.onClick(5001)
-        plot = self.window.detail_card.plot
+        plot = self.window.controller.hero.plot
         self.window.setFocusId(1007)
         self.window.onClick(1007)
         self.assertFalse(self.window._tmdb_operation_failed)
@@ -2134,8 +2178,8 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(5001)
         self.assertEqual(attempts.count("popular_movies"), 2)
         self.window.onClick(5001)
-        self.assertEqual(self.window.screen, "detail")
-        self.assertEqual(self.window.detail_card.title, "Discovery movie")
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.window.search_query, "Discovery movie")
         self.window.onAction(mock.Mock(getId=lambda: 92))
         retry_control = next((control_id for control_id, index in legacy_grid_slots(self.window).items() if self.window.controller.rails[index].key == "popular_movies"), None)
         self.assertIsNotNone(retry_control)
@@ -2172,8 +2216,8 @@ class NativeWindowTests(unittest.TestCase):
 
         self.window.onClick(5001)
         self.window.onClick(5001)
-        self.assertEqual(self.window.screen, "detail")
-        self.assertEqual(self.window.detail_card.media_id, 10)
+        self.assertEqual(self.window.screen, "files")
+        self.assertIsNone(self.window.detail_card)
         self.window.onAction(mock.Mock(getId=lambda: 92))
 
         self.assertEqual(self.window.screen, "home")
@@ -2957,7 +3001,9 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(1002).position[1], 41)
         self.assertEqual(self.window.getControl(1005).position[1], 203)
         self.window.onClick(selected_control)
-        self.assertIs(self.window.detail_card, selected_card)
+        self.assertIsNone(self.window.detail_card)
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(self.window.search_query, "Movie 7")
 
         self.window.onAction(mock.Mock(getId=lambda: 9))
         self.assertIs(self.window.controller.hero, selected_card)
@@ -3050,7 +3096,7 @@ class PresentationInvalidationTests(unittest.TestCase):
 
         self.window._update_hero()
 
-        self.assertEqual(self.window._visible_actions, [1005, 1009])
+        self.assertEqual(self.window._visible_actions, [1005, 1006, 1007, 1009])
         self.assertEqual([spy.call_count for spy in spies], [0] * len(spies))
 
     def test_hero_output_invalidates_for_locale_media_fields_operation_and_none(self):
@@ -3106,7 +3152,6 @@ class PresentationInvalidationTests(unittest.TestCase):
 
     def test_every_visible_action_uses_native_text_geometry_and_complete_output(self):
         self.window.doModal()
-        self.window.onClick(5001)
 
         result = self.window._action_presentation()
         self.assertEqual(len(result), 8)
@@ -3130,7 +3175,6 @@ class PresentationInvalidationTests(unittest.TestCase):
         from yawsp_app import nocturne_action_layout
 
         self.window.doModal()
-        self.window.onClick(5001)
         first = self.window._action_presentation()
         replacement = dict(nocturne_action_layout.NATIVE_TEXT_EXTENTS["default"])
         replacement["Najít na Webshare"] = 120

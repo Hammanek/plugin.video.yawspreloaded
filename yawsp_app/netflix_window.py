@@ -846,7 +846,7 @@ def create_window(
 
         def _show_webshare_results(self, what=None, offset=0, original_focus=None):
             original_focus = self.getFocusId() if original_focus is None else original_focus
-            if self.screen in ("search", "files", "detail"):
+            if self.screen in ("search", "files", "detail", "home", "movies", "shows", "watchlist"):
                 self._push_screen("files", ())
             else:
                 self._clear_history()
@@ -1150,8 +1150,8 @@ def create_window(
             primary_label = labels.text(30476) if tmdb_retry else labels.text(30458) if is_file else labels.text(30465) if media == "tvshow" else labels.text(30475) if media == "season" else labels.text(30205) if media == "new_query" else labels.text(30452)
             if self.screen == "detail" and card is not None and card.media == "season":
                 primary_label = labels.text(30410).format(card.season)
-            show_secondary = not tmdb_retry and (is_file or media == "query" or self.screen == "detail" and media in ("movie", "tvshow"))
-            show_download = not tmdb_retry and (is_file or self.screen == "detail" and media in ("movie", "tvshow"))
+            show_secondary = not tmdb_retry and (is_file or media in ("query", "movie") or self.screen == "detail" and media == "tvshow")
+            show_download = not tmdb_retry and (is_file or media == "movie" or self.screen == "detail" and media == "tvshow")
             show_refresh = is_file or self.screen == "watchlist"
             show_trailer = not tmdb_retry and media in ("movie", "tvshow")
             show_remove = origin == "history" and is_file and not tmdb_retry
@@ -2178,6 +2178,12 @@ def create_window(
                         self.search_category = None
                         self.search_sort = "recent" if card.media == "browse_recent" else "largest"
                         self._show_webshare_results(BROWSING_SENTINEL)
+                    elif card.media == "query":
+                        self.search_category = None
+                        self.search_sort = None
+                        self._show_webshare_results(card.original_title)
+                    elif card.media == "movie" and self._search_handoff(card.action):
+                        pass
                     else:
                         self._open_detail(card)
                 return
