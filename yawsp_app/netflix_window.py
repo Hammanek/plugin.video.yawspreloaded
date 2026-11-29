@@ -25,6 +25,7 @@ from yawsp_app.webshare import WebshareError
 from yawsp_app.webshare_operations import BROWSING_SENTINEL
 
 
+_LAYOUT_NOTIFICATION_CONTROL_ID = 59998
 _SOURCES = (
     "popular_movies",
     "popular_shows",
@@ -105,7 +106,7 @@ class _WindowReadLifecycle:
 def create_window(
     addon, providers=None, gui=None, layout_filename="NetflixHome.xml",
     operation_coordinator=None, notification_dispatcher=None,
-    nocturne_outcome_handler=None,
+    layout_notification_dispatcher=None, nocturne_outcome_handler=None,
 ):
     """Create one native window; dependency-built resources are closed separately."""
     if gui is None:
@@ -137,6 +138,15 @@ def create_window(
             self._herofocus = None
             self._hero_signature = None
             self._action_signature = None
+            self._hero_layout_offset = 0
+            self._hero_layout_dispatcher = (
+                notification_dispatcher
+                if layout_notification_dispatcher is None
+                else layout_notification_dispatcher
+            )
+            self._hero_layout_generation = 0
+            self._hero_layout_timer = None
+            self._hero_layout_lock = threading.Lock()
             self._action_layout_family = "nocturne" if xml_filename == "NetflixFontsetHome.xml" else "default"
             self._visible_start = 0
             self._rail_slots = {}
@@ -786,9 +796,10 @@ def create_window(
                     title_control.setVisible(False)
                     continue
                 position = display_position - self._visible_start
-                list_control.setPosition(32, 416 if position == 0 else 576)
-                title_control.setPosition(32, 385 if position == 0 else 544)
-                more_control.setPosition(1120, 385 if position == 0 else 544)
+                offset = self._hero_layout_offset
+                list_control.setPosition(32, offset + (416 if position == 0 else 576))
+                title_control.setPosition(32, offset + (385 if position == 0 else 544))
+                more_control.setPosition(1120, offset + (385 if position == 0 else 544))
                 more_control.setVisible(visible and bool(rail.cards) and self._show_more_for_rail(rail))
                 list_control.setVisible(visible)
                 title_control.setVisible(visible)
@@ -838,7 +849,7 @@ def create_window(
                 return
             frame_x = (32, 236, 441, 645, 849, 1054)
             x = frame_x[min(selected, 5)]
-            y = 416 if position == 0 else 576
+            y = self._hero_layout_offset + (416 if position == 0 else 576)
             for part_id, (dx, dy, width, height) in {
                 5401: (2, 0, 190, 2),
                 5402: (2, 118, 190, 2),
@@ -982,7 +993,7 @@ def create_window(
             positions = {}
             x = action_layout.ACTION_X
             for control_id in visible_actions:
-                positions[control_id] = (x, action_layout.ACTION_Y)
+                positions[control_id] = (x, action_layout.ACTION_Y + self._hero_layout_offset)
                 x += widths[control_id] + action_layout.ACTION_GAP
             signature = (
                 tuple((control_id, labels_by_id[control_id]) for control_id in range(1005, 1012)),
@@ -1010,6 +1021,7 @@ def create_window(
                 self.getControl(control_id).setWidth(widths[control_id])
             for control_id in visible_actions:
                 self.getControl(control_id).setPosition(*positions[control_id])
+            self.getControl(1013).setPosition(46, 342 + self._hero_layout_offset)
             self._action_signature = signature
 
         def _rail_control_visible(self, control_id):
@@ -1081,6 +1093,50 @@ def create_window(
                 metadata.append(" / ".join(card.genres))
             return [value for value in metadata if value]
 
+        def _cancel_hero_layout(self):
+            with self._hero_layout_lock:
+                self._hero_layout_generation += 1
+                timer, self._hero_layout_timer = self._hero_layout_timer, None
+                if timer is not None:
+                    timer.cancel()
+
+        def _schedule_hero_layout(self):
+            with self._hero_layout_lock:
+                if self.closed:
+                    return
+                self._hero_layout_generation += 1
+                generation = self._hero_layout_generation
+                timer, self._hero_layout_timer = self._hero_layout_timer, None
+                if timer is not None:
+                    timer.cancel()
+
+                def wake_layout():
+                    with self._hero_layout_lock:
+                        if self.closed or generation != self._hero_layout_generation:
+                            return
+                        dispatcher = self._hero_layout_dispatcher
+                    if dispatcher is None:
+                        import xbmc
+                        dispatcher = xbmc.executebuiltin
+                    dispatcher("Control.SetFocus({0})".format(_LAYOUT_NOTIFICATION_CONTROL_ID))
+
+                timer = threading.Timer(0.05, wake_layout)
+                self._hero_layout_timer = timer
+                timer.daemon = True
+                timer.start()
+
+        def _apply_hero_layout(self):
+            offset = action_layout.plot_offset(
+                self._action_layout_family, self.getControl(1004).getHeight()
+            )
+            if offset == self._hero_layout_offset:
+                return False
+            self._hero_layout_offset = offset
+            self._update_action_buttons()
+            self._render_rail_controls()
+            self._update_focus_frame(self.getFocusId())
+            return True
+
         def _update_hero(self):
             self._update_navigation()
             self._update_action_buttons()
@@ -1103,6 +1159,7 @@ def create_window(
             self._render_title_text(title)
             self.getControl(1003).setLabel(metadata)
             self.getControl(1004).setText(plot)
+            self._schedule_hero_layout()
             if card is None:
                 self.getControl(1001).setImage("")
             else:
@@ -1562,6 +1619,7 @@ def create_window(
         def close(self):
             # Fence presentation and local work before Kodi tears down controls.
             self.closed = True
+            self._cancel_hero_layout()
             self._invalidate_nocturne_reads()
             self._close_nocturne_operations()
             return super(NativeNetflixWindow, self).close()
@@ -1574,6 +1632,7 @@ def create_window(
 
         def close_resources(self):
             self.closed = True
+            self._cancel_hero_layout()
             self._invalidate_nocturne_reads()
             self._close_nocturne_operations()
             if self._resources_closed:
@@ -1601,6 +1660,9 @@ def create_window(
 
         def onFocus(self, controlId):
             if self.closed or not self.initialized:
+                return
+            if controlId == _LAYOUT_NOTIFICATION_CONTROL_ID:
+                self._apply_hero_layout()
                 return
             if controlId == NOTIFICATION_CONTROL_ID:
                 self._drain_nocturne_operations()

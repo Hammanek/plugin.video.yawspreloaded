@@ -38,20 +38,31 @@ class PairedFontsetLayoutTests(unittest.TestCase):
         create_window(Addon(), providers=Providers(), gui=gui)
         self.assertEqual(arguments, ["NetflixHome.xml", "C:\\addon", "default", "720p"])
 
-    def test_nocturne_plot_contains_two_complete_rows_without_cta_relocation(self):
+    def test_nocturne_plot_auto_grows_above_the_two_row_minimum(self):
         layouts = ROOT / "resources/skins/default/720p"
         paired = ET.parse(str(layouts / "NetflixFontsetHome.xml")).getroot()
         plot = paired.find(".//control[@id='1004']")
         expected_height = math.ceil(18 * 1.136 * 2)
         self.assertEqual(expected_height, 41)
         self.assertEqual(plot.findtext("posy"), "278")
-        self.assertEqual(plot.findtext("height"), str(expected_height))
+        self.assertEqual(plot.findtext("height"), "auto")
+        self.assertEqual(plot.find("height").get("min"), str(expected_height))
         self.assertEqual(paired.find(".//control[@id='1005']").findtext("posy"), "329")
 
         classic = ET.parse(str(layouts / "NetflixHome.xml")).getroot()
         classic_plot = classic.find(".//control[@id='1004']")
         self.assertEqual(classic_plot.findtext("posy"), "282")
-        self.assertEqual(classic_plot.findtext("height"), "45")
+        self.assertEqual(classic_plot.findtext("height"), "auto")
+        self.assertEqual(classic_plot.find("height").get("min"), "45")
+        self.assertEqual(classic.find(".//control[@id='1005']").findtext("posy"), "329")
+
+    def test_layout_reflow_has_dedicated_notification_control(self):
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
+                control = root.find(".//control[@id='59998']")
+                self.assertIsNotNone(control)
+                self.assertEqual(control.get("type"), "button")
 
     def test_actions_have_complete_native_baselines_without_fixed_text_region(self):
         # Max of Default/Nocturne cs native extents, with primary 30+14 and

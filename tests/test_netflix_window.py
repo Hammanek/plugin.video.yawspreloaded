@@ -1773,6 +1773,7 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.window = create_native_window(
             Addon(), providers=self.providers, gui=self.xbmcgui,
             notification_dispatcher=self.dispatcher,
+            layout_notification_dispatcher=lambda command: None,
         )
         self.window.drain_after_init = False
         self.addCleanup(self.finish)
@@ -2040,6 +2041,18 @@ class PresentationInvalidationTests(unittest.TestCase):
         setattr(control, method, wrapped)
         return wrapped
 
+    def controlled_timers(self):
+        timers = []
+
+        def factory(delay, callback):
+            timer = mock.Mock()
+            timer.delay = delay
+            timer.callback = callback
+            timers.append(timer)
+            return timer
+
+        return timers, factory
+
     def install_rail(self, rail):
         self.window._reset_rails([rail])
         return self.window.getControl(5001)
@@ -2172,6 +2185,118 @@ class PresentationInvalidationTests(unittest.TestCase):
 
         reset.assert_called_once_with()
         title.assert_called_once_with("One")
+
+    def test_native_plot_height_reflows_all_content_and_restores_short_layout(self):
+        for layout_filename, minimum, expected_offset in (
+            ("NetflixHome.xml", 45, 38),
+            ("NetflixFontsetHome.xml", 41, 42),
+        ):
+            with self.subTest(layout=layout_filename):
+                window = create_window(
+                    self.addon, providers=Providers(), gui=self.xbmcgui,
+                    layout_filename=layout_filename,
+                )
+                self.addCleanup(window.close_resources)
+                window._reset_rails([
+                    Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
+                    Rail("watchlist_shows", "Shows", (media_card(2, "Two", "tvshow"),), status="content"),
+                ])
+                window._active_rail_control = 5001
+                window._update_focus_frame(5001)
+                window.getControl(1004).height = 82.25
+
+                self.assertTrue(window._apply_hero_layout())
+                self.assertEqual(window._hero_layout_offset, expected_offset)
+                for control_id in window._visible_actions:
+                    self.assertEqual(window.getControl(control_id).position[1], 329 + expected_offset)
+                self.assertEqual(window.getControl(1013).position[1], 342 + expected_offset)
+                for control_id, baseline in (
+                    (5101, 385), (5301, 385), (5001, 416),
+                    (5102, 544), (5302, 544), (5002, 576),
+                ):
+                    self.assertEqual(window.getControl(control_id).position[1], baseline + expected_offset)
+                for control_id, baseline in ((5401, 416), (5402, 534), (5403, 416), (5404, 416)):
+                    self.assertEqual(window.getControl(control_id).position[1], baseline + expected_offset)
+
+                reset = mock.Mock(wraps=window.getControl(5001).reset)
+                additions = mock.Mock(wraps=window.getControl(5001).addItems)
+                window.getControl(5001).reset = reset
+                window.getControl(5001).addItems = additions
+                self.assertFalse(window._apply_hero_layout())
+                reset.assert_not_called()
+                additions.assert_not_called()
+
+                window.getControl(1004).height = minimum
+                self.assertTrue(window._apply_hero_layout())
+                self.assertEqual(window._hero_layout_offset, 0)
+                self.assertEqual(window.getControl(1005).position[1], 329)
+                self.assertEqual(window.getControl(1013).position[1], 342)
+                self.assertEqual(window.getControl(5001).position[1], 416)
+                self.assertEqual(window.getControl(5002).position[1], 576)
+                self.assertEqual(window.getControl(5401).position[1], 416)
+
+    def test_plot_change_schedules_only_the_latest_native_layout_reflow(self):
+        timers, timer_factory = self.controlled_timers()
+        commands = []
+        window = None
+
+        def dispatch(command):
+            commands.append(command)
+            window.onFocus(59998)
+
+        with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
+            window = create_native_window(
+                self.addon, providers=Providers(), gui=self.xbmcgui,
+                notification_dispatcher=lambda command: None,
+                layout_notification_dispatcher=dispatch,
+            )
+            self.addCleanup(window.close_resources)
+            window.initialized = True
+            first = media_card(1, "First")
+            window._reset_rails([Rail("watchlist_movies", "Movies", (first,), status="content")])
+            self.assertEqual(len(timers), 1)
+            stale = timers[0]
+
+            window.controller.rails = (
+                Rail("watchlist_movies", "Movies", (replace(first, plot="A longer replacement plot"),), status="content"),
+            )
+            window._update_hero()
+            self.assertEqual(len(timers), 2)
+            latest = timers[1]
+            stale.cancel.assert_called_once_with()
+            self.assertEqual(latest.delay, 0.05)
+            self.assertTrue(latest.daemon)
+            latest.start.assert_called_once_with()
+
+            window.getControl(1004).height = 82.25
+            stale.callback()
+            self.assertEqual(commands, [])
+            latest.callback()
+
+        self.assertEqual(commands, ["Control.SetFocus(59998)"])
+        self.assertEqual(window._hero_layout_offset, 38)
+        self.assertEqual(window.getControl(1005).position[1], 367)
+
+    def test_window_closure_cancels_and_fences_native_layout_wakeup(self):
+        for closer in ("close", "close_resources"):
+            with self.subTest(closer=closer):
+                timers, timer_factory = self.controlled_timers()
+                commands = []
+                with mock.patch("yawsp_app.netflix_window.threading.Timer", side_effect=timer_factory):
+                    window = create_native_window(
+                        self.addon, providers=Providers(), gui=self.xbmcgui,
+                        notification_dispatcher=lambda command: None,
+                        layout_notification_dispatcher=commands.append,
+                    )
+                    window._reset_rails([
+                        Rail("watchlist_movies", "Movies", (media_card(1, "One"),), status="content"),
+                    ])
+                    self.assertEqual(len(timers), 1)
+                    timer = timers[0]
+                    getattr(window, closer)()
+                    timer.cancel.assert_called_once_with()
+                    timer.callback()
+                self.assertEqual(commands, [])
 
     def test_identical_hero_document_skips_all_hero_writes(self):
         self.window.doModal()

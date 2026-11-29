@@ -1027,11 +1027,13 @@ class CurrentClientReadWindowTests(unittest.TestCase):
     def make_window(self):
         def dispatcher(command):
             self.dispatch_calls.append((command, threading.current_thread()))
-            self.dispatched.set()
+            if command == "Control.SetFocus(59999)":
+                self.dispatched.set()
 
         self.window = create_window(
             Addon(), providers=self.providers, gui=self.gui,
             notification_dispatcher=dispatcher,
+            layout_notification_dispatcher=lambda command: None,
         )
         self.window.drain_after_init = False
         self.addCleanup(self.finish)
@@ -1072,7 +1074,11 @@ class CurrentClientReadWindowTests(unittest.TestCase):
         self.assertIn(self.acknowledgements[0][1], window._operation_coordinator.workers)
         self.assertEqual(self.window._operation_coordinator.lifecycle_evidence, ())
         self.assertTrue(all(call[0] != "RunPlugin" for call in self.store.calls))
-        self.assertTrue(all(command == "Control.SetFocus(59999)" for command, thread in self.dispatch_calls))
+        operation_wakeups = [
+            command for command, thread in self.dispatch_calls
+            if command == "Control.SetFocus(59999)"
+        ]
+        self.assertEqual(operation_wakeups, ["Control.SetFocus(59999)"])
 
     def test_delayed_original_store_ack_never_runs_or_blocks_native_notification_drain(self):
         ack_started = threading.Event()
