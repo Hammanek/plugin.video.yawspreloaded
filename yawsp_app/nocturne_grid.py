@@ -7,6 +7,7 @@ from types import MappingProxyType
 CARD_COLUMNS = 6
 HEADING_HEIGHT = 20
 CARD_ROW_HEIGHT = 120
+FILE_ROW_HEIGHT = 56
 BLOCK_GAP = 12
 
 
@@ -44,7 +45,7 @@ class GridDocument:
         )
 
 
-def build_grid_document(rails, hero_bottom, sections=None):
+def build_grid_document(rails, hero_bottom, sections=None, file_rows=False):
     rails = tuple(rails)
     section_ids = tuple(range(len(rails))) if sections is None else tuple(sections)
     if len(section_ids) != len(rails):
@@ -56,17 +57,24 @@ def build_grid_document(rails, hero_bottom, sections=None):
         blocks.append(GridBlock("heading", section, (), top, HEADING_HEIGHT))
         top += HEADING_HEIGHT + BLOCK_GAP
         rows = []
-        for start in range(0, len(rail.cards), CARD_COLUMNS):
-            block = GridBlock(
-                "cards",
-                section,
-                tuple(range(start, min(start + CARD_COLUMNS, len(rail.cards)))),
-                top,
-                CARD_ROW_HEIGHT,
-            )
-            blocks.append(block)
-            rows.append(block)
-            top += CARD_ROW_HEIGHT + BLOCK_GAP
+        if file_rows:
+            for card_index in range(len(rail.cards)):
+                block = GridBlock("file_row", section, (card_index,), top, FILE_ROW_HEIGHT)
+                blocks.append(block)
+                rows.append(block)
+                top += FILE_ROW_HEIGHT + BLOCK_GAP
+        else:
+            for start in range(0, len(rail.cards), CARD_COLUMNS):
+                block = GridBlock(
+                    "cards",
+                    section,
+                    tuple(range(start, min(start + CARD_COLUMNS, len(rail.cards)))),
+                    top,
+                    CARD_ROW_HEIGHT,
+                )
+                blocks.append(block)
+                rows.append(block)
+                top += CARD_ROW_HEIGHT + BLOCK_GAP
         if not rail.cards:
             blocks.append(GridBlock("status", section, (), top, CARD_ROW_HEIGHT))
             top += CARD_ROW_HEIGHT + BLOCK_GAP

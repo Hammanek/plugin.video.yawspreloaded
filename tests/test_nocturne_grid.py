@@ -61,6 +61,46 @@ class GridDocumentTests(unittest.TestCase):
         self.assertEqual(document.section_rows[2][0].card_indices, (0,))
         self.assertEqual(move_grid_target(document, 2, 0, "down"), (3, 0))
 
+    def test_file_rows_are_single_items_with_bounded_navigation_and_scroll(self):
+        rails = (
+            Rail("files", "Files", tuple(card(index) for index in range(12))),
+            Rail("broken", "Broken", status="error"),
+        )
+        document = build_grid_document(rails, hero_bottom=391, sections=(2, 3), file_rows=True)
+
+        rows = [block for block in document.blocks if block.kind == "file_row"]
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[0].card_indices, (0,))
+        self.assertEqual(rows[-1].card_indices, (11,))
+        self.assertEqual([row.top for row in rows], [423 + 68 * index for index in range(12)])
+        self.assertTrue(all(row.height == 56 for row in rows))
+        self.assertEqual(document.section_rows[2], tuple(rows))
+        self.assertEqual(document.blocks[-2].kind, "heading")
+        self.assertEqual(document.blocks[-1].kind, "status")
+        self.assertEqual(document.content_height, 1391)
+        self.assertEqual(max_scroll(document, 702, 18), 707)
+        self.assertEqual(clamp_scroll(document, -1, 702, 18), 0)
+        self.assertEqual(clamp_scroll(document, 9999, 702, 18), 707)
+
+        self.assertEqual(move_grid_target(document, 2, 0, "down"), (2, 1))
+        self.assertEqual(move_grid_target(document, 2, 11, "up"), (2, 10))
+        self.assertEqual(move_grid_target(document, 2, 5, "left"), (2, 5))
+        self.assertEqual(move_grid_target(document, 2, 5, "right"), (2, 5))
+        self.assertEqual(move_grid_target(document, 2, 11, "down"), (3, 0))
+        self.assertEqual(move_grid_target(document, 3, 0, "up"), (2, 11))
+        self.assertEqual(scroll_to_target(document, 2, 11, 0, 60, 702, 18), 525)
+        self.assertEqual(scroll_to_target(document, 3, 0, 0, 60, 702, 18), 689)
+
+        first = visible_blocks(document, 374, 60, 702)[0]
+        self.assertEqual(first.block.kind, "file_row")
+        self.assertEqual((first.top, first.height), (60, 45))
+
+        ordinary = build_grid_document(
+            (Rail("files", "Files", tuple(card(index) for index in range(7))),),
+            hero_bottom=391, file_rows=False,
+        )
+        self.assertEqual([block.kind for block in ordinary.blocks], ["heading", "cards", "cards"])
+
     def test_clamps_negative_oversized_and_short_document_offsets(self):
         document = build_grid_document(
             (Rail("movies", "Movies", tuple(card(index) for index in range(8))),
