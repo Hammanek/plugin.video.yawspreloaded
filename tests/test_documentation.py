@@ -262,7 +262,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
     def test_user_readme_marks_current_release_as_nocturne(self):
-        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.2\.4`.*obsahuje dokončený režim Nocturne")
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.0`.*obsahuje dokončený režim Nocturne")
         self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
@@ -329,10 +329,10 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.2.4")
-        self.assertIn("verze-2.2.4-blue.svg", self.readme)
-        self.assertIn("releases/download/v2.2.4/plugin.video.yawspreloaded-2.2.4.zip", self.readme)
-        self.assertIn("release v2.2.4", self.readme)
+        self.assertEqual(addon_version, "2.3.0")
+        self.assertIn("verze-2.3.0-blue.svg", self.readme)
+        self.assertIn("releases/download/v2.3.0/plugin.video.yawspreloaded-2.3.0.zip", self.readme)
+        self.assertIn("release v2.3.0", self.readme)
         self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
@@ -388,16 +388,44 @@ class DocumentationContractTests(unittest.TestCase):
             with self.subTest(benchmark=benchmark):
                 self.assertIn(benchmark, self.readme)
 
-    def test_addon_news_is_concise_xml_for_the_2_2_nocturne_release(self):
+    def test_nocturne_grid_playback_modules_and_native_acceptance_are_documented(self):
+        for phrase in (
+            "`yawsp_app/nocturne_grid.py`",
+            "`yawsp_app/netflix_grid_view.py`",
+            "`yawsp_app/nocturne_session.py`",
+            "`yawsp_app/nocturne_playback.py`",
+            "šesti sloupc",
+            "59999",
+            "onPlayBackStarted",
+            "onPlayBackStopped",
+            "onPlayBackEnded",
+            "paměti",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.readme)
+        self.assertNotIn("Container(<id>).Column", self.readme)
+        self.assertRegex(self.readme, r"(?i)uživatelsk\w+[^.]{0,80}akceptac\w+|nativn\w+ akceptac\w+[^.]{0,100}(?:uživatel|čeká|otevřen)")
+
+    def test_user_readme_documents_current_grid_and_playback_return(self):
+        readme = README_PATH.read_text(encoding="utf-8")
+        self.assertIn("45 produkčních Python/XML souborů", readme)
+        self.assertRegex(readme, r"(?i)šesti sloupc|šest karet na řádek")
+        self.assertRegex(readme, r"(?i)kolečkem myši|kolečko myši")
+        self.assertIn("po skončení nebo zastavení přehrávání", readme)
+        self.assertRegex(readme, r"(?i)původní (?:obrazovk|kart|fokus)|přesn\w+ původní (?:obrazovk|kart|fokus)")
+        self.assertIn("Nativní akceptace", readme)
+        self.assertIn("čeká na uživatelské ověření", readme)
+
+    def test_addon_news_is_concise_xml_for_the_2_3_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.2.4")
+        self.assertEqual(addon.get("version"), "2.3.0")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.2.4", "ukončení Nocturne", "Nocturne", "tří řádků", "nativní viditelný sloupec", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
+            "2.3.0", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
             "watchlist", "front", "histori", "Kodi",
         ):

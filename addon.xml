@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.2.4" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.0" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.2.4 opravuje překrývání delších popisů v Nocturne. Popis používá nativní automatickou výšku v Kodi v mezích tří řádků a delší text se bezpečně posouvá uvnitř textboxu, takže nepřekrývá tlačítka ani řady. Hero a navazující bloky se posouvají o 17 pixelů nahoru pro volný prostor pod seriálovými řadami. Rámeček fokusu sleduje nativní viditelný sloupec vybrané karty i po horizontálním posunu řady. Ovládání nevyužívá žádné časované přepočty layoutu. Logování chyb TMDB nově obsahuje bezpečný typ příčiny bez citlivých údajů. Režim zachovává hero detail, obrys vybrané karty i při fokusu ovládání, kolekce Moje filmy a Moje seriály, zobrazit vše do úplných watchlistů a pořadí created_at.desc. Zachované jsou Webshare fronta, historie stahování, TMDB watchlist a jediná nativní služba s nejvýše 32 rezervacemi na pozadí a jednou interaktivní. Zachována je také oprava nového startu po ukončení Nocturne.</news>
+        <news>Verze 2.3.0 převádí Nocturne na vertikální mřížku se šesti sloupci, více řadami karet, klávesnicí, kolečkem myši a funkčním posuvníkem v Kodi. Vybraná karta, rámeček fokusu a hero zůstávají svázané i po asynchronním načtení, posouvání, chybě nebo obnovení stránky. Po skutečném ukončení nebo zastavení přehrávání se obrazovka vrátí na původní detail, kartu, fokus a vertikální pozici; obnovený stav zůstává pouze v paměti a médium se samo znovu nespustí. Bezpečné je i ukončení Nocturne. Zachované jsou popis s nativní automatickou výškou tří řádků, prostor po posunu o 17 pixelů, kolekce Moje filmy a Moje seriály, zobrazit vše, created_at.desc, Webshare fronta a historie, TMDB watchlist a jediná nativní služba s nejvýše 32 rezervacemi na pozadí a jednou interaktivní. Chyby TMDB nadále hlásí bezpečný typ příčiny bez citlivých údajů.</news>
     </extension>
 </addon>
