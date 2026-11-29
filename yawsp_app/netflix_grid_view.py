@@ -1,0 +1,176 @@
+"""Bounded native presentation for the pure Nocturne vertical grid model."""
+
+from yawsp_app.nocturne_grid import clamp_scroll, max_scroll, visible_blocks
+
+
+MAX_VISIBLE_ROWS = 6
+CARD_COLUMNS = 6
+CARD_SLOT_COUNT = MAX_VISIBLE_ROWS * CARD_COLUMNS
+_CARD_X = (32, 236, 441, 645, 849, 1054)
+_EMPTY_POSTER = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/poster-empty.png"
+
+
+class NativeGridRenderer:
+    def __init__(self, get_control, family, status_label=None, show_more=None):
+        self._get_control = get_control
+        self.family = family
+        self.viewport_top = 60
+        self.viewport_bottom = 700 if family == "nocturne" else 702
+        self.bottom_margin = 20 if family == "nocturne" else 18
+        self.status_label = status_label or (lambda rail: rail.error or "")
+        self.show_more = show_more or (lambda key: False)
+        self._slot_targets = {}
+        self._more_targets = {}
+        self._card_slots = ()
+        self.scroll_offset = 0
+        self.max_offset = 0
+
+    @property
+    def viewport_height(self):
+        return self.viewport_bottom - self.viewport_top
+
+    def _hide_cards(self):
+        for slot in range(CARD_SLOT_COUNT):
+            for control_id in (5500 + slot, 5550 + slot):
+                control = self._get_control(control_id)
+                control.setVisible(False)
+                control.setImage("")
+                control.setPosition(32, -120)
+            button = self._get_control(5600 + slot)
+            button.setVisible(False)
+            button.setLabel("")
+            button.setPosition(32, -120)
+        for control_id in range(5660, 5666):
+            control = self._get_control(control_id)
+            control.setVisible(False)
+            control.setLabel("")
+            control.setPosition(32, -120)
+        for control_id in range(5650, 5656):
+            control = self._get_control(control_id)
+            control.setVisible(False)
+            control.setLabel("")
+            control.setPosition(32, -120)
+        for control_id in range(5301, 5307):
+            self._get_control(control_id).setVisible(False)
+        for control_id in range(5401, 5405):
+            self._get_control(control_id).setVisible(False)
+
+    def _frame(self, x, top):
+        for control_id, (dx, dy, width, height) in {
+            5401: (2, 0, 190, 2),
+            5402: (2, 118, 190, 2),
+            5403: (0, 0, 2, 120),
+            5404: (192, 0, 2, 120),
+        }.items():
+            control = self._get_control(control_id)
+            control.setPosition(x + dx, top + dy)
+            control.setWidth(width)
+            control.setHeight(height)
+            control.setVisible(True)
+
+    def render(self, document, rails, offset, selected, focus_id):
+        offset = clamp_scroll(document, offset, self.viewport_bottom, self.bottom_margin)
+        self.scroll_offset = offset
+        self.max_offset = max_scroll(document, self.viewport_bottom, self.bottom_margin)
+        self._slot_targets = {}
+        self._more_targets = {}
+        self._hide_cards()
+        card_slots = []
+        heading_slot = 0
+        status_slot = 0
+        placements = visible_blocks(document, offset, self.viewport_top, self.viewport_bottom)
+        for placement in placements:
+            block = placement.block
+            if placement.height != block.height:
+                continue
+            if block.section >= len(rails):
+                continue
+            rail = rails[block.section]
+            if block.kind == "heading":
+                if heading_slot >= 6:
+                    continue
+                control = self._get_control(5660 + heading_slot)
+                control.setPosition(32, placement.top)
+                control.setLabel(rail.title)
+                control.setVisible(True)
+                more = self._get_control(5301 + heading_slot)
+                more.setPosition(1120, placement.top)
+                more.setVisible(bool(rail.cards) and self.show_more(rail.key))
+                if rail.cards and self.show_more(rail.key):
+                    self._more_targets[5301 + heading_slot] = block.section
+                heading_slot += 1
+                continue
+            if block.kind == "status":
+                if status_slot >= 6:
+                    continue
+                control = self._get_control(5650 + status_slot)
+                control.setPosition(32, placement.top)
+                control.setWidth(1216)
+                control.setHeight(120)
+                control.setLabel(self.status_label(rail))
+                control.setVisible(True)
+                self._slot_targets[5650 + status_slot] = (block.section, 0)
+                status_slot += 1
+                continue
+            if block.kind != "cards":
+                continue
+            for column, card_index in enumerate(block.card_indices):
+                if len(card_slots) >= CARD_SLOT_COUNT or card_index >= len(rail.cards):
+                    break
+                slot = len(card_slots)
+                x = _CARD_X[column % CARD_COLUMNS]
+                card = rail.cards[card_index]
+                image = self._get_control(5500 + slot)
+                image.setPosition(x, placement.top)
+                image.setImage(card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "") or _EMPTY_POSTER)
+                image.setVisible(True)
+                shade = self._get_control(5550 + slot)
+                shade.setPosition(x, placement.top + 80)
+                shade.setVisible(True)
+                button = self._get_control(5600 + slot)
+                button.setPosition(x, placement.top)
+                button.setLabel(card.title)
+                button.setVisible(True)
+                button_id = 5600 + slot
+                self._slot_targets[button_id] = (block.section, card_index)
+                card_slots.append(button_id)
+                if selected == (block.section, card_index):
+                    self._frame(x, placement.top)
+        self._card_slots = tuple(card_slots)
+        self.set_scroll(offset, self.max_offset)
+
+    def slot_target(self, control_id):
+        return self._slot_targets.get(control_id)
+
+    def more_target(self, control_id):
+        return self._more_targets.get(control_id)
+
+    def visible_card_slots(self):
+        return self._card_slots
+
+    def set_scroll(self, offset, max_offset):
+        controls = [self._get_control(control_id) for control_id in (5701, 5702, 5703)]
+        if max_offset <= 0:
+            for control in controls:
+                control.setVisible(False)
+            return
+        track, thumb, surface = controls
+        track.setPosition(1258, self.viewport_top)
+        track.setWidth(4)
+        track.setHeight(self.viewport_height)
+        track.setVisible(True)
+        thumb_height = min(
+            self.viewport_height,
+            max(28, int(round(self.viewport_height * self.viewport_height / float(self.viewport_height + max_offset)))),
+        )
+        bounded = min(max(0, offset), max_offset)
+        travel = self.viewport_height - thumb_height
+        thumb_top = self.viewport_top + int(round(travel * bounded / float(max_offset)))
+        thumb.setPosition(1258, thumb_top)
+        thumb.setWidth(4)
+        thumb.setHeight(thumb_height)
+        thumb.setVisible(True)
+        surface.setPosition(1248, self.viewport_top)
+        surface.setWidth(24)
+        surface.setHeight(self.viewport_height)
+        surface.setVisible(True)

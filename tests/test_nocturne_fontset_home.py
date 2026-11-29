@@ -98,7 +98,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 primary = root.find(".//control[@id='1005']")
                 self.assertEqual(primary.findtext("textoffsetx"), "30")
                 self.assertEqual(expected[1005][0] - 2 * 30 - 2, 113)
-                self.assertTrue(root.find(".//control[@id='5001']") is not None)
+                self.assertTrue(root.find(".//control[@id='5600']") is not None)
                 self.assertTrue(root.find(".//control[@id='59999']") is not None)
 
     def test_all_nocturne_focus_styles_use_existing_palette(self):
@@ -136,11 +136,11 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertTrue(control.findtext("texturefocus").endswith(control.findtext("texturenofocus").rsplit("/", 1)[-1]))
                     self.assertEqual(control.findtext("focusedcolor"), "FFF6F6F7")
 
-    def test_hero_block_has_requested_gap_above_watchlist(self):
+    def test_hero_block_has_requested_gap_above_grid(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             offset = 4 if filename == "NetflixFontsetHome.xml" else 6
             expected = {
-                1012: "152", 5101: str(385 + offset), 5102: str(544 + offset),
+                1012: "152", 5660: str(385 + offset),
                 1003: "236" if filename == "NetflixFontsetHome.xml" else "237",
                 1004: "261" if filename == "NetflixFontsetHome.xml" else "265",
                 1002: "170" if filename == "NetflixFontsetHome.xml" else "173",
@@ -156,6 +156,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 for identifier in range(1005, 1012):
                     self.assertEqual(root.find(".//control[@id='{0}']".format(identifier)).findtext("posy"), str(329 + offset))
                 self.assertEqual(root.find(".//control[visible='Control.IsVisible(1005)']").findtext("posy"), str(342 + offset))
+                self.assertEqual(int(root.find(".//control[@id='5660']").findtext("posy")) - (329 + offset + 36), 20)
 
     def test_live_rail_title_and_more_positions_follow_reference(self):
         window = create_window(Addon(), providers=Providers(), gui=mock.Mock(WindowXML=WindowXML, ListItem=ListItem))
@@ -176,12 +177,13 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertEqual(link.findtext("textcolor"), "FFF6F6F7")
                     self.assertEqual(link.findtext("shadowcolor"), "FF101014")
 
-    def test_second_watchlist_more_link_can_be_enabled_by_runtime(self):
+    def test_more_links_start_hidden_until_renderer_binds_categories(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):
                 root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
-                link = root.find(".//control[@id='5302']")
-                self.assertIsNone(link.find("visible"), "static false prevents Kodi from enabling the populated second rail link")
+                for identifier in range(5301, 5307):
+                    link = root.find(".//control[@id='{0}']".format(identifier))
+                    self.assertEqual(link.findtext("visible"), "false")
 
     def test_fontset_layout_has_no_custom_glyph_slots(self):
         paired = ET.parse(str(ROOT / "resources/skins/default/720p/NetflixFontsetHome.xml")).getroot()

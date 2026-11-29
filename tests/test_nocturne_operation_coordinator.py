@@ -1540,7 +1540,7 @@ class NotificationXmlTests(unittest.TestCase):
                         "onup", "ondown", "itemlayout", "focusedlayout",
                     ))
                 self.assertEqual(path.read_text(encoding="utf-8").count('id="59999"'), 1)
-                self.assertEqual(root.findtext("defaultcontrol"), "5001")
+                self.assertEqual(root.findtext("defaultcontrol"), "5600")
 
 
 if __name__ == "__main__":

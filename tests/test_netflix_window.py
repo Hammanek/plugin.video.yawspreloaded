@@ -2397,7 +2397,7 @@ class PresentationInvalidationTests(unittest.TestCase):
 
 
 class ResourceShapeTests(unittest.TestCase):
-    def test_cards_have_readable_titles_fallback_art_and_visible_rails(self):
+    def test_cards_have_readable_titles_fallback_art_and_visible_grid(self):
         from pathlib import Path
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         root = ET.parse(str(resources / "720p/NetflixHome.xml")).getroot()
@@ -2407,27 +2407,31 @@ class ResourceShapeTests(unittest.TestCase):
         backdrop = root.find(".//control[@id='1001']")
         self.assertEqual(backdrop.findtext("width"), "1280")
         self.assertEqual(backdrop.findtext("height"), "720")
-        first_rail = root.find(".//control[@id='5001']")
-        second_title = root.find(".//control[@id='5102']")
-        first_label = first_rail.find("focusedlayout").find("control[@type='label']")
-        first_label_bottom = int(first_rail.findtext("posy")) + int(first_label.findtext("posy")) + 16
-        self.assertGreaterEqual(int(second_title.findtext("posy")) - first_label_bottom, 12)
         for control_id in range(5001, 5007):
-            control = root.find(".//control[@id='{0}']".format(control_id))
-            self.assertEqual(control.findtext("width"), "1216")
-            if control.findtext("visible") != "false":
-                self.assertLessEqual(int(control.findtext("posy")) + int(control.findtext("height")), 720)
-            for layout_name in ("itemlayout", "focusedlayout"):
-                layout = control.find(layout_name)
-                labels = layout.findall("control[@type='label']")
-                self.assertTrue(any(label.findtext("label") == "$INFO[ListItem.Label]" for label in labels))
-                for label in labels:
-                    self.assertEqual(label.findtext("posy"), "97")
-                poster = next(image for image in layout.findall("control[@type='image']") if "poster-empty.png" in (image.findtext("texture") or ""))
-                self.assertEqual(poster.findtext("width"), "194")
-                self.assertEqual(poster.findtext("height"), "120")
-                self.assertEqual(layout.get("width"), "204.333333")
-                self.assertTrue(any("card-shade.png" in (image.findtext("texture") or "") for image in layout.findall("control[@type='image']")))
+            self.assertIsNone(root.find(".//control[@id='{0}']".format(control_id)))
+        for slot in range(36):
+            poster = root.find(".//control[@id='{0}']".format(5500 + slot))
+            shade = root.find(".//control[@id='{0}']".format(5550 + slot))
+            button = root.find(".//control[@id='{0}']".format(5600 + slot))
+            for control in (poster, button):
+                self.assertEqual(control.findtext("width"), "194")
+                self.assertEqual(control.findtext("height"), "120")
+                self.assertEqual(control.findtext("visible"), "false")
+            self.assertTrue(poster.findtext("texture").endswith("/poster-empty.png"))
+            self.assertTrue(shade.findtext("texture").endswith("/card-shade.png"))
+            self.assertEqual(shade.findtext("posy"), "80")
+            self.assertEqual(shade.findtext("width"), "194")
+            self.assertEqual(shade.findtext("height"), "40")
+            self.assertEqual(shade.findtext("visible"), "false")
+            self.assertEqual(button.get("type"), "button")
+            self.assertEqual(button.findtext("font"), "font_flag")
+            self.assertEqual(button.findtext("textcolor"), "FFF6F6F7")
+            self.assertEqual(button.findtext("textoffsetx"), "9")
+            self.assertEqual(button.findtext("aligny"), "bottom")
+        for control_id in range(5660, 5666):
+            self.assertEqual(root.find(".//control[@id='{0}']".format(control_id)).get("type"), "label")
+        for control_id in range(5650, 5656):
+            self.assertEqual(root.find(".//control[@id='{0}']".format(control_id)).get("type"), "button")
 
     def test_empty_art_placeholder_is_transparent_for_backdrop_fallback(self):
         from pathlib import Path
@@ -2439,7 +2443,7 @@ class ResourceShapeTests(unittest.TestCase):
         compressed = data[marker + 4:marker + 4 + length]
         self.assertEqual(zlib.decompress(compressed), bytes(5))
 
-    def test_reference_typography_and_two_rail_spacing(self):
+    def test_reference_typography_and_grid_spacing(self):
         from pathlib import Path
         root = ET.parse(str(Path(__file__).resolve().parents[1] / "resources/skins/default/720p/NetflixHome.xml")).getroot()
         self.assertEqual(root.find(".//control[@id='1002']").findtext("font"), "font52_title")
@@ -2468,11 +2472,9 @@ class ResourceShapeTests(unittest.TestCase):
         brand = next((control for control in root.findall(".//control") if control.findtext("label") == "YAWSP"), None)
         self.assertIsNotNone(brand)
         self.assertEqual(brand.findtext("font"), "font30_title")
-        for control_id in (5001, 5002, 5003, 5004, 5005, 5006):
-            control = root.find(".//control[@id='{0}']".format(control_id))
-            self.assertEqual(control.findtext("posx"), "32")
-        self.assertEqual([root.find(".//control[@id='5001']").findtext("posy"), root.find(".//control[@id='5002']").findtext("posy")], ["422", "582"])
-        self.assertEqual([root.find(".//control[@id='5101']").findtext("posy"), root.find(".//control[@id='5102']").findtext("posy")], ["391", "550"])
+        self.assertEqual(root.find(".//control[@id='5660']").findtext("posy"), "391")
+        self.assertEqual(root.find(".//control[@id='5500']/posx").text, "32")
+        self.assertEqual(root.find(".//control[@id='5500']/posy").text, "422")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("posy"), "335")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("width"), "175")
         self.assertEqual(root.find(".//control[@id='1005']").findtext("height"), "36")
@@ -2516,14 +2518,20 @@ class ResourceShapeTests(unittest.TestCase):
                     self.assertEqual(frame.findtext("aspectratio"), "stretch")
         self.assertFalse((resources / "media/card-focus.png").exists())
 
-    def test_all_nocturne_rails_are_independent_horizontal_lists(self):
+    def test_vertical_grid_uses_no_horizontal_list_controls(self):
         from pathlib import Path
         root = ET.parse(str(Path(__file__).resolve().parents[1] / "resources/skins/default/720p/NetflixHome.xml")).getroot()
-        for control_id in range(5001, 5007):
-            controls = root.findall(".//control[@id='{0}']".format(control_id))
-            self.assertEqual(len(controls), 1)
-            self.assertEqual(controls[0].findtext("orientation"), "horizontal")
-            self.assertIn(controls[0].get("type"), ("list", "panel", "wraplist", "fixedlist"))
+        identifiers = [control.get("id") for control in root.findall(".//control") if control.get("id")]
+        self.assertEqual(len(identifiers), len(set(identifiers)))
+        self.assertIsNone(root.find(".//control[@id='59998']"))
+        self.assertEqual(len(root.findall(".//control[@id='59999']")), 1)
+        for control in root.findall(".//control"):
+            self.assertNotEqual(control.findtext("orientation"), "horizontal")
+            self.assertNotIn(control.get("type"), ("list", "panel", "wraplist", "fixedlist"))
+        for slot in range(36):
+            self.assertEqual(len(root.findall(".//control[@id='{0}']".format(5600 + slot))), 1)
+        for control_id, namespace in ((5701, "image"), (5702, "image"), (5703, "button")):
+            self.assertEqual(root.find(".//control[@id='{0}']".format(control_id)).get("type"), namespace)
 
 
 if __name__ == "__main__":
