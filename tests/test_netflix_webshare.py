@@ -59,6 +59,7 @@ class WebshareProviders(Providers):
         self.removed_queries = []
         self.collection_calls = []
         self.mutations = []
+        self.playback_calls = []
         self.following = None
         self.files = (file_card(),)
         self.webshare = mock.Mock()
@@ -99,6 +100,14 @@ class WebshareProviders(Providers):
     def webshare_mutation(self, operation, ident):
         self.mutations.append((operation, ident))
         return NetflixProviders.webshare_mutation(self, operation, ident)
+
+    def webshare_playback(self, ident, name):
+        from yawsp_app.runtime import PlaybackResult
+
+        self.playback_calls.append((ident, name))
+        item = ListItem(name, "https://cdn.invalid/resolved.mkv")
+        item.setProperty("mimetype", "application/octet-stream")
+        return PlaybackResult(True, item)
 
     def trailer_action(self, card):
         return BASE + "?action=tmdb_trailer&media=" + card.media + "&id=" + str(card.media_id)
@@ -512,7 +521,10 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
         self.window.doModal()
         self.window.onClick(1009)
-        self.assertEqual(self.providers.runtime.builtins, [
+        self.assertEqual([
+            command for command in self.providers.runtime.builtins
+            if command.startswith("RunPlugin(")
+        ], [
             "RunPlugin(" + BASE + "?action=info&ident=file-1)",
             "RunPlugin(" + BASE + "?action=download&ident=file-1)",
             "RunPlugin(" + BASE + "?action=tmdb_trailer&media=movie&id=1)",
@@ -522,7 +534,21 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(1005)
         self.window.onClick(1005)
         self.assertEqual(self.window.closed_by_kodi, 1)
-        self.assertIn("action=play", self.window.destination)
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertTrue(self.window.destination.succeeded)
+        self.assertEqual(self.window.destination.list_item.path, "https://cdn.invalid/resolved.mkv")
+        self.assertNotIn("action=play", self.window.destination.list_item.path)
+
+    def test_failed_stream_resolution_keeps_file_detail_open_without_playback_destination(self):
+        from yawsp_app.runtime import PlaybackResult
+
+        self.open_file()
+        self.providers.webshare_playback = lambda ident, name: PlaybackResult(False, ListItem(name))
+        self.window.onClick(1005)
+
+        self.assertEqual(self.window.closed_by_kodi, 0)
+        self.assertIsNone(self.window.destination)
+        self.assertEqual(self.window.detail_card.media, "file")
 
     def test_action_geometry_uses_kodi_integer_dimensions_and_positions(self):
         for origin in ("home", "files", "history"):
@@ -840,6 +866,25 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertIn(retry, range(5650, 5656))
         self.assertEqual(self.window.getControl(retry).getHeight(), 120)
 
+    def test_file_detail_queues_cta_focus_after_native_click_completes(self):
+        self.providers.runtime.builtins.clear()
+
+        self.open_file()
+
+        self.assertEqual(self.providers.runtime.builtins, ["SetFocus(1005)"])
+        self.assertEqual(self.window.getFocusId(), 1005)
+
+    def test_cta_focus_at_exposed_hero_does_not_rebuild_grid_and_steal_native_focus(self):
+        self.open_file()
+        self.window._grid_offset = 0
+        render = mock.Mock(wraps=self.window._render_rail_controls)
+        self.window._render_rail_controls = render
+
+        self.window.onFocus(1005)
+
+        render.assert_not_called()
+        self.assertEqual(self.window.getFocusId(), 1005)
+
     def test_file_row_enter_preserves_play_focus_and_one_play_handoff(self):
         self.open_file()
         self.window.onAction(mock.Mock(getId=lambda: 92))
@@ -857,7 +902,9 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onAction(mock.Mock(getId=lambda: 7))
         primary.assert_called_once()
         close_once.assert_called_once()
-        self.assertEqual(self.window.destination, self.window.detail_card.action)
+        self.assertTrue(self.window.destination.succeeded)
+        self.assertEqual(self.window.destination.list_item.path, "https://cdn.invalid/resolved.mkv")
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
 
     def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
         self.providers.following = 500

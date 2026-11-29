@@ -28,7 +28,7 @@ Fokus karty nadále pouze vybere identitu a zobrazí její hero/metadata. Nepůs
 - Watchlist se nemaže, nefiltruje a jeho Home/Můj seznam chování se nemění.
 - Fronta a Historie zůstávají v kartách; nový seznam platí jen pro výsledky hledání `files`.
 - Nevzniká dvouřádkové ani zalamované zobrazení souborů. Uživatel výslovně vybral jeden řádek s posouváním při fokusu.
-- Výběr souboru stále otevře jeho detail; primární Play je nadále jediná cesta k vlastněnému `PlayMedia`.
+- Výběr souboru stále otevře jeho detail; primární Play je jediná cesta k vyřešení vlastněného Webshare streamu. Nocturne po zavření detailu znovu nespouští `plugin://…action=play` přes `PlayMedia`.
 - Neodstraňuje se omezení plotu Default `45–68`, Nocturne `41–62`, autoscroll `3000/6000/10000`, šest sloupců mimo files ani omezené GUI pooly.
 
 ## Posouzené přístupy
@@ -108,7 +108,10 @@ Název se v modelu neusekává, nedělí podle závorek a nereparsuje se ze slo�
 
 - Původní generace/lifetime/source/presentation epoch zůstávají jedinou obranou proti starým read výsledkům. File rows nespouštějí nový typ requestu při každém renderu.
 - Snapshot zaznamená stejné rails, selected identity, file focus ID, grid offset a histories. Obnova vytvoří nový provider/coordinator a target nejdřív plně odhalí; deleted item použije nearest fallback bez aktivace jiného souboru.
-- File detail a CTA **Přehrát/Informace/Stáhnout/Fronta** zůstávají kompatibilní se současným `action=play` allowlistem a playback monitorem. Návrat po stop/ended obnoví file list, vybraný řádek, fokus a offset jednou, bez replay.
+- File detail a CTA **Přehrát/Informace/Stáhnout/Fronta** zachovávají dosavadní operace. Primární Play použije existující Webshare `file_link`; výsledný `PlaybackResult` a `ListItem` zůstávají jen v paměti on-demand skriptu a obsahují stejné hlavičky včetně `wst` a mimetype jako klasická cesta. Token se nezapisuje do snapshotu, Window Properties ani logů.
+- `netflix_home` předá vyřešený `ListItem` přímo stejnému `xbmc.Player`, který zároveň přijímá `onPlayBackStarted/Stopped/Ended/Error`. Nevolá pro něj `PlayMedia` ani druhý plugin request; nativní Kodi 21.2 v takovém vnořeném handoffu spolehlivě zasahovala chyba dvou souběžných busy dialogů. Neallowlistuje se žádná nová cizí URL.
+- Kodi 21.2 doručuje čekající Python callbacky pouze z nativního callback pumpu. Čekání proto používá omezené `Monitor.waitForAbort(0.1)` mimo vlastní condition lock, nikoli `threading.Condition.wait()` pro reálný Kodi adapter. Nepolluje `isPlaying`, síť ani čas média; nevzniká worker, Timer, service nebo nový UI control. Návrat po stop/ended obnoví file list, vybraný řádek, fokus a offset jednou, bez replay.
+- Nativní `onClick(file)` může být doručen před `onAction(SELECT)` a požadavek `setFocusId(1005)` v této době ještě nemění čtený fokus. Detail po sobě zařadí `SetFocus(1005)` přes existující runtime builtin; nativní sekvence tak skončí na CTA a druhý Enter spustí Play. Při nulovém offsetu se CTA focusu nepřidává redundantní redraw gridu. Důkazem je nativní `1005 → 5600 → 1005` a následné reálné přehrání, nikoli samotný rámeček na obrázku.
 - Retry, prázdný výsledek a paging mají omezený viditelný focus. Nativní explicitní směry nesmí ukazovat na skrytý `5600`; ve files použijí stávající Python reconciliaci a skutečný `5800–5811`/status target.
 
 ## TDD a ověření

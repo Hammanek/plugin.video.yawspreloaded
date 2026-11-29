@@ -431,6 +431,47 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(episodes[0].duration, 1440)
         self.assertTrue(episodes[0].action.endswith("what=Original+Series+S02E07"))
 
+    def test_webshare_playback_resolves_one_stream_item_without_a_second_plugin_hop(self):
+        from yawsp_app.runtime import PlaybackResult
+
+        class Item:
+            def __init__(self, label, path=""):
+                self.label = label
+                self.path = path
+                self.properties = {}
+
+            def setProperty(self, key, value):
+                self.properties[key] = value
+
+        class Client:
+            def __init__(self):
+                self.links = []
+
+            def revalidate(self):
+                return "synthetic-token"
+
+            def get_link(self, ident, token):
+                self.links.append((ident, token))
+                return "https://cdn.invalid/video.mkv"
+
+        client = Client()
+        self.provider.webshare = SimpleNamespace(client=client)
+        self.runtime.session = SimpleNamespace(headers={"User-Agent": "test-agent"})
+        self.runtime.list_item = lambda label="", path="": Item(label, path)
+        self.assertTrue(callable(getattr(self.provider, "webshare_playback", None)))
+
+        result = self.provider.webshare_playback("file-1", "Video.mkv")
+
+        self.assertIsInstance(result, PlaybackResult)
+        self.assertTrue(result.succeeded)
+        self.assertEqual(client.links, [("file-1", "synthetic-token")])
+        self.assertEqual(result.list_item.label, "Video.mkv")
+        self.assertEqual(
+            result.list_item.path,
+            "https://cdn.invalid/video.mkv|User-Agent=test-agent&Cookie=wst%3Dsynthetic-token",
+        )
+        self.assertEqual(result.list_item.properties["mimetype"], "application/octet-stream")
+
 
 if __name__ == "__main__":
     unittest.main()

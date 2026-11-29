@@ -1706,6 +1706,7 @@ def create_window(
             self._update_hero()
             if self._visible_actions:
                 self.setFocusId(self._visible_actions[0])
+                providers.runtime.execute_builtin("SetFocus({0})".format(self._visible_actions[0]))
 
         def _plugin_url(self, action, card):
             params = {"action": action, "ident": card.media_id}
@@ -1783,6 +1784,13 @@ def create_window(
                     self._show_seasons(card)
                 else:
                     self._open_detail(card)
+                return
+            if card.media == "file":
+                playback = providers.webshare_playback(card.media_id, card.original_title)
+                if not playback.succeeded:
+                    return
+                self.destination = playback
+                self._close_once()
                 return
             if self._search_handoff(card.action):
                 return
@@ -2066,8 +2074,9 @@ def create_window(
                 self._native_focus_id = controlId
                 self._presentation_focus_revision += 1
             if 1005 <= controlId <= 1011:
-                self._grid_offset = 0
-                self._render_rail_controls()
+                if self._grid_offset != 0:
+                    self._grid_offset = 0
+                    self._render_rail_controls()
             elif controlId == 5703:
                 self._grid_dragging = True
                 self._update_focus_frame(controlId)

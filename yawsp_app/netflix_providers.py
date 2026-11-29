@@ -13,6 +13,7 @@ except ImportError:  # pragma: no cover
 
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
+from yawsp_app.runtime import PlaybackResult
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
     WATCHLIST_LABEL_IDS,
@@ -549,6 +550,20 @@ class NetflixProviders:
             self.runtime.notify(self.runtime.localized(30101))
             return None
         return token
+
+    def webshare_playback(self, ident, name):
+        token = self._webshare_token()
+        if not token:
+            return PlaybackResult(False, self.runtime.list_item(label=name))
+        link = self.webshare.client.get_link(ident, token)
+        if not link:
+            return PlaybackResult(False, self.runtime.list_item(label=name))
+        headers = dict(getattr(self.runtime.session, "headers", {}))
+        headers.update({"Cookie": "wst={0}".format(token)})
+        path = "{0}|{1}".format(link, urlencode(headers))
+        item = self.runtime.list_item(label=name, path=path)
+        item.setProperty("mimetype", "application/octet-stream")
+        return PlaybackResult(True, item)
 
     def search_menu(self):
         cards = [Card("new_query", 0, self.runtime.localized(30205), "", 0, (), 0.0, "", {}, "")]

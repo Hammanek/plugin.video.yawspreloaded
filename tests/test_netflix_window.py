@@ -305,6 +305,7 @@ class WindowXML:
 class Providers:
     def __init__(self):
         self.calls = []
+        self.runtime = mock.Mock()
         self.watched = []
         self.watchlist_values = [media_card(1, "Alpha"), media_card(2, "Beta")]
         self.show_values = [media_card(3, "Series", "tvshow")]

@@ -29,7 +29,7 @@ def playback_transition(state, event):
 def _kodi_monitor(notify):
     import xbmc
 
-    class PlaybackMonitor(xbmc.Monitor):
+    class PlaybackPlayer(xbmc.Player):
         def onPlayBackStarted(self):
             notify("started")
 
@@ -42,10 +42,15 @@ def _kodi_monitor(notify):
         def onPlayBackError(self):
             notify("error")
 
-        def onAbortRequested(self):
-            notify("abort")
+        def abortRequested(self):
+            return self._abort_monitor.abortRequested()
 
-    return PlaybackMonitor()
+        def waitForAbort(self, seconds):
+            return self._abort_monitor.waitForAbort(seconds)
+
+    player = PlaybackPlayer()
+    player._abort_monitor = xbmc.Monitor()
+    return player
 
 
 def wait_for_playback_return(
@@ -69,23 +74,36 @@ def wait_for_playback_return(
     factory = _kodi_monitor if monitor_factory is None else monitor_factory
     monitor = factory(notify)
     try:
-        # The monitor is registered before the caller's allowlisted PlayMedia closure.
+        # The same native Player that starts playback receives Kodi's callbacks.
         deadline = clock() + timeout
-        if start_playback(destination) is False:
+        if callable(getattr(monitor, "play", None)):
+            started = start_playback(destination, monitor)
+        else:
+            started = start_playback(destination)
+        if started is False:
             return "exit"
-        with condition:
-            while state.outcome == "waiting":
+        while True:
+            with condition:
+                if state.outcome != "waiting":
+                    return state.outcome
                 abort_requested = getattr(monitor, "abortRequested", None)
                 if callable(abort_requested) and abort_requested():
                     state = playback_transition(state, "abort")
-                    break
+                    continue
                 remaining = None
                 if not state.started:
                     remaining = deadline - clock()
                     if remaining <= 0:
                         return "exit"
-                # No periodic wait or UI timer: playback and abort callbacks wake us.
-                condition.wait(remaining)
-            return state.outcome
+                wait_for_abort = getattr(monitor, "waitForAbort", None)
+                if not callable(wait_for_abort):
+                    condition.wait(remaining)
+                    continue
+                # Kodi dispatches pending Player callbacks only from its native
+                # waitForAbort/sleep pump. Release our lock for same-thread events.
+                wait_seconds = 0.1 if remaining is None else min(remaining, 0.1)
+            if wait_for_abort(wait_seconds):
+                with condition:
+                    state = playback_transition(state, "abort")
     except Exception:
         return "exit"

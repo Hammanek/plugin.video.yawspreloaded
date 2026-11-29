@@ -5,6 +5,7 @@ from unittest import mock
 
 from yawsp_app.nocturne_playback import (
     PlaybackReturnState,
+    _kodi_monitor,
     playback_transition,
     wait_for_playback_return,
 )
@@ -34,6 +35,37 @@ class PlaybackTransitionTests(unittest.TestCase):
                 self.assertIs(playback_transition(exited, "stopped"), exited)
                 self.assertIs(playback_transition(exited, "ended"), exited)
         self.assertEqual(playback_transition(waiting, "abort"), PlaybackReturnState(False, "exit"))
+
+
+class KodiPlaybackAdapterTests(unittest.TestCase):
+    def test_kodi_adapter_owns_player_callbacks_and_monitor_abort(self):
+        class Player:
+            pass
+
+        class Monitor:
+            def abortRequested(self):
+                return True
+
+        events = []
+        native = mock.Mock(Player=Player, Monitor=Monitor)
+        with mock.patch.dict("sys.modules", {"xbmc": native}):
+            observer = _kodi_monitor(events.append)
+
+        self.assertIsInstance(observer, Player)
+        for callback in (
+            "onPlayBackStarted", "onPlayBackStopped",
+            "onPlayBackEnded", "onPlayBackError",
+        ):
+            self.assertTrue(
+                callable(getattr(observer, callback, None)),
+                "Kodi dispatches playback callbacks to Player, not Monitor",
+            )
+        observer.onPlayBackStarted()
+        observer.onPlayBackStopped()
+        observer.onPlayBackEnded()
+        observer.onPlayBackError()
+        self.assertEqual(events, ["started", "stopped", "ended", "error"])
+        self.assertTrue(observer.abortRequested())
 
 
 class FakeClock:
@@ -116,6 +148,76 @@ class PlaybackWaiterTests(unittest.TestCase):
             monitor_factory=self.factory,
         )
         self.assertEqual(outcome, "exit")
+
+    def test_native_player_that_receives_callbacks_is_the_same_object_that_starts_playback(self):
+        class FakePlaybackMonitor(FakeMonitor):
+            def play(self, destination):
+                raise AssertionError("start callback owns destination-specific ListItem handling")
+
+        self.monitor = FakePlaybackMonitor()
+        observers = []
+
+        def start_playback(destination, observer=None):
+            observers.append(observer)
+            self.created[-1]("started")
+            self.created[-1]("stopped")
+
+        outcome = wait_for_playback_return(
+            "owned-destination", start_playback, monitor_factory=self.factory,
+        )
+
+        self.assertEqual(outcome, "restore")
+        self.assertEqual(observers, [self.monitor])
+
+    def test_native_wait_for_abort_pumps_callbacks_without_holding_condition_lock(self):
+        real_condition = threading.Condition()
+
+        class PumpOnlyCondition:
+            def __enter__(self):
+                return real_condition.__enter__()
+
+            def __exit__(self, *args):
+                return real_condition.__exit__(*args)
+
+            def acquire(self):
+                return real_condition.acquire()
+
+            def release(self):
+                return real_condition.release()
+
+            def notify_all(self):
+                return real_condition.notify_all()
+
+            def wait(self, remaining):
+                raise AssertionError("Condition.wait cannot dispatch Kodi's pending callbacks")
+
+        class PumpMonitor(FakeMonitor):
+            def __init__(self, outer):
+                super().__init__()
+                self.outer = outer
+                self.waits = []
+
+            def play(self):
+                raise AssertionError("destination-specific start remains in the caller")
+
+            def waitForAbort(self, seconds):
+                self.waits.append(seconds)
+                self.outer.created[-1]("started")
+                self.outer.created[-1]("stopped")
+                return False
+
+        self.monitor = PumpMonitor(self)
+        with mock.patch(
+            "yawsp_app.nocturne_playback.threading.Condition",
+            return_value=PumpOnlyCondition(),
+        ):
+            outcome = wait_for_playback_return(
+                "owned-destination", lambda destination, observer: None,
+                monitor_factory=self.factory,
+            )
+
+        self.assertEqual(outcome, "restore")
+        self.assertEqual(self.monitor.waits, [0.1])
 
     def test_monitor_registration_precedes_playback_and_no_worker_or_timer_is_created(self):
         with mock.patch("yawsp_app.nocturne_playback.threading.Thread") as thread, mock.patch(

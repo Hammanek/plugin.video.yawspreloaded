@@ -4,6 +4,7 @@ import inspect
 import logging
 from urllib.parse import parse_qs, urlsplit
 
+from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_fontset import NocturneFontScope
 from yawsp_app.netflix_launcher import (
     LIFECYCLE_PROPERTY,
@@ -77,6 +78,8 @@ def _create_window(factory, addon, scope, default_factory, snapshot=None):
 
 
 def _destination_builtin_name(destination, addon_id=ADDON_ID):
+    if isinstance(destination, PlaybackResult) and destination.succeeded and destination.list_item is not None:
+        return "Player"
     if not isinstance(destination, str):
         return "Container.Update"
     try:
@@ -110,6 +113,17 @@ def _playback_resume_snapshot(snapshot):
             controller_history=controller_history[:-1],
         )
     return snapshot
+
+
+def _start_owned_playback(destination, player=None):
+    if player is None:
+        import xbmc
+        player = xbmc.Player()
+    if isinstance(destination, PlaybackResult):
+        item = destination.list_item
+        player.play(item.getPath(), item)
+    else:
+        player.play(destination)
 
 
 def run(
@@ -149,7 +163,7 @@ def run(
                     )
                     window.doModal()
                     destination = getattr(window, "destination", None)
-                    owned_play = _destination_builtin_name(destination) == "PlayMedia"
+                    owned_play = _destination_builtin_name(destination) in ("PlayMedia", "Player")
                     if destination and owned_play and resume_factory:
                         capture = getattr(window, "capture_presentation_snapshot", None)
                         if callable(capture):
@@ -169,17 +183,19 @@ def run(
                     from yawsp_app.nocturne_playback import wait_for_playback_return
                     playback_waiter = wait_for_playback_return
 
-                def start_playback(target):
-                    import xbmc
-                    xbmc.executebuiltin("PlayMedia({0})".format(target))
+                def start_playback(target, player=None):
+                    _start_owned_playback(target, player)
 
                 outcome = playback_waiter(destination, start_playback)
                 if outcome == "restore":
                     resume_snapshot = snapshot
                     continue
             else:
-                import xbmc
-                xbmc.executebuiltin("{0}({1})".format(_destination_builtin_name(destination), destination))
+                if owned_play:
+                    _start_owned_playback(destination)
+                else:
+                    import xbmc
+                    xbmc.executebuiltin("Container.Update({0})".format(destination))
             break
         return last_destination
     finally:

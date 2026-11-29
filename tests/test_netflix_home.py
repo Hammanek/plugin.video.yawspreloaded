@@ -187,7 +187,7 @@ class ActivationFenceTests(unittest.TestCase):
             with self.subTest(destination=destination):
                 self.assertEqual(netflix_home._destination_builtin_name(destination), "Container.Update")
 
-    def test_play_destination_uses_play_media_and_preserves_run_cleanup(self):
+    def test_play_destination_uses_direct_player_and_preserves_run_cleanup(self):
         destination = "plugin://plugin.video.yawspreloaded/?action=play&ident=file-1&name=Example"
         resources = []
 
@@ -218,7 +218,8 @@ class ActivationFenceTests(unittest.TestCase):
             )
         self.assertEqual(result, destination)
         self.assertEqual(resources, ["closed"])
-        mocked_xbmc.executebuiltin.assert_called_once_with("PlayMedia(" + destination + ")")
+        mocked_xbmc.Player.return_value.play.assert_called_once_with(destination)
+        mocked_xbmc.executebuiltin.assert_not_called()
 
     def test_malformed_destination_uses_container_update_and_preserves_run_cleanup(self):
         destination = "plugin://[invalid"
@@ -337,7 +338,7 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.assertIs(self.windows[1].destination, None)
         self.assertIsNone(self.factory_snapshots[0])
         self.assertIs(self.factory_snapshots[1], self.snapshots[0])
-        self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + self.destination + ")")
+        self.builtin.Player.return_value.play.assert_called_once_with(self.destination)
         self.assertEqual(self.properties.value, "exited")
         self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
         self.assertEqual(self.events[-2:], ["close-1", "font_restore"])
@@ -351,7 +352,7 @@ class PlaybackResumeTests(ActivationFenceTests):
                 self.assertEqual(result, self.destination)
                 self.assertEqual(len(self.windows), 1)
                 self.assertEqual(self.windows[0].closed, 1)
-                self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + self.destination + ")")
+                self.builtin.Player.return_value.play.assert_called_once_with(self.destination)
 
         self.setUp()
         non_owned = "plugin://plugin.video.yawspreloaded/?action=download&ident=file-1"
@@ -407,7 +408,20 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.assertEqual(result, destination)
         self.assertEqual(len(windows), 1)
         waiter.assert_not_called()
-        self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + destination + ")")
+        self.builtin.Player.return_value.play.assert_called_once_with(destination)
+
+    def test_resolved_webshare_item_plays_directly_without_nested_plugin_or_builtin(self):
+        from yawsp_app.runtime import PlaybackResult
+
+        item = mock.Mock()
+        item.getPath.return_value = "https://cdn.invalid/resolved.mkv|Cookie=wst%3Dsynthetic"
+        destination = PlaybackResult(True, item)
+
+        result = self.run_windows([destination], ["exit"])
+
+        self.assertIs(result, destination)
+        self.builtin.Player.return_value.play.assert_called_once_with(item.getPath(), item)
+        self.builtin.executebuiltin.assert_not_called()
 
     def test_file_playback_stop_and_end_restore_origin_row_from_actual_capture(self):
         from dataclasses import replace
@@ -509,7 +523,7 @@ class PlaybackResumeTests(ActivationFenceTests):
                 else:
                     self.assertEqual(restored.controller.hero.media_id, 24)
                 self.assertIsNone(restored.destination)
-                self.builtin.executebuiltin.assert_called_once_with("PlayMedia(" + selected.action + ")")
+                self.builtin.Player.return_value.play.assert_called_once_with(selected.action)
 
     def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):
         result = self.run_windows(
@@ -520,7 +534,7 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.assertEqual(self.windows[2].destination, None)
         self.assertIs(self.factory_snapshots[1], self.snapshots[0])
         self.assertIs(self.factory_snapshots[2], self.snapshots[1])
-        self.assertEqual(self.builtin.executebuiltin.call_count, 2)
+        self.assertEqual(self.builtin.Player.return_value.play.call_count, 2)
         self.assertEqual(self.events.count("font_enter"), 3)
         self.assertEqual(self.events.count("font_restore"), 3)
         self.assertLess(self.events.index("font_restore"), self.events.index(("wait", "running:a")))
