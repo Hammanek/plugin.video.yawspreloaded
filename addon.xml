@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.0" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.1" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.3.0 přináší v Nocturne přímé otevření Webshare kliknutím na film či uložený dotaz, výsledky v jednořádkových řadách s posouvaným názvem a velikostí vpravo a kompaktnější primární CTA. Vertikální mřížka má šesti sloupců karet, klávesnici, kolečko myši a posuvník Kodi; Filmy a Seriály ukazují jen katalogové návrhy. Vybraná karta a fokus přežijí async změny. Po ukončení nebo zastavení přehrávání se obnoví původní detail, karta a pozice v paměti, bez replay; bezpečné je i ukončení Nocturne. Zachované jsou popis na tří řádků, prostor po posunu o 17 pixelů, Moje filmy a Moje seriály, zobrazit vše, created_at.desc, fronta, historie a TMDB watchlist. Jediná nativní služba má 32 background rezervací a jednu interaktivní; chyby hlásí bezpečný typ příčiny.</news>
+        <news>Verze 2.3.1 má v Nocturne přímé otevření Webshare filmem či uloženým dotazem a jednořádkové soubory s posouvaným názvem a velikostí vpravo. Vertikální mřížka má šesti sloupců, popis v rozsahu tří řádků, posun 17 pixelů, Moje filmy a Moje seriály, zobrazit vše a created_at.desc; vybraná karta přežije async změny a obnova po stop/ended zůstává v paměti bez replay. Opravuje první ended příčinu, Kodi abort, file/CTA fokus a ukončení Nocturne. Přehrávání a mutace fronty/historie běží na pozadí mimo GUI. Render sdružuje změny a používá jen změněné sloty. Retence čtecích operací a historie je omezená a kooperativně ukončuje stale reads; chyby hlásí bezpečný typ příčiny. Jedna nativní služba má 32 background rezervací a jednu interaktivní. Zachován je watchlist.</news>
     </extension>
 </addon>

@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.3.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.3.1-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -49,7 +49,9 @@ Ne všechno je přepracované od začátku. Pro vyhledávání, přihlášení, 
 - **Ovládání dálkou i klávesnicí:** výrazný fokus, kompaktní primární tlačítka s kompletními lokalizovanými popisky, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků. Hero a bloky pod ním jsou posunuté nahoru pro volný prostor pod nimi a rámeček sleduje identitu vybrané karty i při posouvání celou mřížkou.
 - **Návrat po přehrání:** po skončení nebo zastavení přehrávání se znovu otevře původní obrazovka a obnoví detail, karta nebo řádek souboru, fokus i svislá pozice. Médium se samo znovu nespustí. Stav se drží pouze v paměti běžícího vstupního skriptu, ne v nastavení ani logu.
 
-Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
+Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. **Přehrát**, změny fronty/historie a označení zhlédnutého se v Nocturne vyřizují přes omezené operace mimo GUI; duplicitní konfliktní akce se nezasílají podruhé a pozdní výsledek nemůže přehrát jiný výběr ani obnovit již zavřené okno. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
+
+Vykreslování sdružuje prezentační změny, znovu používá geometrii mřížky a aktualizuje jen změněné nativní sloty. Řešený stream zůstává v jednorázovém paměťovém handoffu mimo obecné výsledky operací, diagnostickou historii a trvalé snímky. Diagnostická historie je omezená, zastaralá čtení se kooperativně ukončují a souběžná dokončení sdílejí GUI notifikaci.
 
 ## Co potřebujete
 
@@ -63,15 +65,15 @@ Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README p
 
 ### Stabilní vydání
 
-Aktuální stabilní vydání je **[release v2.3.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.3.0)**.
+Aktuální stabilní vydání je **[release v2.3.1](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.3.1)**.
 
-1. Stáhněte **[instalační ZIP verze 2.3.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.3.0/plugin.video.yawspreloaded-2.3.0.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
+1. Stáhněte **[instalační ZIP verze 2.3.1](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.3.1/plugin.video.yawspreloaded-2.3.1.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.3.0` obsahuje dokončený režim Nocturne s vertikální mřížkou, přímou aktivací filmů a uložených dotazů, jednořádkovými výsledky Webshare a návratem na původní prezentaci po přehrání. Zachovává kolekce **Moje filmy** a **Moje seriály**, **zobrazit vše ›**, opětovné spuštění Nocturne po zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+**Obsah vydání:** instalační ZIP `v2.3.1` obsahuje dokončený režim Nocturne s vertikální mřížkou, přímou aktivací filmů a uložených dotazů, jednořádkovými výsledky Webshare a návratem na původní prezentaci po přehrání. Zachovává kolekce **Moje filmy** a **Moje seriály**, **zobrazit vše ›**, opětovné spuštění Nocturne po zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Nově opravuje první příčinu natural-end restore, Kodi abort a smíšené file/CTA ovládání. Přehrávání a mutace účtu přesouvá mimo GUI, vykonává pouze změněné nativní zápisy a omezuje kopírování, historii, zastaralá čtení i notifikace. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
 
 **Hranice ověření:** automatické testy pokrývají navigaci, omezené pooly GUI prvků, shodu karet a souborů s fokusem, paměťovou obnovu prezentace a playback stavový automat. Nativní akceptace přímých akcí, kompaktních CTA, posouvání dlouhého názvu souboru při fokusu, pravé velikosti, kolečka, mřížky, detail Back i skutečného zastavení a přirozeného konce videa v Kodi čeká na uživatelské ověření; samotné testy ji nevydávají za splněnou.
 
