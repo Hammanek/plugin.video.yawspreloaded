@@ -27,6 +27,7 @@ _ALLOWED_KINDS = frozenset((
     "episodes",
     "webshare_search",
     "webshare_collection",
+    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
 ))
 _SYMBOLIC_FAILURES = frozenset((
     "TMDB", "Webshare", "configuration", "storage", "unsupported",

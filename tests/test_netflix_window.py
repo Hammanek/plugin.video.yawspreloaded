@@ -372,17 +372,19 @@ class OwnerDrainedWindow:
     def drain(window):
         coordinator = window._operation_coordinator
         joined = set()
-        while True:
+        for unused_round in range(20):
             workers = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
-            if not workers:
-                break
             for worker in workers:
                 worker.join(2)
                 if worker.is_alive():
                     raise AssertionError("read worker did not finish within the test budget")
                 joined.add(worker.ident)
-        window.initialized = True  # programmatic operator tests use the same native owner gate
-        window.onFocus(59999)
+            window.initialized = True  # programmatic operator tests use the same native owner gate
+            window.onFocus(59999)
+            remaining = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
+            if not remaining and not coordinator.has_inbound():
+                return
+        raise AssertionError("operator outcomes did not reach a quiescent state")
 
     def __getattr__(self, name):
         value = getattr(self._window, name)
@@ -1665,7 +1667,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window._grid_reads_enabled = False
         self.window.onFocus = lambda control_id: None
 
-        self.window._show_home()
+        self.window._window._show_home()
         for worker in self.window._operation_coordinator.workers:
             worker.join(10)
             self.assertFalse(worker.is_alive())

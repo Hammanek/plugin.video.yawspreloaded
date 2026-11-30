@@ -17,6 +17,8 @@ from yawsp_app.nocturne_grid import (
     BLOCK_GAP, CARD_ROW_HEIGHT, FILE_ROW_HEIGHT, build_grid_document, clamp_scroll,
     move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
+from yawsp_app.nocturne_actions import ActionReceipt, PrivatePlaybackHandoff, ResolvedPlayback
+from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_session import capture_snapshot, restore_controller_model
 from yawsp_app.nocturne_operation_coordinator import (
     NOTIFICATION_CONTROL_ID,
@@ -195,6 +197,9 @@ def create_window(
             self._nocturne_active_intents = {}
             self._nocturne_active_intent = None
             self._nocturne_read_contexts = {}
+            self._pending_action = None
+            self._playback_snapshot = None
+            self._private_playbacks = PrivatePlaybackHandoff()
 
             client = getattr(providers, "background", None)
 
@@ -388,7 +393,28 @@ def create_window(
                         name, unused_epoch, title = source
                         rail = guarded(lambda: providers.webshare_collection(name), name, title)
                         return Outcome(intent, rail, tuple(handles))
+                    if intent.kind == "webshare_action_play":
+                        status, playback = providers.resolve_webshare_action(
+                            "play", source[0], source[1],
+                        )
+                        if status == "success":
+                            self._private_playbacks.store(intent.sequence, playback)
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
+                    if intent.kind == "webshare_action_mutate":
+                        status, unused_playback = providers.resolve_webshare_action(
+                            source[0], source[1],
+                        )
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
+                    if intent.kind == "tmdb_action_watched":
+                        providers.mark_watched(source[0], source[1])
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))
                 except Exception as error:
+                    if intent.kind in (
+                        "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+                    ):
+                        self._private_playbacks.discard(intent.sequence)
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "service_error"), tuple(handles))
+                    return Outcome(intent, error_symbol(error), tuple(handles))
                     return Outcome(intent, error_symbol(error), tuple(handles))
                 return Outcome(intent, "unsupported", tuple(handles))
 
@@ -399,6 +425,7 @@ def create_window(
                     "previews", "watchlist", "watchlist_open",
                     "watchlist_open_manual", "watchlist_refresh", "discovery",
                     "seasons", "episodes", "webshare_search", "webshare_collection",
+                    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
                 )
             }
             coordinator = operation_coordinator
@@ -1514,6 +1541,10 @@ def create_window(
             self.controller._history.clear()
 
         def capture_presentation_snapshot(self):
+            if self._playback_snapshot is not None:
+                snapshot = self._playback_snapshot
+                self._playback_snapshot = None
+                return snapshot
             return capture_snapshot(self)
 
         def _capture_presentation(self):
@@ -1755,27 +1786,114 @@ def create_window(
             self._show_webshare_results(params.get("what", BROWSING_SENTINEL))
             return True
 
+        def _begin_action(self, kind, source, **details):
+            if self.closed or self._pending_action is not None:
+                return False
+            self._nocturne_sequence += 1
+            registration = presentation_domain(kind, source)
+            generation = self._nocturne_source_generations.get(registration, 0) + 1
+            self._nocturne_source_generations[registration] = generation
+            intent = Intent(self._nocturne_sequence, generation, kind, source)
+            context = {
+                "intent": intent,
+                "registration": registration,
+                "lifetime_generation": self._nocturne_generation,
+                "screen": self.screen,
+                "presentation_epoch": self._grid_presentation,
+            }
+            context.update(details)
+            self._nocturne_read_contexts[intent.sequence] = context
+            self._nocturne_active_intents[registration] = intent
+            self._nocturne_active_intent = intent
+            if not self._operation_coordinator.start(intent):
+                self._nocturne_read_contexts.pop(intent.sequence, None)
+                self._nocturne_active_intents.pop(registration, None)
+                self._pending_action = None
+                providers.runtime.notify(labels.text(30107))
+                return False
+            self._pending_action = context
+            return True
+
+        def _finish_action(self, context, outcome):
+            intent = context["intent"]
+            if self._pending_action is context:
+                self._pending_action = None
+            receipt = outcome.payload_or_symbolic_failure
+            if type(receipt) is not ActionReceipt or receipt.sequence != intent.sequence:
+                self._private_playbacks.discard(intent.sequence)
+                return False
+            eligible = (
+                not self.closed
+                and self._nocturne_active_intents.get(context["registration"]) == intent
+                and context["lifetime_generation"] == self._nocturne_generation
+                and intent.generation == self._nocturne_source_generations.get(context["registration"])
+                and context["screen"] == self.screen
+                and context["presentation_epoch"] == self._grid_presentation
+            )
+            if not eligible:
+                self._private_playbacks.discard(intent.sequence)
+                return False
+            if receipt.status == "missing_token":
+                providers.runtime.notify(labels.text(30101))
+            elif receipt.status in ("rejected", "service_error"):
+                providers.runtime.notify(labels.text(30107))
+            if intent.kind == "webshare_action_play":
+                if receipt.status != "success":
+                    self._private_playbacks.discard(intent.sequence)
+                    return True
+                resolved = self._private_playbacks.take(intent.sequence)
+                if type(resolved) is not ResolvedPlayback:
+                    providers.runtime.notify(labels.text(30107))
+                    return True
+                item = providers.runtime.list_item(label=resolved.name, path=resolved.path)
+                item.setProperty("mimetype", "application/octet-stream")
+                self._playback_snapshot = context["invocation_snapshot"]
+                self.destination = PlaybackResult(True, item)
+                self._close_once()
+                return True
+            if receipt.status != "success":
+                return True
+            if intent.kind == "tmdb_action_watched":
+                self._invalidate_nocturne_reads()
+                self._show_watchlist(original_focus=context["invoked_control"])
+                return True
+            operation, card, invoked_control, origin = (
+                context["operation"], context["card"],
+                context["invoked_control"], context["origin"],
+            )
+            notify_id = {"remove_history": 30104, "dequeue": 30479, "queue": 30478}[operation]
+            providers.runtime.notify(labels.text(notify_id))
+            if self._queue_membership is None:
+                self._queue_membership = set()
+            if operation == "dequeue":
+                self._queue_membership.discard(str(card.media_id))
+            elif operation == "queue":
+                self._queue_membership.add(str(card.media_id))
+            self._invalidate_nocturne_reads()
+            if origin in ("queue", "history"):
+                self._show_collection(origin, original_focus=invoked_control)
+            elif origin == "files":
+                self._show_webshare_results(offset=self.search_offset, original_focus=invoked_control)
+            self._update_hero()
+            if invoked_control in self._visible_actions:
+                self.setFocusId(invoked_control)
+            else:
+                self._focus_after_actions(invoked_control)
+            return True
+
         def _mutate_file(self, operation, card, invoked_control):
+            if self._pending_action is not None:
+                return
             origin = self._effective_origin()
             if operation != "remove_history":
                 operation = "dequeue" if self._is_queued(card) or origin == "queue" and self._queue_membership is None else "queue"
             self._invalidate_nocturne_reads()
-            if providers.webshare_mutation(operation, card.media_id):
-                if self._queue_membership is None:
-                    self._queue_membership = set()
-                if operation == "dequeue":
-                    self._queue_membership.discard(str(card.media_id))
-                elif operation == "queue":
-                    self._queue_membership.add(str(card.media_id))
-                if origin in ("queue", "history"):
-                    self._show_collection(origin, original_focus=invoked_control)
-                elif origin == "files":
-                    self._show_webshare_results(offset=self.search_offset, original_focus=invoked_control)
-                self._update_hero()
-                if invoked_control in self._visible_actions:
-                    self.setFocusId(invoked_control)
-                else:
-                    self._focus_after_actions(invoked_control)
+            self._begin_action(
+                "webshare_action_mutate",
+                (operation, card.media_id, invoked_control, origin),
+                operation=operation, card=card,
+                invoked_control=invoked_control, origin=origin,
+            )
 
         def _repeat_saved_query(self, card):
             self.search_category = None
@@ -1809,11 +1927,10 @@ def create_window(
                     self._open_detail(card)
                 return
             if card.media == "file":
-                playback = providers.webshare_playback(card.media_id, card.original_title)
-                if not playback.succeeded:
-                    return
-                self.destination = playback
-                self._close_once()
+                self._begin_action(
+                    "webshare_action_play", (card.media_id, card.original_title),
+                    card=card, invocation_snapshot=self.capture_presentation_snapshot(),
+                )
                 return
             if self._search_handoff(card.action):
                 return
@@ -1867,6 +1984,10 @@ def create_window(
             intent = outcome.intent
             context = self._nocturne_read_contexts.pop(intent.sequence, None)
             registration = context.get("registration") if context is not None else None
+            if context is not None and intent.kind in (
+                "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+            ):
+                return self._finish_action(context, outcome)
             if (
                 self.closed or context is None or context.get("intent") != intent
                 or self._nocturne_active_intents.get(registration) != intent
@@ -2025,6 +2146,8 @@ def create_window(
 
         def _close_nocturne_operations(self):
             self._nocturne_lifecycle_state = self._operation_coordinator.close()
+            self._pending_action = None
+            self._private_playbacks.close()
             return self._nocturne_lifecycle_state
 
         def close(self):
@@ -2280,10 +2403,14 @@ def create_window(
             elif controlId == 1007 and card.media == "file":
                 self._run_plugin(self._plugin_url("download", card))
             elif controlId == 1007 and card.media in ("movie", "tvshow"):
+                if self._pending_action is not None:
+                    return
                 category = "movies" if card.media == "movie" else "shows"
                 self._invalidate_nocturne_reads()
-                self._call_rail(providers.mark_watched, card.media_id, category)
-                self._show_watchlist(original_focus=controlId)
+                self._begin_action(
+                    "tmdb_action_watched", (card.media_id, category, controlId),
+                    invoked_control=controlId,
+                )
             elif controlId == 1008 and card.media == "file":
                 operation = "dequeue" if self._effective_origin() == "queue" else "queue"
                 self._mutate_file(operation, card, controlId)

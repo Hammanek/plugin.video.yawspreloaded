@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.runtime import PlaybackResult
+from yawsp_app.nocturne_actions import ResolvedPlayback
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
     WATCHLIST_LABEL_IDS,
@@ -564,6 +565,28 @@ class NetflixProviders:
         item = self.runtime.list_item(label=name, path=path)
         item.setProperty("mimetype", "application/octet-stream")
         return PlaybackResult(True, item)
+
+    def resolve_webshare_action(self, operation, ident, name=None):
+        """Worker-only typed result; all user notifications belong to the GUI."""
+        if self.webshare is None:
+            raise WebshareError("Webshare operations are not configured")
+        token = self.webshare.client.revalidate()
+        if not token:
+            return "missing_token", None
+        if operation == "play":
+            link = self.webshare.client.get_link(ident, token)
+            if not link:
+                return "link_failure", None
+            headers = dict(getattr(self.runtime.session, "headers", {}))
+            headers.update({"Cookie": "wst={0}".format(token)})
+            path = "{0}|{1}".format(link, urlencode(headers))
+            return "success", ResolvedPlayback(name, path)
+        method = {
+            "queue": self.webshare.queue_file,
+            "dequeue": self.webshare.dequeue_file,
+            "remove_history": self.webshare.remove_history,
+        }[operation](token, ident)
+        return ("success" if method else "rejected"), None
 
     def search_menu(self):
         cards = [Card("new_query", 0, self.runtime.localized(30205), "", 0, (), 0.0, "", {}, "")]

@@ -40,6 +40,9 @@ class Runtime:
             callback, self.reentry = self.reentry, None
             callback()
 
+    def list_item(self, label, path=""):
+        return ListItem(label, path)
+
     def localized(self, string_id):
         return {
             30104: "Historie upravena", 30105: "Přidáno staré", 30106: "Odebráno staré", 30107: "Chyba Webshare",
@@ -108,6 +111,24 @@ class WebshareProviders(Providers):
         item = ListItem(name, "https://cdn.invalid/resolved.mkv")
         item.setProperty("mimetype", "application/octet-stream")
         return PlaybackResult(True, item)
+
+    def resolve_webshare_action(self, operation, ident, name=None):
+        if operation == "play":
+            from yawsp_app.nocturne_actions import ResolvedPlayback
+
+            playback = self.webshare_playback(ident, name)
+            resolved = ResolvedPlayback(name, playback.list_item.path) if playback.succeeded else None
+            return ("success" if playback.succeeded else "link_failure"), resolved
+        self.mutations.append((operation, ident))
+        token = self._webshare_token()
+        if not token:
+            return "missing_token", None
+        method = {
+            "queue": self.webshare.queue_file,
+            "dequeue": self.webshare.dequeue_file,
+            "remove_history": self.webshare.remove_history,
+        }[operation]
+        return ("success" if method(token, ident) else "rejected"), None
 
     def trailer_action(self, card):
         return BASE + "?action=tmdb_trailer&media=" + card.media + "&id=" + str(card.media_id)
@@ -919,6 +940,47 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onAction(mock.Mock(getId=lambda: 7))
         self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
 
+    def test_async_play_locks_conflicts_and_preserves_invocation_snapshot(self):
+        import threading
+        from tests.test_netflix_window import OwnerDrainedWindow
+
+        self.open_file()
+        real_window = self.window._window
+        entered = threading.Event()
+        release = threading.Event()
+        original = self.providers.webshare_playback
+        threads = []
+
+        def blocked(ident, name):
+            threads.append(threading.current_thread())
+            entered.set()
+            if not release.wait(2):
+                raise AssertionError("timed-out fake playback was not released")
+            return original(ident, name)
+
+        self.providers.webshare_playback = blocked
+        real_window.onClick(1005)
+        self.assertTrue(entered.wait(2))
+        real_window.onClick(1005)
+        real_window.onClick(1008)
+        real_window.setFocusId(59999)
+        self.assertEqual(self.providers.playback_calls, [])
+        self.assertEqual(self.providers.mutations, [])
+        release.set()
+        OwnerDrainedWindow.drain(real_window)
+
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertEqual(real_window.closed_by_kodi, 1)
+        self.assertEqual(len(threads), 1)
+        self.assertIsNot(threads[0], threading.current_thread())
+        snapshot = real_window.capture_presentation_snapshot()
+        self.assertEqual(snapshot.current.focus_id, 1005)
+        self.assertNotEqual(snapshot.current.focus_id, 59999)
+        public_history = repr(real_window._operation_coordinator.presented_history)
+        self.assertIn("ActionReceipt", public_history)
+        self.assertNotIn("resolved.mkv", public_history)
+        self.assertNotIn("Cookie", public_history)
+
     def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
         self.providers.following = 500
         self.providers.files = tuple(
@@ -1065,9 +1127,7 @@ class NetflixWebshareTests(NativeWindowTests):
 
     def test_transport_failure_notifies_and_retains_detail(self):
         self.open_file()
-        def fail(operation, ident):
-            raise WebshareError("synthetic unavailable")
-        self.providers.webshare_mutation = fail
+        self.providers.webshare.queue_file.side_effect = WebshareError("synthetic unavailable")
         self.window.onClick(1008)
         self.assertEqual(len(self.providers.runtime.notifications), 1)
         self.assertEqual(self.window.screen, "detail")
