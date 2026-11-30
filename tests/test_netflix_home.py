@@ -352,6 +352,8 @@ class PlaybackResumeTests(ActivationFenceTests):
                 self.assertEqual(result, self.destination)
                 self.assertEqual(len(self.windows), 1)
                 self.assertEqual(self.windows[0].closed, 1)
+                self.assertEqual(self.properties.value, "exited")
+                self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
                 self.builtin.Player.return_value.play.assert_called_once_with(self.destination)
 
         self.setUp()

@@ -234,6 +234,59 @@ class PlaybackWaiterTests(unittest.TestCase):
         self.assertEqual(outcome, "restore")
         self.assertEqual(self.monitor.waits, [0.1, 0.5])
 
+    def test_immediate_ended_without_a_native_wait_restores_instead_of_exiting(self):
+        result = wait_for_playback_return(
+            "owned-destination", self.start(("started", "ended")),
+            monitor_factory=self.factory,
+        )
+        self.assertEqual(result, "restore")
+
+    def test_first_ended_cause_survives_later_callbacks_for_the_extra_pump(self):
+        class SequencePumpMonitor(FakeMonitor):
+            def __init__(self, outer, events, abort_on_extra=False):
+                super().__init__()
+                self.outer = outer
+                self.events = events
+                self.abort_on_extra = abort_on_extra
+                self.waits = []
+
+            def play(self):
+                raise AssertionError("start callback owns playback")
+
+            def waitForAbort(self, seconds):
+                self.waits.append(seconds)
+                if len(self.waits) == 1:
+                    for event in self.events:
+                        self.outer.created[-1](event)
+                    return False
+                return self.abort_on_extra
+
+        for events, expected_waits in (
+            (("started", "ended", "stopped"), [0.1, 0.5]),
+            (("started", "stopped", "ended"), [0.1]),
+            (("started", "ended", "error"), [0.1, 0.5]),
+        ):
+            with self.subTest(events=events):
+                self.setUp()
+                self.monitor = SequencePumpMonitor(self, events)
+                result = wait_for_playback_return(
+                    "owned-destination", lambda destination, observer: None,
+                    monitor_factory=self.factory,
+                )
+                self.assertEqual(result, "restore")
+                self.assertEqual(self.monitor.waits, expected_waits)
+
+        self.setUp()
+        self.monitor = SequencePumpMonitor(
+            self, ("started", "ended"), abort_on_extra=True,
+        )
+        result = wait_for_playback_return(
+            "owned-destination", lambda destination, observer: None,
+            monitor_factory=self.factory,
+        )
+        self.assertEqual(result, "exit")
+        self.assertEqual(self.monitor.waits, [0.1, 0.5])
+
     def test_monitor_registration_precedes_playback_and_no_worker_or_timer_is_created(self):
         with mock.patch("yawsp_app.nocturne_playback.threading.Thread") as thread, mock.patch(
             "yawsp_app.nocturne_playback.threading.Timer",

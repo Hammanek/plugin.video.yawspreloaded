@@ -60,21 +60,24 @@ def wait_for_playback_return(
     """Invoke owned playback once and return a detached restore/exit decision."""
     condition = threading.Condition()
     state = PlaybackReturnState(False, "waiting")
-    last_event = None
+    restore_cause = None
     clock = time.monotonic if clock is None else clock
     timeout = float(start_timeout)
     if timeout < 0:
         raise ValueError("start timeout must not be negative")
 
     def notify(event):
-        nonlocal state, last_event
-        last_event = event
+        nonlocal state, restore_cause
         with condition:
+            previous = state
             state = playback_transition(state, event)
+            if previous.outcome == "waiting" and state.outcome == "restore":
+                restore_cause = event
             condition.notify_all()
 
     factory = _kodi_monitor if monitor_factory is None else monitor_factory
     monitor = factory(notify)
+    wait_for_abort = getattr(monitor, "waitForAbort", None)
     try:
         # The same native Player that starts playback receives Kodi's callbacks.
         deadline = clock() + timeout
@@ -97,7 +100,6 @@ def wait_for_playback_return(
                     remaining = deadline - clock()
                     if remaining <= 0:
                         return "exit"
-                wait_for_abort = getattr(monitor, "waitForAbort", None)
                 if not callable(wait_for_abort):
                     condition.wait(remaining)
                     continue
@@ -107,12 +109,11 @@ def wait_for_playback_return(
             if wait_for_abort(wait_seconds):
                 with condition:
                     state = playback_transition(state, "abort")
-        if state.outcome == "restore" and last_event == "ended" and callable(wait_for_abort):
+        if state.outcome == "restore" and restore_cause == "ended" and callable(wait_for_abort):
             # Ended is delivered before Kodi has dismissed the fullscreen player.
             # One extra native pump lets its modal GUI teardown finish first.
             if wait_for_abort(0.5):
-                with condition:
-                    state = playback_transition(state, "abort")
+                return "exit"
         return state.outcome
     except Exception:
         return "exit"
