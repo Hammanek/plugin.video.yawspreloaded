@@ -352,9 +352,8 @@ class NocturneOperationCoordinator:
                 and entry.epoch == self._epochs.get(entry.intent.kind)
             )
             if current:
-                detached = _clone_outcome(outcome)
-                presented.append(detached)
-                self._presented_history.append(_clone_outcome(detached))
+                self._presented_history.append(outcome)
+                presented.append(_clone_outcome(outcome))
             with self._lock:
                 if not entry.active and self._entries.get(entry.key) is entry:
                     self._entries.pop(entry.key, None)

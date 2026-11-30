@@ -252,6 +252,41 @@ class CoordinatorTests(unittest.TestCase):
         self.assertIsNot(results[0].payload_or_symbolic_failure, payloads[0])
         self.assertIsNot(results[1].payload_or_symbolic_failure, payloads[1])
 
+    def test_delivery_uses_worker_detachment_plus_one_gui_copy_only(self):
+        import yawsp_app.nocturne_operation_coordinator as module
+
+        rail = Rail("files", "Files", frozen_file_cards(500), status="content")
+        coordinator = self.coordinator({
+            "webshare_search": lambda intent, cancel: Outcome(intent, rail, None),
+        })
+        clones = []
+        original_clone = module._clone
+
+        def counting_clone(value):
+            if value.__class__.__name__ == "Card":
+                clones.append(threading.current_thread().name)
+            return original_clone(value)
+
+        with mock.patch.object(module, "_clone", wraps=counting_clone):
+            self.assertTrue(coordinator.start(self.intent(
+                kind="webshare_search", source=("q", 0, None, None, "q"),
+            )))
+            for worker in coordinator.workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+            outcomes = coordinator.drain()
+
+        self.assertEqual(len(clones), 1000)
+        self.assertEqual(clones.count("MainThread"), 500)
+        self.assertEqual(len(outcomes), 1)
+        retained = coordinator._presented_history[0].payload_or_symbolic_failure
+        delivered = outcomes[0].payload_or_symbolic_failure
+        self.assertIsNot(retained, delivered)
+        self.assertIsNot(retained.cards[0], rail.cards[0])
+        self.assertIsNot(delivered.cards[0], retained.cards[0])
+        inspected = coordinator.presented_history[0].payload_or_symbolic_failure
+        self.assertIsNot(inspected.cards[0], retained.cards[0])
+
     def test_stale_generation_source_error_and_closed_terminals_cleanup_once_without_render(self):
         outcomes = {}
         handles = {}
