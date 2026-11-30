@@ -150,6 +150,7 @@ def create_window(
             self._rendered_rails = {}
             self._active_rail_control = None
             self._grid_document = None
+            self._grid_document_signature = None
             self._grid_screen = None
             self._grid_offset = 0
             self._grid_requested_sources = set()
@@ -522,15 +523,18 @@ def create_window(
                     logger.logger.exception("Netflix media rail failed")
                 raise
 
-        def _show_loading(self, index):
+        def _show_loading(self, index, render=True):
             rail = self.controller.rails[index]
-            self.controller.replace_rail(Rail(rail.key, rail.title, status="loading"))
-            self._render_rail_controls()
-            self._update_hero()
+            already_loading = rail.status == "loading" and not rail.cards
+            if not already_loading:
+                self.controller.replace_rail(Rail(rail.key, rail.title, status="loading"))
+            if render and not already_loading:
+                self._render_rail_controls()
+                self._update_hero()
 
         def _present_rail(
             self, index, rail, previous_focus, preserve_slot=False, queue_epoch=None,
-            focus_revision=None, focused_target=None,
+            focus_revision=None, focused_target=None, render=True,
         ):
             if queue_epoch is not None and queue_epoch != self._queue_epoch:
                 return None
@@ -548,6 +552,8 @@ def create_window(
                 self.controller.section_index = index
                 self.controller.card_index = 0
             self._synchronize_rail_slots(start=self._visible_start if preserve_slot else None)
+            if not render:
+                return rail
             self._render_rail_controls()
             self._update_hero()
             self._focus_after_actions(previous_focus)
@@ -669,7 +675,7 @@ def create_window(
                 start = display_indices.index(selected) if selected in display_indices else 0
             self._visible_start = min(max(0, start), len(display_indices) - 1)
 
-        def _reset_rails(self, rails, previous=None, preserve_read_epoch=False):
+        def _reset_rails(self, rails, previous=None, preserve_read_epoch=False, render=True):
             if not preserve_read_epoch:
                 self._grid_presentation += 1
                 self._grid_requested_sources.clear()
@@ -716,10 +722,11 @@ def create_window(
             if not matched:
                 self.controller._focus_first_usable()
             self._synchronize_rail_slots()
+            if not render:
+                return
             self._render_rail_controls()
             self._update_hero()
             self._focus_after_actions(previous_focus)
-            self._update_focus_frame(self.getFocusId())
 
         def _show_home(self):
             previous = (
@@ -880,6 +887,22 @@ def create_window(
                 file_rows=self.screen == "files",
             )
 
+        def _grid_structure_signature(self):
+            return (
+                self.screen,
+                tuple(
+                    (rail.key, rail.title, rail.status, len(rail.cards))
+                    for rail in self.controller.rails
+                ),
+            )
+
+        def _current_grid_document(self):
+            signature = self._grid_structure_signature()
+            if self._grid_document is None or self._grid_document_signature != signature:
+                self._grid_document = self._new_grid_document()
+                self._grid_document_signature = signature
+            return self._grid_document
+
         def _position_grid_hero(self):
             offset = self._grid_offset
             viewport_top = self._grid_renderer.viewport_top
@@ -916,7 +939,7 @@ def create_window(
 
         def _render_rail_controls(self):
             self._grid_screen = self.screen
-            self._grid_document = self._new_grid_document()
+            self._current_grid_document()
             self._grid_offset = clamp_scroll(
                 self._grid_document, self._grid_offset,
                 self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
@@ -1566,6 +1589,7 @@ def create_window(
             self._reset_rails(
                 self.controller.rails,
                 previous=(previous_card, current.section_index, current.card_index),
+                render=False,
             )
             if previous_card is None:
                 section = min(current.section_index, len(self.controller.rails) - 1)
@@ -1575,10 +1599,9 @@ def create_window(
                     self._rail_positions[self.controller.rails[section].key] = index
             self._synchronize_rail_slots(start=current.visible_start)
             self._grid_offset = clamp_scroll(
-                self._new_grid_document(), current.grid_offset,
+                self._current_grid_document(), current.grid_offset,
                 self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
             )
-            self._render_rail_controls()
             if grid_focus:
                 self._grid_offset = scroll_to_target(
                     self._grid_document,
@@ -1587,7 +1610,7 @@ def create_window(
                     self._grid_renderer.viewport_top,
                     self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
                 )
-                self._render_rail_controls()
+            self._render_rail_controls()
             self._active_rail_control = self._grid_control_for_target(
                 self.controller.section_index, self.controller.card_index,
             )
@@ -1611,10 +1634,10 @@ def create_window(
                 self._focus_after_actions(fallback)
             if not grid_focus:
                 self._grid_offset = clamp_scroll(
-                    self._new_grid_document(), current.grid_offset,
+                    self._current_grid_document(), current.grid_offset,
                     self._grid_renderer.viewport_bottom, self._grid_renderer.bottom_margin,
                 )
-            self._render_rail_controls()
+                self._render_rail_controls()
             self._update_hero()
             self._grid_reads_enabled = True
             self._request_visible_grid_sources()
@@ -1828,16 +1851,16 @@ def create_window(
                     index, rail, context["previous_focus"],
                     context["preserve_slots"].get(index, False),
                     focus_revision=context["focus_revision"],
-                    focused_target=context["focused_target"],
+                    focused_target=context["focused_target"], render=False,
                 )
             self._reset_rails(
-                self.controller.rails, previous=context["previous"], preserve_read_epoch=True,
+                self.controller.rails, previous=context["previous"],
+                preserve_read_epoch=True,
             )
             self._focus_after_actions(context["previous_focus"])
             self._restore_read_focus(
                 context["previous_focus"], context["focus_revision"], context["focused_target"],
             )
-            self._update_focus_frame(self.getFocusId())
             return rails
 
         def _apply_nocturne_outcome(self, outcome):

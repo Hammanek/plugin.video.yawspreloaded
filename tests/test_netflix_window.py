@@ -1658,6 +1658,39 @@ class NativeWindowTests(unittest.TestCase):
             ("episodes", (("episodes", "loading"),), ("Načítám…",)),
         ])
 
+    def test_home_start_and_completion_use_only_start_and_final_render_transactions(self):
+        renders = []
+        original = self.window._render_rail_controls
+        self.window._render_rail_controls = lambda: (renders.append(self.window.screen), original())
+        self.window._grid_reads_enabled = False
+        self.window.onFocus = lambda control_id: None
+
+        self.window._show_home()
+        for worker in self.window._operation_coordinator.workers:
+            worker.join(10)
+            self.assertFalse(worker.is_alive())
+        self.window._drain_nocturne_operations()
+
+        self.assertEqual(renders, ["home", "home"])
+        self.assertTrue(all(rail.cards for rail in self.window.controller.rails[:3]))
+
+    def test_focus_only_render_reuses_grid_geometry_until_structure_changes(self):
+        self.window.doModal()
+        builds = []
+        original = self.window._new_grid_document
+        self.window._new_grid_document = lambda: (builds.append(1), original())[1]
+
+        self.window._render_rail_controls()
+        self.window._render_rail_controls()
+        self.assertEqual(builds, [])
+
+        rail = self.window.controller.rails[0]
+        self.window.controller.replace_rail(replace(rail, title=rail.title + " changed"))
+        self.window._render_rail_controls()
+        self.assertEqual(builds, [1])
+        self.window._render_rail_controls()
+        self.assertEqual(builds, [1])
+
     def test_native_action_and_click_open_seasons_only_once(self):
         self.window.doModal()
         self.window.onClick(2003)
