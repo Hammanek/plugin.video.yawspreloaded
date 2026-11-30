@@ -287,6 +287,29 @@ class CoordinatorTests(unittest.TestCase):
         inspected = coordinator.presented_history[0].payload_or_symbolic_failure
         self.assertIsNot(inspected.cards[0], retained.cards[0])
 
+    def test_completed_worker_roster_and_diagnostic_history_are_bounded(self):
+        coordinator = self.coordinator({
+            "discovery": lambda intent, cancel: Outcome(
+                intent,
+                Rail("movies", "Movies", frozen_file_cards(1), status="content"),
+                None,
+            ),
+        })
+        for sequence in range(1, 129):
+            self.assertTrue(coordinator.start(self.intent(sequence=sequence)))
+            for worker in coordinator.workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+            self.assertEqual(len(coordinator.drain()), 1)
+
+        self.assertEqual(len(coordinator.presented_history), 32)
+        self.assertEqual(coordinator.workers, ())
+        self.assertEqual(len(coordinator._presented_history), 32)
+        self.assertEqual(len(coordinator._seen_keys), 128)
+        replay = self.intent(sequence=1)
+        self.assertFalse(coordinator.start(replay))
+        self.assertEqual(coordinator.close(), "CLOSED")
+
     def test_stale_generation_source_error_and_closed_terminals_cleanup_once_without_render(self):
         outcomes = {}
         handles = {}
@@ -1103,6 +1126,7 @@ class CurrentClientReadWindowTests(unittest.TestCase):
         self.ready.set()
         self.assertTrue(self.dispatched.wait(2))
         pending = self.polls[-1][0]
+        workers_before_drain = window._operation_coordinator.workers
         window.onFocus(NOTIFICATION_CONTROL_ID)
 
         self.assertEqual(window.controller.rails[0].status, "empty")
@@ -1113,7 +1137,8 @@ class CurrentClientReadWindowTests(unittest.TestCase):
         self.assertEqual(len(self.acknowledgements), 1)
         self.assertIs(self.acknowledgements[0][0], pending)
         self.assertIsNot(self.acknowledgements[0][1], threading.current_thread())
-        self.assertIn(self.acknowledgements[0][1], window._operation_coordinator.workers)
+        self.assertIn(self.acknowledgements[0][1], workers_before_drain)
+        self.assertNotIn(self.acknowledgements[0][1], window._operation_coordinator.workers)
         self.assertEqual(self.window._operation_coordinator.lifecycle_evidence, ())
         self.assertTrue(all(call[0] != "RunPlugin" for call in self.store.calls))
         operation_wakeups = [

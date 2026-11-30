@@ -12,6 +12,7 @@ from yawsp_app.netflix_data import Card, Rail
 NOTIFICATION_CONTROL_ID = 59999
 MAX_ACTIVE_WORKERS = 2
 MAX_PENDING_REGISTRATIONS = 4
+MAX_PRESENTED_HISTORY = 32
 CLOSE_DRAIN_BUDGET_MS = 500
 CLOSE_IN_PROGRESS = "CLOSE_IN_PROGRESS"
 WORKER_LIFECYCLE_TIMEOUT = "WORKER_LIFECYCLE_TIMEOUT"
@@ -354,10 +355,14 @@ class NocturneOperationCoordinator:
             )
             if current:
                 self._presented_history.append(outcome)
+                del self._presented_history[:-MAX_PRESENTED_HISTORY]
                 presented.append(_clone_outcome(outcome))
             with self._lock:
                 if not entry.active and self._entries.get(entry.key) is entry:
                     self._entries.pop(entry.key, None)
+                    worker = entry.worker
+                    if worker is not None and not worker.is_alive():
+                        self._workers = [item for item in self._workers if item is not worker]
         return presented
 
     @staticmethod
