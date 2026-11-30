@@ -33,9 +33,25 @@
 - Log obsáhl `onPlayBackStarted` i následný `onPlayBackStopped` po jediném Stop.
 - Po Stop se obnovil původní seznam souborů s rámem na původní `980.20MB` položce, nikoli obecný seznam doplňků. Kontrolní snímek se uchovává mimo repozitář jako `57-native-pump-stop-restored.png`.
 
+## Dodatečná akceptace čisté instalace a reálného flow
+
+- ZIP bez diagnostických markerů byl rozbalen do hlavního profilu; všech **58/58** nainstalovaných souborů se bajtově shodovalo s archivem.
+- Čistá cesta fokus file row → Enter na detail → Enter na CTA → skutečné přehrání → Stop obnovila původní file row (`58-clean-keyboard-detail.png`, `59-clean-keyboard-stop-restored.png`). Log nového běhu neobsahuje `Control 58xx`, Python traceback ani busy-dialog fatální chybu.
+- Back ze seznamu obnovil uložený dotaz. `Smazat z historie` jej odstranilo; nové zadání `matrix` vytvořilo trvající uložený dotaz, potvrzený po novém otevření Search. Back bezprostředně po novém hledání obnovil historickou search prezentaci z před založením hledání; nové Search volání načetlo aktuální historii správně.
+- Filmy a Seriály zobrazily pouze veřejné discovery kolekce. Seriál prošel reálně přes sezóny do epizod; nedošlo k autoplay ani zkrácení cesty.
+- File rows prošly PageDown, jedním otočením kolečka, otevřením detailu z hlubokého offsetu s odhaleným CTA a Back do původní hluboké pozice.
+- Dočasný `matrix trailer` dotaz byl po testech odstraněn; profil zůstal s původním uloženým `matrix`.
+
+## Natural end: zjištěná hranice a ověřovací stav
+
+Při reálném traileru Kodi zalogovalo `CVideoPlayer::Process - eof reading from demuxer`, dokončilo zavření player threadů a zároveň odmítlo aktivaci nového okna: `Activate of window '13002' refused because there are active modal dialogs`. Původní ended návrat tedy skutečně narážel na ještě nedokončený zánik player GUI.
+
+Na základě této hranice čeká ended návrat na jeden další nativní callback pump `0.5` mimo condition lock; Stop zůstává beze změny. Regrese ověřuje pořadí `[0.1, 0.5]` pro ended a pouze `[0.1]` pro stop. **Nový natural-end průběh s touto změnou zatím nebyl úspěšně nativně potvrzen.** Následná vlákna videa vykazovala opakované provider/decoder stally a neposkytla nový čistý EOF důkaz; tyto běhy nejsou označeny za úspěch ani za prokázané selhání opravy.
+
 ## Dosud neprokázáno
 
-- Natural end celého videa a obnova po něm.
-- Finální čistá instalace bez diagnostických markerů a kompletní zbývající checklist: přímý file-row Enter → CTA Enter, Back a odebrání uloženého dotazu, Filmy/Seriály discovery, extrémně dlouhý filename scroll, kombinace kolečka/PageUp/PageDown/šipek a reálný Retry.
+- Spolehlivá obnova po natural end s ended-only GUI pump intervalem.
+- Native horizontální scroll konkrétního extrémně dlouhého názvu (dostupné reálné názvy se do textwidth vešly).
+- Reálná transport fault → Retry cesta; ověření bez úmyslného narušení účtu nebo sítě zůstává automatickými fault-injection testy.
 
 Tento dokument neprohlašuje celkovou nativní akceptaci za dokončenou. Push, tag a GitHub release nebyly provedeny.

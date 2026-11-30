@@ -196,6 +196,7 @@ class PlaybackWaiterTests(unittest.TestCase):
                 super().__init__()
                 self.outer = outer
                 self.waits = []
+                self.terminal = "stopped"
 
             def play(self):
                 raise AssertionError("destination-specific start remains in the caller")
@@ -203,7 +204,7 @@ class PlaybackWaiterTests(unittest.TestCase):
             def waitForAbort(self, seconds):
                 self.waits.append(seconds)
                 self.outer.created[-1]("started")
-                self.outer.created[-1]("stopped")
+                self.outer.created[-1](self.terminal)
                 return False
 
         self.monitor = PumpMonitor(self)
@@ -218,6 +219,20 @@ class PlaybackWaiterTests(unittest.TestCase):
 
         self.assertEqual(outcome, "restore")
         self.assertEqual(self.monitor.waits, [0.1])
+
+        self.setUp()
+        self.monitor = PumpMonitor(self)
+        self.monitor.terminal = "ended"
+        with mock.patch(
+            "yawsp_app.nocturne_playback.threading.Condition",
+            return_value=PumpOnlyCondition(),
+        ):
+            outcome = wait_for_playback_return(
+                "owned-destination", lambda destination, observer: None,
+                monitor_factory=self.factory,
+            )
+        self.assertEqual(outcome, "restore")
+        self.assertEqual(self.monitor.waits, [0.1, 0.5])
 
     def test_monitor_registration_precedes_playback_and_no_worker_or_timer_is_created(self):
         with mock.patch("yawsp_app.nocturne_playback.threading.Thread") as thread, mock.patch(

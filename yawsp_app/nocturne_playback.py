@@ -60,13 +60,15 @@ def wait_for_playback_return(
     """Invoke owned playback once and return a detached restore/exit decision."""
     condition = threading.Condition()
     state = PlaybackReturnState(False, "waiting")
+    last_event = None
     clock = time.monotonic if clock is None else clock
     timeout = float(start_timeout)
     if timeout < 0:
         raise ValueError("start timeout must not be negative")
 
     def notify(event):
-        nonlocal state
+        nonlocal state, last_event
+        last_event = event
         with condition:
             state = playback_transition(state, event)
             condition.notify_all()
@@ -85,7 +87,7 @@ def wait_for_playback_return(
         while True:
             with condition:
                 if state.outcome != "waiting":
-                    return state.outcome
+                    break
                 abort_requested = getattr(monitor, "abortRequested", None)
                 if callable(abort_requested) and abort_requested():
                     state = playback_transition(state, "abort")
@@ -105,5 +107,12 @@ def wait_for_playback_return(
             if wait_for_abort(wait_seconds):
                 with condition:
                     state = playback_transition(state, "abort")
+        if state.outcome == "restore" and last_event == "ended" and callable(wait_for_abort):
+            # Ended is delivered before Kodi has dismissed the fullscreen player.
+            # One extra native pump lets its modal GUI teardown finish first.
+            if wait_for_abort(0.5):
+                with condition:
+                    state = playback_transition(state, "abort")
+        return state.outcome
     except Exception:
         return "exit"
