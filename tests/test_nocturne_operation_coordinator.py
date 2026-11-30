@@ -357,6 +357,32 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual([outcome.intent.source_key[0] for outcome in outcomes], ["newest"])
         self.assertFalse(any(item.detail == "WORKER_LIFECYCLE_TIMEOUT" for item in coordinator.lifecycle_evidence))
 
+    def test_concurrent_current_outcomes_coalesce_one_wakeup_per_ready_batch(self):
+        release = threading.Event()
+        self.releases.append(release)
+
+        def read(intent, cancel):
+            release.wait(2)
+            return Outcome(
+                intent, Rail(intent.source_key[0], "Movies", frozen_file_cards(1)), None,
+            )
+
+        coordinator = self.coordinator({"discovery": read})
+        for sequence, source in ((1, "movies"), (2, "shows")):
+            self.assertTrue(coordinator.start(self.intent(
+                sequence=sequence, kind="discovery", source=(source,),
+            )))
+        release.set()
+        for worker in coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+
+        self.assertEqual(len(self.wakeups), 1)
+        outcomes = coordinator.drain()
+        self.assertEqual(len(outcomes), 2)
+        self.assertEqual(coordinator.drain(), [])
+        self.assertEqual(len(self.wakeups), 1)
+
     def test_stale_generation_source_error_and_closed_terminals_cleanup_once_without_render(self):
         outcomes = {}
         handles = {}
@@ -1325,7 +1351,7 @@ class CurrentClientReadWindowTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
         rails_before = window.controller.rails
         wakeups_before_close = len(self.dispatch_calls)
-        self.assertGreaterEqual(wakeups_before_close, 2)
+        self.assertEqual(wakeups_before_close, 1)
 
         window.close_resources()
         window.onFocus(NOTIFICATION_CONTROL_ID)

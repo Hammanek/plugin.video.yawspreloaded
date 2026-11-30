@@ -141,6 +141,7 @@ class NocturneOperationCoordinator:
         self._current_registrations = {}
         self._epochs = {}
         self._presented_history = []
+        self._wakeup_pending = False
         self._lifecycle_evidence = []
         self.lifecycle_state = "OPEN"
 
@@ -294,12 +295,14 @@ class NocturneOperationCoordinator:
                 return True
             entry.outcome = detached
             wakeup = self._wakeup
-            if wakeup is not None:
+            if wakeup is not None and not self._wakeup_pending:
+                self._wakeup_pending = True
                 # Keep close from crossing the registration check and the one
                 # primitive SetFocus schedule. No window/control enters here.
                 try:
                     wakeup()
                 except Exception as error:
+                    self._wakeup_pending = False
                     self._lifecycle_evidence.append(
                         LifecycleEvidence("WAKEUP_ERROR", type(error).__name__)
                     )
@@ -355,6 +358,8 @@ class NocturneOperationCoordinator:
     def _drain_inbound(self, presentable):
         with self._lock:
             ready = [entry for entry in self._entries.values() if entry.outcome is not None]
+            if ready:
+                self._wakeup_pending = False
             entries = []
             for entry in ready:
                 outcome = entry.outcome

@@ -2418,7 +2418,7 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.assertEqual(window.controller.rails[2].cards[0].title, "Discovery movie")
         self.assertTrue(self.providers.provider_threads)
         self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
-        self.assertEqual([command for command, thread in self.dispatch_calls], ["Control.SetFocus(59999)"] * 3)
+        self.assertEqual([command for command, thread in self.dispatch_calls], ["Control.SetFocus(59999)"])
         self.assertNotIn("Action(Select)", [command for command, thread in self.dispatch_calls])
         self.assertEqual(len(window._operation_coordinator._seen_keys), 3)
         first_outcomes = len(window._operation_coordinator.presented_history)
