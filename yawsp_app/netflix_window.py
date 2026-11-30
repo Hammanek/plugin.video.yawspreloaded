@@ -2110,10 +2110,19 @@ def create_window(
                 self._scroll_grid(delta)
                 return
             if action_id == 7:
-                if self._native_select_control is not None:
-                    self._native_select_control = None
+                native_select = self._native_select_control
+                self._native_select_control = None
+                focused_control = self.getFocusId()
+                deferred_file_cta = (
+                    focused_control == 1005
+                    and self.screen == "detail"
+                    and self.detail_card is not None
+                    and self.detail_card.media == "file"
+                    and native_select in _GRID_CONTROL_IDS
+                )
+                if native_select is not None and not deferred_file_cta:
                     return
-                self.onClick(self.getFocusId())
+                self.onClick(focused_control)
                 self._native_select_control = None
                 return
             if action_id in (1, 2, 3, 4, 9, 10, 92):

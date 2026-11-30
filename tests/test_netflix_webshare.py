@@ -906,6 +906,19 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.destination.list_item.path, "https://cdn.invalid/resolved.mkv")
         self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
 
+    def test_mouse_file_click_does_not_swallow_the_next_cta_enter(self):
+        self.open_file()
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertEqual(self.providers.playback_calls, [])
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertEqual(self.window.closed_by_kodi, 1)
+        self.assertTrue(self.window.destination.succeeded)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+
     def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
         self.providers.following = 500
         self.providers.files = tuple(
