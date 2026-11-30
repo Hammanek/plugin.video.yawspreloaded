@@ -2052,6 +2052,9 @@ def create_window(
             self._hero_signature = None
             self._action_signature = None
             self._navigation_signature = None
+            self._grid_document = None
+            self._grid_document_signature = None
+            self._grid_renderer.reset()
             if close_resources is not None:
                 close_resources()
 

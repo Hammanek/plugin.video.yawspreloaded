@@ -11,9 +11,24 @@ _CARD_X = (32, 236, 441, 645, 849, 1054)
 _EMPTY_POSTER = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/poster-empty.png"
 
 
+class _DesiredControl:
+    def __init__(self, renderer, control_id):
+        self.renderer = renderer
+        self.control_id = control_id
+
+    def __getattr__(self, name):
+        if not name.startswith("set"):
+            raise AttributeError(name)
+        return lambda *args: self.renderer._set_native(self.control_id, name, args)
+
+
 class NativeGridRenderer:
     def __init__(self, get_control, family, status_label=None, show_more=None):
-        self._get_control = get_control
+        self._native_get_control = get_control
+        self._get_control = self._desired_control
+        self._desired_controls = {}
+        self._native_committed = {}
+        self._native_staged = None
         self.family = family
         self.viewport_top = 60
         self.viewport_bottom = 700 if family == "nocturne" else 702
@@ -26,6 +41,37 @@ class NativeGridRenderer:
         self._card_slots = ()
         self.scroll_offset = 0
         self.max_offset = 0
+
+    def _desired_control(self, control_id):
+        if control_id not in self._desired_controls:
+            self._desired_controls[control_id] = _DesiredControl(self, control_id)
+        return self._desired_controls[control_id]
+
+    def _set_native(self, control_id, method, args):
+        key = (control_id, method)
+        if self._native_staged is not None:
+            self._native_staged[key] = args
+            return
+        control = self._native_get_control(control_id)
+        getattr(control, method)(*args)
+        self._native_committed[key] = args
+
+    def _commit_native(self):
+        for (control_id, method), args in self._native_staged.items():
+            key = (control_id, method)
+            if self._native_committed.get(key, object()) == args:
+                continue
+            control = self._native_get_control(control_id)
+            getattr(control, method)(*args)
+            self._native_committed[key] = args
+
+    def reset(self):
+        self._native_committed.clear()
+        self._native_staged = None
+        self._slot_targets = {}
+        self._slot_heights = {}
+        self._more_targets = {}
+        self._card_slots = ()
 
     @property
     def viewport_height(self):
@@ -80,6 +126,14 @@ class NativeGridRenderer:
             control.setVisible(True)
 
     def render(self, document, rails, offset, selected, focus_id):
+        self._native_staged = {}
+        try:
+            self._render_staged(document, rails, offset, selected, focus_id)
+            self._commit_native()
+        finally:
+            self._native_staged = None
+
+    def _render_staged(self, document, rails, offset, selected, focus_id):
         offset = clamp_scroll(document, offset, self.viewport_bottom, self.bottom_margin)
         self.scroll_offset = offset
         self.max_offset = max_scroll(document, self.viewport_bottom, self.bottom_margin)
