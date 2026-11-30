@@ -310,6 +310,53 @@ class CoordinatorTests(unittest.TestCase):
         self.assertFalse(coordinator.start(replay))
         self.assertEqual(coordinator.close(), "CLOSED")
 
+    def test_retire_stale_reads_skips_queued_provider_and_preserves_newest(self):
+        calls = []
+        releases = threading.Event()
+        self.releases.append(releases)
+        started = {"A": threading.Event(), "B": threading.Event()}
+
+        def read(intent, cancel):
+            name = intent.source_key[0]
+            calls.append(name)
+            if name in started:
+                started[name].set()
+                if not releases.wait(2):
+                    raise AssertionError("blocked reads were not released")
+            return Outcome(
+                intent, Rail(name, name, frozen_file_cards(1), status="content"), None,
+            )
+
+        coordinator = self.coordinator({"discovery": read})
+        for sequence, name in enumerate(("A", "B", "stale"), 1):
+            self.assertTrue(coordinator.start(self.intent(
+                sequence=sequence, generation=1, kind="discovery", source=(name,),
+            )))
+            if name in started:
+                self.assertTrue(started[name].wait(2))
+        self.assertIn("stale", [entry.intent.source_key[0] for entry in coordinator._entries.values() if entry.queued])
+
+        coordinator.retire_stale_reads()
+        self.assertTrue(coordinator.start(self.intent(
+            sequence=4, generation=1, kind="discovery", source=("newest",),
+        )))
+        releases.set()
+        joined = set()
+        for unused_round in range(10):
+            current_workers = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
+            if not current_workers:
+                break
+            for worker in current_workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+                joined.add(worker.ident)
+        outcomes = coordinator.drain()
+
+        self.assertNotIn("stale", calls)
+        self.assertCountEqual(calls, ["A", "B", "newest"])
+        self.assertEqual([outcome.intent.source_key[0] for outcome in outcomes], ["newest"])
+        self.assertFalse(any(item.detail == "WORKER_LIFECYCLE_TIMEOUT" for item in coordinator.lifecycle_evidence))
+
     def test_stale_generation_source_error_and_closed_terminals_cleanup_once_without_render(self):
         outcomes = {}
         handles = {}

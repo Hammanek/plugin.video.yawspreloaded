@@ -30,6 +30,9 @@ _ALLOWED_KINDS = frozenset((
     "webshare_collection",
     "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
 ))
+_ACTION_KINDS = frozenset((
+    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+))
 _SYMBOLIC_FAILURES = frozenset((
     "TMDB", "Webshare", "configuration", "storage", "unsupported",
 ))
@@ -195,6 +198,20 @@ class NocturneOperationCoordinator:
                 entry.outcome is not None for entry in self._entries.values()
             )
 
+    def retire_stale_reads(self):
+        """Fence old presentation reads without cancelling accepted actions."""
+        with self._lock:
+            if self._closed:
+                return
+            for entry in self._entries.values():
+                if entry.intent.kind in _ACTION_KINDS:
+                    continue
+                entry.cancel.set()
+                registration = presentation_domain(entry.intent.kind, entry.intent.source_key)
+                if self._current_registrations.get(registration) == entry.key:
+                    self._current_registrations.pop(registration, None)
+            self._launch_available_locked()
+
     def start(self, intent):
         if not self._valid_intent(intent):
             return False
@@ -209,12 +226,16 @@ class NocturneOperationCoordinator:
             operation = self._operations.get(intent.kind)
             if operation is None:
                 return False
+            registration = presentation_domain(intent.kind, intent.source_key)
+            previous = self._entries.get(self._current_registrations.get(registration))
+            if previous is not None and intent.kind not in _ACTION_KINDS:
+                previous.cancel.set()
             entry = _Entry(key, intent, operation, self._epochs.get(intent.kind))
             self._entries[key] = entry
             self._seen_keys.add(key)
             self._current_key = key
             self._current_intent = intent
-            self._current_registrations[presentation_domain(intent.kind, intent.source_key)] = key
+            self._current_registrations[registration] = key
             self._launch_available_locked()
             return True
 
@@ -409,7 +430,10 @@ class NocturneOperationCoordinator:
 
     def _run(self, entry):
         try:
-            outcome = entry.operation(entry.intent, entry.cancel)
+            if entry.cancel.is_set() and entry.intent.kind not in _ACTION_KINDS:
+                outcome = Outcome(entry.intent, "configuration", ())
+            else:
+                outcome = entry.operation(entry.intent, entry.cancel)
             if not isinstance(outcome, Outcome):
                 self._lifecycle_evidence.append(LifecycleEvidence("INVALID_OUTCOME"))
             else:

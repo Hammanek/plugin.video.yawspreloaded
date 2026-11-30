@@ -627,6 +627,9 @@ def create_window(
             self._nocturne_active_intents.clear()
             self._nocturne_active_intent = None
             self._grid_requested_sources.clear()
+            coordinator = getattr(self, "_operation_coordinator", None)
+            if coordinator is not None:
+                coordinator.retire_stale_reads()
 
         def _begin_nocturne_read(self, kind, source_key, indices, previous=None, original_focus=None):
             if self.closed:
