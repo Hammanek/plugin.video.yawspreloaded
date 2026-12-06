@@ -1,3 +1,6 @@
+import random
+import threading
+import unittest
 from dataclasses import replace
 from unittest import mock
 
@@ -7,6 +10,7 @@ from tests.test_netflix_window import (
 )
 from yawsp_app.netflix_data import Card, Rail
 from yawsp_app.netflix_providers import NetflixProviders
+from yawsp_app.nocturne_remote_router import RemoteRouter
 from yawsp_app.webshare import WebshareError
 from yawsp_app.webshare_operations import SearchResult
 
@@ -2508,3 +2512,534 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.providers.runtime.ask_calls, asks_before)
         self.assertEqual(self.providers.collection_calls, [])
         self.assertEqual(real.controller.rails[0].status, "content")
+
+
+class DeterministicRemoteMatrixTests(unittest.TestCase):
+    """Seeded remote journeys through the real WindowXML/native-router adapter."""
+
+    NAVIGATION = (
+        (2001, "home"), (2002, "movies"), (2003, "shows"),
+        (2004, "watchlist"), (2005, "search"),
+        (2006, "queue"), (2007, "history"),
+    )
+
+    def setUp(self):
+        self._replace_window()
+
+    def _replace_window(self):
+        previous = getattr(self, "real", None)
+        if previous is not None:
+            previous.close_resources()
+        self.providers = WebshareProviders()
+        self.providers.files = tuple(
+            file_card("matrix-{0}".format(index), "Matrix {0}.mkv".format(index))
+            for index in range(19)  # a partial final file row, not a whole slot page
+        )
+        self.providers.following = None
+        self.providers.runtime.answer = "Seeded matrix"
+        self.menu_calls = []
+        original_menu = self.providers.search_menu
+
+        def search_menu():
+            self.menu_calls.append("search")
+            return original_menu()
+
+        self.providers.search_menu = search_menu
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+        self.real = self.window._window
+        self.addCleanup(self.real.close_resources)
+        self.inputs = set()
+        self.screens = set()
+        self.steps = 0
+
+    @staticmethod
+    def _native_action(action_id):
+        return mock.Mock(getId=lambda: action_id)
+
+    def _effects(self):
+        return {
+            "queries": len(self.providers.searches),
+            "plays": len(self.providers.playback_calls),
+            "mutations": len(self.providers.mutations),
+            "asks": len(self.providers.runtime.ask_calls),
+            "menus": len(self.menu_calls),
+            "collections": len(self.providers.collection_calls),
+            "provider_calls": len(self.providers.calls),
+        }
+
+    def _assert_stable(self, allow_pending=False):
+        real = self.real
+        self.assertFalse(real.closed)
+        focus = real.getFocusId()
+        self.assertIs(type(focus), int)
+        self.assertGreater(focus, 0)
+        self.assertNotEqual(focus, 59999)
+        state = real._presentation_route_state(focus)
+        visible_controls = set(state.grid_targets.slots)
+        visible_controls.update(state.navigation_targets.visible)
+        visible_controls.update(state.action_targets.visible)
+        visible_controls.update(state.more_targets)
+        if real.getControl(5703).isVisible():
+            visible_controls.add(5703)
+        self.assertIn(focus, visible_controls)
+        is_visible = getattr(real.getControl(focus), "isVisible", None)
+        if callable(is_visible):
+            self.assertTrue(is_visible())
+
+        selected = state.selected_target
+        section, card_index = selected
+        self.assertTrue(0 <= section < len(real.controller.rails))
+        selected_rail = real.controller.rails[section]
+        if selected_rail.cards:
+            self.assertTrue(0 <= card_index < len(selected_rail.cards))
+            self.assertIs(real.controller.hero, selected_rail.cards[card_index])
+        focused_target = real._grid_renderer.slot_target(focus)
+        if focused_target is not None:
+            self.assertEqual(focused_target, selected)
+            self.assertIn(focus, state.grid_targets.fully_visible)
+            if selected_rail.cards:
+                self.assertEqual(real.getControl(focus).label, real.controller.hero.title)
+        self.assertLessEqual(len(state.grid_targets.slots), 54)
+        self.assertEqual(
+            len(set(state.grid_targets.slots.values())), len(state.grid_targets.slots),
+        )
+        if not allow_pending:
+            self.assertFalse(any(
+                worker.is_alive() for worker in real._operation_coordinator.workers
+            ))
+        self.screens.add(real.screen)
+        return state
+
+    def _drain(self):
+        OwnerDrainedWindow.drain(self.real)
+        if not self.real.closed:
+            self._assert_stable()
+
+    def _action(self, action_id):
+        self.assertLess(self.steps, 400, "seeded remote journey exceeded its deterministic bound")
+        self.steps += 1
+        self.inputs.add(action_id)
+        before = self._effects()
+        self.real.onAction(self._native_action(action_id))
+        self._drain()
+        after = self._effects()
+        for key in ("queries", "plays", "mutations"):
+            delta = after[key] - before[key]
+            if action_id == 7:
+                self.assertIn(delta, (0, 1), "duplicate {0} after SELECT".format(key))
+            else:
+                self.assertEqual(delta, 0, "remote {0} caused {1}".format(action_id, key))
+        return before, after
+
+    def _activate_at(self, control_id):
+        self.real.setFocusId(control_id)
+        self._assert_stable()
+        return self._action(7)
+
+    def _sentinel(self, allow_pending=False):
+        before = self._effects()
+        self.real.setFocusId(59999)
+        self._assert_stable(allow_pending=allow_pending)
+        after = self._effects()
+        self.assertEqual(after, before)
+
+    def _wander(self, seed, count=12):
+        rng = random.Random(seed)
+        for index in range(count):
+            self._action(rng.choice((1, 2, 3, 4, 5, 6, 104, 105)))
+            if index % 3 == 2:
+                self._sentinel()
+
+    def _navigate(self, control_id, screen):
+        self.real.onClick(control_id)
+        self._drain()
+        self.assertEqual(self.real.screen, screen)
+        self.assertEqual(self.real._active_navigation(), control_id)
+        self._assert_stable()
+
+    def _focus_card(self, media, rail_key=None):
+        target = next(
+            (section, index)
+            for section, rail in enumerate(self.real.controller.rails)
+            for index, card in enumerate(rail.cards)
+            if card.media == media and (rail_key is None or rail.key == rail_key)
+        )
+        control = self.real._focus_grid_route_target(target, direction="down")
+        self.assertIsNotNone(control)
+        self._drain()
+        self.assertEqual(self.real._grid_renderer.slot_target(self.real.getFocusId()), target)
+        return control
+
+    def test_seeded_full_navigation_and_terminal_action_matrix(self):
+        self.window.doModal()
+        for seed, (navigation, screen) in enumerate(self.NAVIGATION, 800):
+            with self.subTest(stage="screen-inputs", screen=screen):
+                self._navigate(navigation, screen)
+                self._wander(seed)
+                before = self._effects()
+                self._activate_at(navigation)
+                after = self._effects()
+                self.assertEqual(self.real.screen, screen)
+                self.assertGreater(
+                    sum(after[key] - before[key] for key in ("menus", "collections", "provider_calls")),
+                    0, "actionable navigation SELECT was a no-op on " + screen,
+                )
+                self.assertEqual(after["queries"], before["queries"])
+                self.assertEqual(after["plays"], before["plays"])
+                self.assertEqual(after["mutations"], before["mutations"])
+
+        with self.subTest(stage="home-files-back"):
+            self._navigate(2001, "home")
+            self._wander(899)
+            self._focus_card("movie")
+            before, after = self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "files")
+            self.assertEqual(after["queries"] - before["queries"], 1)
+            self._wander(900)
+            self._action(92)
+            self.assertEqual(self.real.screen, "home")
+
+        with self.subTest(stage="movies-files-back"):
+            self._navigate(2002, "movies")
+            self._wander(910)
+            self._focus_card("movie")
+            before, after = self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "files")
+            self.assertEqual(after["queries"] - before["queries"], 1)
+            self._wander(911)
+            self._action(92)
+            self.assertEqual(self.real.screen, "movies")
+
+        with self.subTest(stage="detail-seasons-episodes-files-back-chain"):
+            self._navigate(2003, "shows")
+            self._wander(920)
+            self._focus_card("tvshow")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "detail")
+            self._wander(921)
+            self._activate_at(1005)
+            self.assertEqual(self.real.screen, "seasons")
+            self._wander(922)
+            self._focus_card("season")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "episodes")
+            self._wander(923)
+            for destination in ("seasons", "detail", "shows"):
+                self._action(92)
+                self.assertEqual(self.real.screen, destination)
+
+            self._focus_card("tvshow")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "detail")
+            self._activate_at(1005)
+            self.assertEqual(self.real.screen, "seasons")
+            self._focus_card("season")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "episodes")
+            before, after = self._activate_at(1005)
+            self.assertEqual(self.real.screen, "files")
+            self.assertEqual(after["queries"] - before["queries"], 1)
+            self._wander(924)
+            self._action(92)
+            self.assertEqual(self.real.screen, "home")
+
+        with self.subTest(stage="watchlist-files-back"):
+            self._navigate(2004, "watchlist")
+            self._wander(930)
+            self._focus_card("movie", "watchlist_movies")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "files")
+            self._action(92)
+            self.assertEqual(self.real.screen, "watchlist")
+
+        with self.subTest(stage="search-single-query"):
+            self._navigate(2005, "search")
+            self._wander(940)
+            self._focus_card("new_query")
+            before, after = self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "files")
+            self.assertEqual(after["asks"] - before["asks"], 1)
+            self.assertEqual(after["queries"] - before["queries"], 1)
+            self._action(92)
+            self.assertEqual(self.real.screen, "search")
+
+        for navigation, screen, action_control in (
+            (2006, "queue", 1008), (2007, "history", 1009),
+        ):
+            with self.subTest(stage="single-mutation", screen=screen):
+                self._navigate(navigation, screen)
+                self._wander(950 + navigation)
+                before, after = self._activate_at(action_control)
+                self.assertEqual(self.real.screen, screen)
+                self.assertEqual(after["mutations"] - before["mutations"], 1)
+                self.assertEqual(after["plays"], before["plays"])
+
+        with self.subTest(stage="file-playback-and-exact-restore"):
+            self._navigate(2005, "search")
+            self._wander(970)
+            self._focus_card("new_query")
+            self._activate_at(self.real.getFocusId())
+            self.assertEqual(self.real.screen, "files")
+            self._wander(971)
+            self._focus_card("file")
+            snapshot = self.real.capture_presentation_snapshot()
+            before, after = self._activate_at(self.real.getFocusId())
+            self.assertEqual(after["plays"] - before["plays"], 1)
+            self.assertEqual(after["queries"], before["queries"])
+            self.assertEqual(self.real.closed_by_kodi, 1)
+            self.assertEqual(self.real.capture_presentation_snapshot(), snapshot)
+
+        self.assertEqual(
+            self.screens,
+            {"home", "movies", "shows", "watchlist", "search", "queue", "history",
+             "detail", "seasons", "episodes", "files"},
+        )
+        self.assertTrue({1, 2, 3, 4, 5, 6, 7, 92, 104, 105}.issubset(self.inputs))
+        self.assertLessEqual(self.steps, 400)
+
+    def test_loading_error_empty_and_partial_activation_matrix(self):
+        for source in ("files", "queue", "history"):
+            with self.subTest(status="loading", source=source):
+                self._replace_window()
+                self.window.doModal()
+                started = threading.Event()
+                release = threading.Event()
+                if source == "files":
+                    original = self.providers.webshare_search
+
+                    def blocked(*args):
+                        started.set()
+                        if not release.wait(2):
+                            raise AssertionError("pending matrix search was not released")
+                        return original(*args)
+
+                    self.providers.webshare_search = blocked
+                    self._navigate(2005, "search")
+                    self._focus_card("new_query")
+                    workers_before = set(self.real._operation_coordinator.workers)
+                    self.real.onClick(self.real.getFocusId())
+                else:
+                    original = self.providers.webshare_collection
+
+                    def blocked(kind):
+                        started.set()
+                        if not release.wait(2):
+                            raise AssertionError("pending matrix collection was not released")
+                        return original(kind)
+
+                    self.providers.webshare_collection = blocked
+                    workers_before = set(self.real._operation_coordinator.workers)
+                    self.real.onClick(2006 if source == "queue" else 2007)
+                self.assertTrue(started.wait(2))
+                try:
+                    self.assertEqual(self.real.controller.rails[0].status, "loading")
+                    self._sentinel(allow_pending=True)
+                    loading_control = self.real._grid_control_for_target(0, 0)
+                    self.real._remote_router.cancel_select_echo()
+                    before = self._effects()
+                    self.real.setFocusId(loading_control)
+                    self.real.onAction(self._native_action(7))
+                    after = self._effects()
+                    self.assertEqual(after, before)
+                    current_workers = set(self.real._operation_coordinator.workers) - workers_before
+                    self.assertEqual(len(current_workers), 1)
+                finally:
+                    release.set()
+                self._drain()
+                self.assertEqual(self.real.controller.rails[0].status, "content")
+                self._wander(1000 + len(source), 6)
+
+        for status in ("error", "empty"):
+            for source, navigation in (("queue", 2006), ("history", 2007)):
+                with self.subTest(status=status, source=source):
+                    self._replace_window()
+                    attempts = []
+
+                    def collection(kind):
+                        attempts.append(kind)
+                        if status == "error" and len(attempts) == 1:
+                            raise WebshareError("deterministic matrix failure")
+                        return Rail(
+                            kind, kind,
+                            () if status == "empty" else self.providers.files,
+                            status="content",
+                        )
+
+                    self.providers.webshare_collection = collection
+                    self.window.doModal()
+                    self._navigate(navigation, source)
+                    status_control = self.real._grid_control_for_target(0, 0)
+                    self.real._remote_router.cancel_select_echo()
+                    self.real.setFocusId(status_control)
+                    command = self.real._remote_router.route_grid_activation(
+                        status_control, self.real._presentation_route_state(status_control),
+                    )
+                    before = self._effects()
+                    self._activate_at(status_control)
+                    after = self._effects()
+                    if status == "error":
+                        self.assertEqual(command.kind, "RETRY")
+                        self.assertEqual(attempts, [source, source])
+                        self.assertEqual(self.real.controller.rails[0].status, "content")
+                    else:
+                        self.assertEqual(command.kind, "NOP")
+                        self.assertEqual(attempts, [source])
+                        self.assertEqual(after, before)
+                    self.assertEqual(after["plays"], before["plays"])
+                    self.assertEqual(after["mutations"], before["mutations"])
+                    self._sentinel()
+
+        with self.subTest(status="empty-actionable", source="files"):
+            self._replace_window()
+            self.providers.files = ()
+            self.window.doModal()
+            self.window._show_webshare_results("No results")
+            empty_control = self.real._grid_control_for_target(0, 0)
+            self.real._remote_router.cancel_select_echo()
+            self.real.setFocusId(empty_control)
+            command = self.real._remote_router.route_grid_activation(
+                empty_control, self.real._presentation_route_state(empty_control),
+            )
+            self.assertEqual(command.kind, "EMPTY_QUERY")
+            self.providers.runtime.answer = None
+            before, after = self._activate_at(empty_control)
+            self.assertEqual(after["asks"] - before["asks"], 1)
+            self.assertEqual(after["queries"], before["queries"])
+            self.assertEqual(after["plays"], before["plays"])
+            self._wander(1100, 6)
+
+    def test_fake_clock_native_absence_early_and_late_select_matrix(self):
+        """Fake clocks verify the contract boundary, not universal Kodi event timing."""
+        late_destinations = {
+            "home": "files", "movies": "files", "shows": "detail",
+            "watchlist": "files", "search": "files",
+            "queue": "queue", "history": "history",
+        }
+        for variant in ("absence", "early", "late"):
+            for navigation, screen in self.NAVIGATION:
+                with self.subTest(variant=variant, screen=screen):
+                    self._replace_window()
+                    clock = [0.0]
+                    self.real._remote_router = RemoteRouter(lambda: clock[0])
+                    self.window.doModal()
+                    self.providers.runtime.answer = "Late matrix"
+                    self.real.onClick(navigation)
+                    self._drain()
+                    self.assertEqual(self.real.screen, screen)
+                    before = self._effects()
+                    clock[0] = 0.250 if variant != "early" else 0.249
+                    if variant != "absence":
+                        self._action(7)
+                    after = self._effects()
+                    if variant != "late":
+                        self.assertEqual(self.real.screen, screen)
+                        self.assertEqual(after, before)
+                        self._sentinel()
+                        continue
+
+                    self.assertEqual(self.real.screen, late_destinations[screen])
+                    if screen in ("queue", "history"):
+                        self.assertEqual(after["plays"] - before["plays"], 1)
+                        self.assertEqual(self.real.closed_by_kodi, 1)
+                        self.assertEqual(after["queries"], before["queries"])
+                    else:
+                        expected_queries = 0 if screen == "shows" else 1
+                        self.assertEqual(after["queries"] - before["queries"], expected_queries)
+                        self.assertEqual(after["plays"], before["plays"])
+                        self._assert_stable()
+                    self.assertEqual(after["mutations"], before["mutations"])
+
+    def test_show_more_duplicate_identity_survives_both_reverse_completion_orders(self):
+        for order in (("non_preferred", "preferred"), ("preferred", "non_preferred")):
+            with self.subTest(completion_order=order):
+                self._replace_window()
+                real = self.real
+                real.initialized = True
+                real.screen = "movies"
+                real._grid_reads_enabled = True
+                preferred_original = media_card(42, "Preferred original")
+                duplicate_original = media_card(42, "Wrong-rail duplicate")
+                real._reset_rails([
+                    Rail("popular_movies", "Popular", (duplicate_original,), status="content"),
+                    Rail("top_rated_movies", "Top rated", (preferred_original,), status="content"),
+                ])
+                real.controller.focus(1, 0)
+                real._render_rail_controls()
+                more = next(
+                    control for control in range(5301, 5307)
+                    if real._grid_renderer.more_target(control) == 1
+                )
+                real.setFocusId(more)
+
+                started = {key: threading.Event() for key in ("preferred", "non_preferred")}
+                release = {key: threading.Event() for key in started}
+                source_roles = {"top_rated_movies": "preferred", "popular_movies": "non_preferred"}
+                replacements = {
+                    "preferred": (
+                        media_card(100, "Preferred predecessor"),
+                        media_card(42, "Preferred replacement"),
+                    ),
+                    "non_preferred": (
+                        media_card(42, "Wrong-rail replacement"),
+                        media_card(101, "Other popular card"),
+                    ),
+                }
+
+                def load(source, retry_generation=0):
+                    role = source_roles[source]
+                    started[role].set()
+                    if not release[role].wait(2):
+                        raise AssertionError("controlled Show More read was not released")
+                    return Rail(source, source, replacements[role], status="content")
+
+                self.providers.load_discovery = load
+                real.onClick(more)
+                sequences = {
+                    source_roles[context["intent"].source_key[0]]: sequence
+                    for sequence, context in real._nocturne_read_contexts.items()
+                    if context["intent"].source_key[0] in source_roles
+                }
+                self.assertEqual(set(sequences), {"preferred", "non_preferred"})
+                self.assertTrue(all(started[role].wait(2) for role in started))
+                workers = {
+                    int(worker.name.rsplit("-", 1)[1]): worker
+                    for worker in real._operation_coordinator.workers
+                }
+                expected = None
+
+                def assert_preferred():
+                    selected = (real.controller.section_index, real.controller.card_index)
+                    preferred_rail = real.controller.rails[selected[0]]
+                    self.assertEqual(preferred_rail.key, "top_rated_movies")
+                    focused = real.getFocusId()
+                    self.assertNotEqual(focused, 59999)
+                    focused_target = real._grid_renderer.slot_target(focused)
+                    if focused_target is None:
+                        self.assertEqual(real._grid_renderer.more_target(focused), selected[0])
+                    else:
+                        self.assertEqual(focused_target, selected)
+                        self.assertTrue(real._grid_slot_fully_visible(focused))
+                    self.assertTrue(real.getControl(focused).isVisible())
+                    if expected is None:
+                        self.assertEqual(preferred_rail.status, "loading")
+                        self.assertIsNone(real.hero)
+                    else:
+                        self.assertIs(real.hero, expected)
+                        selected_control = real._grid_control_for_target(*selected)
+                        self.assertEqual(real.getControl(selected_control).label, expected.title)
+
+                try:
+                    for role in order:
+                        release[role].set()
+                        workers[sequences[role]].join(2)
+                        self.assertFalse(workers[sequences[role]].is_alive())
+                        real.setFocusId(59999)
+                        if role == "preferred":
+                            expected = replacements["preferred"][1]
+                        assert_preferred()
+                finally:
+                    for event in release.values():
+                        event.set()
+                    OwnerDrainedWindow.drain(real)
+                    real.close_resources()
