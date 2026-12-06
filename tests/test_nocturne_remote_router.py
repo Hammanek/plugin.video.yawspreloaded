@@ -1,0 +1,102 @@
+import unittest
+
+from yawsp_app.nocturne_remote_router import RouteCommand, RemoteRouter
+
+
+class FakeClock:
+    def __init__(self, value=0.0):
+        self.value = value
+
+    def __call__(self):
+        return self.value
+
+    def advance(self, delta):
+        self.value += delta
+
+
+class RemoteRouterTests(unittest.TestCase):
+    def test_click_select_echo_is_consumed_once_and_cannot_cross_epoch(self):
+        clock = FakeClock()
+        router = RemoteRouter(clock)
+        router.note_click(2006, "detail", 8)
+
+        clock.advance(0.01)
+        self.assertTrue(router.should_suppress_select("detail", 8))
+        self.assertFalse(router.should_suppress_select("detail", 8))
+
+        router.note_click(2006, "detail", 8)
+        self.assertFalse(router.should_suppress_select("queue", 9))
+        self.assertFalse(router.should_suppress_select("detail", 8))
+
+    def test_action_only_select_activates_current_file_once(self):
+        router = RemoteRouter(FakeClock())
+
+        command = router.route_action(7, 5800, "files", 3)
+
+        self.assertEqual(command, RouteCommand("ACTIVATE", 5800))
+
+    def test_every_independent_scroll_cancels_pending_echo(self):
+        for action_id in (5, 6, 104, 105):
+            with self.subTest(action_id=action_id):
+                router = RemoteRouter(FakeClock())
+                router.note_click(5600, "movies", 2)
+
+                command = router.route_action(action_id, 5600, "movies", 2)
+
+                self.assertEqual(command, RouteCommand("SCROLL", action_id))
+                self.assertEqual(
+                    router.route_action(7, 5601, "movies", 2),
+                    RouteCommand("ACTIVATE", 5601),
+                )
+
+    def test_missing_echo_never_suppresses_select_after_250ms(self):
+        clock = FakeClock()
+        router = RemoteRouter(clock)
+        router.note_click(5001, "files", 4)
+
+        clock.advance(0.250)
+
+        self.assertEqual(
+            router.route_action(7, 5800, "files", 4),
+            RouteCommand("ACTIVATE", 5800),
+        )
+
+    def test_missing_echo_before_250ms_is_natively_ambiguous_but_bounded(self):
+        clock = FakeClock(0.0)
+        router = RemoteRouter(clock)
+        router.note_click(5001, "movies", 4)
+
+        clock.advance(0.249)
+        self.assertEqual(
+            router.route_action(7, 5800, "movies", 4),
+            RouteCommand("NOP"),
+        )
+        clock.advance(0.001)
+        self.assertEqual(
+            router.route_action(7, 5800, "files", 5),
+            RouteCommand("ACTIVATE", 5800),
+        )
+
+    def test_direction_back_pointer_and_new_click_cancel_pending_echo(self):
+        for action_id in (1, 2, 3, 4, 9, 10, 92, 100, 106):
+            with self.subTest(action_id=action_id):
+                router = RemoteRouter(FakeClock())
+                router.note_click(5600, "movies", 2)
+                router.route_action(action_id, 5600, "movies", 2)
+                self.assertEqual(
+                    router.route_action(7, 5601, "movies", 2),
+                    RouteCommand("ACTIVATE", 5601),
+                )
+
+        router = RemoteRouter(FakeClock())
+        router.note_click(5600, "movies", 2)
+        router.note_click(5601, "movies", 2)
+        self.assertEqual(router.route_action(7, 5601, "movies", 2), RouteCommand("NOP"))
+        self.assertEqual(
+            router.route_action(7, 5601, "movies", 2),
+            RouteCommand("ACTIVATE", 5601),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

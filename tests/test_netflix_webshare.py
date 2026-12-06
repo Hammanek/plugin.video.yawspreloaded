@@ -2,8 +2,8 @@ from dataclasses import replace
 from unittest import mock
 
 from tests.test_netflix_window import (
-    BASE, Addon, KodiOnlyControl, ListItem, NativeWindowTests, Providers, WindowXML, create_window, media_card,
-    legacy_grid_slots,
+    BASE, Addon, KodiOnlyControl, ListItem, NativeWindowTests, OwnerDrainedWindow, Providers, WindowXML,
+    create_window, legacy_grid_slots, media_card,
 )
 from yawsp_app.netflix_data import Card, Rail
 from yawsp_app.netflix_providers import NetflixProviders
@@ -153,7 +153,9 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window._window._open_detail(self.window.controller.hero)
 
     def test_action_only_native_select_opens_new_search(self):
-        self.open_search()
+        self.window.doModal()
+        self.window._window._show_utility("search")
+        OwnerDrainedWindow.drain(self.window._window)
         self.providers.runtime.answer = "NopeNoMatch"
         self.window.onAction(mock.Mock(getId=lambda: 7))
         self.assertEqual(self.providers.runtime.ask_calls, [("", "Nové hledání")])
@@ -911,6 +913,60 @@ class NetflixWebshareTests(NativeWindowTests):
         render.assert_not_called()
         self.assertEqual(self.window.getFocusId(), 1005)
 
+    def test_queue_history_click_select_never_plays_first_file(self):
+        for screen, control_id in (("queue", 2006), ("history", 2007)):
+            with self.subTest(screen=screen):
+                self.setUp()
+                self.open_file()
+                searches_before = len(self.providers.searches)
+
+                self.window.onClick(control_id)
+                self.window.onAction(mock.Mock(getId=lambda: 7))
+
+                self.assertEqual(self.window.screen, screen)
+                self.assertEqual(self.providers.collection_calls, [screen])
+                self.assertEqual(self.providers.playback_calls, [])
+                self.assertFalse(self.window.closed)
+                self.assertEqual(len(self.providers.searches), searches_before)
+
+    def test_retry_click_select_never_plays_first_file(self):
+        self.window.doModal()
+        original_search = self.providers.webshare_search
+        self.providers.webshare_search = mock.Mock(side_effect=WebshareError("offline"))
+        self.open_search()
+        self.providers.runtime.answer = "Retry"
+        self.window.onClick(5001)
+        self.window.setFocusId(2001)
+        self.window.onAction(mock.Mock(getId=lambda: 4))
+        retry = self.window.getFocusId()
+        self.assertIn(retry, range(5650, 5656))
+        self.providers.webshare_search = original_search
+        searches_before = len(self.providers.searches)
+
+        self.window.onClick(retry)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.window.screen, "files")
+        self.assertEqual(len(self.providers.searches), searches_before + 1)
+        self.assertEqual(self.providers.searches[-1], ("Retry", 0, None, None))
+        self.assertEqual(self.providers.playback_calls, [])
+        self.assertFalse(self.window.closed)
+
+    def test_movie_results_first_new_action_only_enter_still_plays_once(self):
+        self.window.doModal()
+        self.window._show_webshare_results("matrix")
+        self.assertEqual(self.window.screen, "files")
+        focused_file = self.window.getFocusId()
+        self.assertIn(focused_file, range(5800, 5812))
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertEqual(self.window.capture_presentation_snapshot().current.focus_id, focused_file)
+        self.assertEqual(self.window.closed_by_kodi, 1)
+        self.assertTrue(self.window.destination.succeeded)
+
     def test_file_row_enter_preserves_play_focus_and_one_play_handoff(self):
         self.open_file()
         self.window.onAction(mock.Mock(getId=lambda: 92))
@@ -987,6 +1043,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.open_search()
         self.providers.runtime.answer = "matrix"
         self.window.onClick(5001)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
         search_count = len(self.providers.searches)
 
         self.window.onAction(mock.Mock(getId=lambda: 7))
@@ -1189,7 +1246,7 @@ class NetflixWebshareTests(NativeWindowTests):
 
     def test_first_file_enter_from_movie_results_starts_playback(self):
         self.window.doModal()
-        self.window.onClick(5001)
+        self.window._show_webshare_results("matrix")
         self.assertEqual(self.window.screen, "files")
 
         self.window.onAction(mock.Mock(getId=lambda: 7))

@@ -2,6 +2,7 @@
 
 import math
 import threading
+import time
 
 try:
     from urllib.parse import parse_qs, urlencode, urlsplit
@@ -28,6 +29,7 @@ from yawsp_app.nocturne_operation_coordinator import (
     TMDBPendingReadLifecycle,
     presentation_domain,
 )
+from yawsp_app.nocturne_remote_router import ACTIVATE, RemoteRouter
 from yawsp_app.tmdb import TMDBError
 from yawsp_app.tmdb_service_client import PendingRead
 from yawsp_app.webshare import WebshareError
@@ -168,7 +170,7 @@ def create_window(
                 show_more=lambda key: key in _SOURCES or key in ("watchlist_movies", "watchlist_shows"),
             )
             self._select_in_progress = False
-            self._native_select_control = None
+            self._remote_router = RemoteRouter(time.monotonic)
             self._plugin_in_progress = False
             self._tmdb_operation_failed = False
             self._tmdb_operation = None
@@ -2277,6 +2279,14 @@ def create_window(
             if self.closed:
                 return
             action_id = action.getId()
+            command = self._remote_router.route_action(
+                action_id, self.getFocusId(), self.screen, self._grid_presentation,
+            )
+            if command.kind == ACTIVATE:
+                self._activate_control(command.target, correlate_click=False)
+                return
+            if action_id == 7:
+                return
             if action_id == 107:
                 self._pointer_y(action)
             if action_id == 101:
@@ -2297,29 +2307,6 @@ def create_window(
                     delta = page if action_id == 6 else -page
                 self._scroll_grid(delta)
                 return
-            if action_id == 7:
-                native_select = self._native_select_control
-                self._native_select_control = None
-                focused_control = self.getFocusId()
-                deferred_file_cta = (
-                    focused_control == 1005
-                    and self.screen == "detail"
-                    and self.detail_card is not None
-                    and self.detail_card.media == "file"
-                    and native_select in _GRID_CONTROL_IDS
-                )
-                deferred_file_activation = (
-                    self.screen in ("files", "queue", "history")
-                    and focused_control in _GRID_CONTROL_IDS
-                    and focused_control not in range(5650, 5656)
-                )
-                if native_select is not None and not deferred_file_cta and not deferred_file_activation:
-                    return
-                self.onClick(focused_control)
-                self._native_select_control = None
-                return
-            if action_id in (1, 2, 3, 4, 9, 10, 92):
-                self._native_select_control = None
             if self._step_actions(self.getFocusId(), action_id):
                 return
             if self._step_navigation(self.getFocusId(), action_id):
@@ -2378,7 +2365,6 @@ def create_window(
                 self._scroll_grid_pointer(self._grid_pointer_y)
                 return True
             if controlId in _NAVIGATION:
-                self._native_select_control = None
                 target = _NAVIGATION[controlId]
                 self._season_show_card = None
                 if target == "home":
@@ -2478,12 +2464,16 @@ def create_window(
                 self._run_plugin(providers.trailer_action(card))
 
         def onClick(self, controlId):
+            return self._activate_control(controlId, correlate_click=True)
+
+        def _activate_control(self, controlId, correlate_click):
             if controlId == NOTIFICATION_CONTROL_ID or self.closed:
                 return
             if self._select_in_progress:
                 return
+            if correlate_click:
+                self._remote_router.cancel_select_echo()
             self._select_in_progress = True
-            self._native_select_control = controlId
             try:
                 previous_focus = self.getFocusId()
                 result = self._handle_click(controlId)
@@ -2513,6 +2503,8 @@ def create_window(
                     notify(labels.text(30107))
                 return None
             finally:
+                if correlate_click:
+                    self._remote_router.note_click(controlId, self.screen, self._grid_presentation)
                 self._select_in_progress = False
 
     try:
