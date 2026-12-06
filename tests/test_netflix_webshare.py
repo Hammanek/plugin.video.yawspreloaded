@@ -1523,6 +1523,72 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(real._grid_renderer.slot_target(real.getFocusId()), (1, 0))
         self.assertEqual(real.getFocusId(), real._grid_control_for_target(1, 0))
 
+    def test_grouped_read_same_slot_user_navigation_preserves_new_identity(self):
+        import threading
+
+        real = self.window._window
+        self.addCleanup(real.close_resources)
+        real.initialized = True
+        real.screen = "home"
+        real._grid_reads_enabled = False
+        original = media_card(1, "Grouped original")
+        newer = media_card(2, "Grouped newer user selection")
+        real._reset_rails([
+            Rail("watchlist_movies", "Watchlist movies", (original,), status="cache"),
+            Rail("watchlist_shows", "Watchlist shows", (media_card(3, "Watchlist show"),), status="cache"),
+            Rail("popular_movies", "Popular movies", (media_card(4, "Popular movie"),), status="content"),
+            Rail("popular_shows", "Popular shows", (newer,), status="content"),
+        ])
+        control = real._grid_control_for_target(0, 0)
+        real.setFocusId(control)
+        started = threading.Event()
+        release = threading.Event()
+
+        def preview(category):
+            started.set()
+            if not release.wait(2):
+                raise AssertionError("pending grouped preview was not released")
+            if category == "movies":
+                return Rail("watchlist_movies", "Watchlist movies", (original,), status="cache")
+            return Rail(
+                "watchlist_shows", "Watchlist shows", (media_card(3, "Watchlist show"),), status="cache",
+            )
+
+        self.providers.read_watchlist_preview = preview
+        self.assertTrue(real._begin_nocturne_read(
+            "previews",
+            (
+                "home", "watchlist_movies", "watchlist_shows", "popular_movies",
+                "Watchlist movies", "Watchlist shows", "Popular movies",
+            ),
+            (0, 1, 2),
+        ))
+        sequence = real._nocturne_active_intent.sequence
+        self.assertTrue(started.wait(2))
+        worker = next(
+            worker for worker in real._operation_coordinator.workers
+            if worker.name.endswith("-" + str(sequence))
+        )
+
+        real.setFocusId(2001)
+        rebound = real._grid_control_for_target(3, 0)
+        self.assertEqual(rebound, control)
+        real.setFocusId(rebound)
+        real.setFocusId(2001)
+        real.setFocusId(rebound)
+        self.assertIs(real.hero, newer)
+        self.assertEqual(real._grid_renderer.slot_target(control), (3, 0))
+
+        release.set()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        real.setFocusId(59999)
+
+        self.assertIs(real.hero, newer)
+        self.assertEqual((real.controller.section_index, real.controller.card_index), (3, 0))
+        self.assertEqual(real._grid_renderer.slot_target(real.getFocusId()), (3, 0))
+        self.assertEqual(real.getFocusId(), real._grid_control_for_target(3, 0))
+
     def test_reverse_rail_completion_preserves_visible_selection(self):
         import threading
 

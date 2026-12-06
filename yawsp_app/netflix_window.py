@@ -1990,6 +1990,9 @@ def create_window(
                 current_focus, context["previous_focus"], context["focus_revision"],
                 context["focused_target"], context["focused_card"],
             )
+            current_previous = (
+                self.controller.hero, self.controller.section_index, self.controller.card_index,
+            )
             rails = []
             for index in range(count):
                 current = self.controller.rails[index]
@@ -2006,7 +2009,12 @@ def create_window(
                     focused_card=context["focused_card"], render=False,
                 )
             self._reset_rails(
-                self.controller.rails, previous=context["previous"],
+                self.controller.rails,
+                previous=(
+                    current_previous
+                    if not restore_previous and context["focus_revision"] != self._user_focus_revision
+                    else context["previous"]
+                ),
                 preserve_read_epoch=True,
             )
             self._focus_after_actions(
