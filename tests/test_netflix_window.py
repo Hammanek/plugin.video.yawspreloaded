@@ -1463,6 +1463,66 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2001)
         self.assertFalse(self.window.getControl(1013).visible)
 
+    def test_settings_retries_only_failed_rails_from_mixed_home_previews(self):
+        for failed_category in ("shows", "movies"):
+            with self.subTest(failed_category=failed_category):
+                self.setUp()
+                original_discovery = self.providers.load_discovery
+                attempts = {}
+
+                def count(key):
+                    attempts[key] = attempts.get(key, 0) + 1
+                    return attempts[key]
+
+                def preview(category):
+                    attempt = count(("preview", category))
+                    if category == failed_category and attempt == 1:
+                        raise TMDBError("initial mixed preview failure")
+                    token = "recovered:" if category == failed_category else "stable:"
+                    return Rail(
+                        "watchlist_" + category, category,
+                        (media_card(1 if category == "movies" else 3, token + category),),
+                        status="cache",
+                    )
+
+                def discovery(source, retry_generation=0):
+                    if source != "popular_movies":
+                        return original_discovery(source, retry_generation)
+                    count(("discovery", source))
+                    return Rail(
+                        source, source,
+                        (media_card(10, "stable:popular_movies"),), status="content",
+                    )
+
+                self.providers.read_watchlist_preview = preview
+                self.providers.load_discovery = discovery
+                self.window.doModal()
+                statuses = {
+                    "movies": "error" if failed_category == "movies" else "cache",
+                    "shows": "error" if failed_category == "shows" else "cache",
+                }
+                self.assertEqual(self.window.controller.rails[0].status, statuses["movies"])
+                self.assertEqual(self.window.controller.rails[1].status, statuses["shows"])
+                self.assertEqual(self.window.controller.rails[2].status, "content")
+                before = self.window._nocturne_sequence
+
+                self.window.onClick(2008)
+
+                self.assertEqual(self.window._nocturne_sequence - before, 1)
+                self.assertEqual(attempts[("preview", failed_category)], 2)
+                successful_category = "movies" if failed_category == "shows" else "shows"
+                self.assertEqual(attempts[("preview", successful_category)], 1)
+                self.assertEqual(attempts[("discovery", "popular_movies")], 1)
+                for category in ("movies", "shows"):
+                    rail = self.window.controller.rails[0 if category == "movies" else 1]
+                    prefix = "recovered:" if category == failed_category else "stable:"
+                    self.assertEqual(rail.status, "cache")
+                    self.assertEqual(rail.cards[0].title, prefix + category)
+                self.assertEqual(
+                    self.window.controller.rails[2].cards[0].title,
+                    "stable:popular_movies",
+                )
+
     def test_home_private_preview_failure_keeps_public_rail_and_bounded_reads(self):
         original_preview = self.providers.read_watchlist_preview
         preview_calls = []

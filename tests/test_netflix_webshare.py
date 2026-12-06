@@ -655,6 +655,54 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.providers.mutations, [("dequeue", "file-1")])
         self.assertEqual(attempts, ["queue", "queue", "queue"])
 
+    def test_settings_retries_only_failed_rails_from_mixed_watchlist(self):
+        for failed_category in ("shows", "movies"):
+            with self.subTest(failed_category=failed_category):
+                self.setUp()
+                attempts = {}
+
+                def open_watchlist(category, manual_refresh=False):
+                    key = (category, manual_refresh)
+                    attempts[key] = attempts.get(key, 0) + 1
+                    if category == failed_category and attempts[key] == 1:
+                        from yawsp_app.tmdb import TMDBError
+                        raise TMDBError("initial mixed watchlist failure")
+                    token = "recovered:" if category == failed_category else "stable:"
+                    return Rail(
+                        "watchlist_" + category, category,
+                        (media_card(
+                            1 if category == "movies" else 3,
+                            token + category,
+                            "movie" if category == "movies" else "tvshow",
+                        ),),
+                        status="content",
+                    )
+
+                self.providers.open_watchlist = open_watchlist
+                self.window.doModal()
+                self.window.onClick(2004)
+                self.assertEqual(
+                    self.window.controller.rails[0].status,
+                    "error" if failed_category == "movies" else "content",
+                )
+                self.assertEqual(
+                    self.window.controller.rails[1].status,
+                    "error" if failed_category == "shows" else "content",
+                )
+                before = self.window._nocturne_sequence
+
+                self.window.onClick(2008)
+
+                self.assertEqual(self.window._nocturne_sequence - before, 1)
+                successful_category = "movies" if failed_category == "shows" else "shows"
+                self.assertEqual(attempts[(failed_category, False)], 2)
+                self.assertEqual(attempts[(successful_category, False)], 1)
+                for category in ("movies", "shows"):
+                    rail = self.window.controller.rails[0 if category == "movies" else 1]
+                    prefix = "recovered:" if category == failed_category else "stable:"
+                    self.assertEqual(rail.status, "content")
+                    self.assertEqual(rail.cards[0].title, prefix + category)
+
     def test_settings_resume_restarts_current_screen_reads(self):
         for name in ("queue", "history"):
             with self.subTest(collection=name):

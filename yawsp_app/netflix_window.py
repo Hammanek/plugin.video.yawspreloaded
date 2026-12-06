@@ -1012,15 +1012,39 @@ def create_window(
                 if screen != self.screen:
                     continue
                 kind, source_key, indices = descriptor
-                if not indices or indices[0] != index:
-                    continue
                 current_keys = tuple(
                     self.controller.rails[position].key
                     if 0 <= position < len(self.controller.rails) else None
                     for position in indices
                 )
+                if current_keys != rail_keys:
+                    continue
+                in_flight = False
+                if len(indices) > 1:
+                    registration = presentation_domain(kind, source_key)
+                    active = self._nocturne_active_intents.get(registration)
+                    context = self._nocturne_read_contexts.get(
+                        active.sequence if active is not None else None,
+                    )
+                    in_flight = (
+                        context is not None and context.get("intent") == active
+                        and context.get("screen") == self.screen
+                        and context.get("lifetime_generation") == self._nocturne_generation
+                    )
+                if len(indices) > 1 and not in_flight and any(
+                    self.controller.rails[position].cards
+                    or self.controller.rails[position].status in ("content", "cache")
+                    for position in indices
+                ):
+                    if rail.status != "error":
+                        continue
+                    descriptor = self._read_restart_descriptors.get(rail.key)
+                    if descriptor is None:
+                        continue
+                    kind, source_key, indices = descriptor
+                    rail_keys = (rail.key,)
                 identity = (kind, source_key, indices)
-                if current_keys == rail_keys and identity not in seen:
+                if identity not in seen:
                     seen.add(identity)
                     descriptors.append((screen, rail_keys, descriptor))
             return descriptors
