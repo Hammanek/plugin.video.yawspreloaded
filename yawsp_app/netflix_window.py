@@ -169,7 +169,6 @@ def create_window(
             )
             self._select_in_progress = False
             self._native_select_control = None
-            self._native_select_screen = None
             self._plugin_in_progress = False
             self._tmdb_operation_failed = False
             self._tmdb_operation = None
@@ -1147,6 +1146,8 @@ def create_window(
 
         def _update_navigation(self):
             active = self._active_navigation()
+            for control_id in range(2001, 2009):
+                self.getControl(control_id).setVisible(True)
             localized = [
                 (control_id, labels.text(label_id))
                 for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463))
@@ -1467,6 +1468,10 @@ def create_window(
                 return target[0], 0
             return target
 
+        def _is_first_grid_target(self, target):
+            indices = self._display_rail_indices()
+            return bool(indices) and target == (indices[0], 0)
+
         def _step_rail(self, control_id, direction):
             target = self._grid_renderer.slot_target(control_id)
             if target is None or self._grid_document is None:
@@ -1486,7 +1491,7 @@ def create_window(
             display_indices = self._display_rail_indices()
             if next_target[0] in display_indices:
                 self._synchronize_rail_slots(start=display_indices.index(next_target[0]))
-            if direction == 3 and next_target == (0, 0):
+            if direction == 3 and self._is_first_grid_target(next_target):
                 self._grid_offset = 0
             else:
                 self._grid_offset = scroll_to_target(
@@ -2303,11 +2308,12 @@ def create_window(
                     and self.detail_card.media == "file"
                     and native_select in _GRID_CONTROL_IDS
                 )
-                stale_query_select = (
-                    self._native_select_screen == "search" and self.screen == "files"
+                deferred_file_activation = (
+                    self.screen in ("files", "queue", "history")
                     and focused_control in _GRID_CONTROL_IDS
+                    and focused_control not in range(5650, 5656)
                 )
-                if native_select is not None and not deferred_file_cta and not stale_query_select:
+                if native_select is not None and not deferred_file_cta and not deferred_file_activation:
                     return
                 self.onClick(focused_control)
                 self._native_select_control = None
@@ -2346,9 +2352,8 @@ def create_window(
                     and self.getFocusId() in range(1005, 1012)
                     and self._grid_renderer.slot_target(active_rail) is not None
                 )
-                if (
-                    fallback and self.screen != "detail"
-                    and (self.controller.section_index, self.controller.card_index) == (0, 0)
+                if fallback and self._is_first_grid_target(
+                    (self.controller.section_index, self.controller.card_index)
                 ):
                     self.setFocusId(self._active_navigation())
                     return
@@ -2479,7 +2484,6 @@ def create_window(
                 return
             self._select_in_progress = True
             self._native_select_control = controlId
-            self._native_select_screen = self.screen
             try:
                 previous_focus = self.getFocusId()
                 result = self._handle_click(controlId)

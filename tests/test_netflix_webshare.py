@@ -1156,6 +1156,85 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(2004)
         self.assertEqual(self.window.getControl(1008).label, "Obnovit")
 
+    def test_first_visible_home_card_reveals_hero_and_cta_reaches_navigation(self):
+        self.providers.read_watchlist_preview = lambda category: Rail(
+            "watchlist_" + category, category, (), status="cache",
+        )
+        self.window.doModal()
+        first_section = self.window._display_rail_indices()[0]
+        for unused in range(5):
+            self.window.onAction(mock.Mock(getId=lambda: 4))
+        for unused in range(12):
+            if (self.window.controller.section_index, self.window.controller.card_index) == (first_section, 0):
+                break
+            self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.controller.card_index, 0)
+        self.assertGreater(first_section, 0)
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertTrue(self.window.getControl(1002).visible)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertIn(self.window.getFocusId(), range(2001, 2009))
+
+    def test_movie_detail_cta_up_also_reaches_top_navigation(self):
+        self.window.doModal()
+        self.window._window._open_detail(media_card(3, "Series", "tvshow"))
+        self.assertEqual(self.window.screen, "detail")
+        self.assertTrue(self.window._is_first_grid_target(
+            (self.window.controller.section_index, self.window.controller.card_index)
+        ))
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertIn(self.window.getFocusId(), range(2001, 2009))
+
+    def test_first_file_enter_from_movie_results_starts_playback(self):
+        self.window.doModal()
+        self.window.onClick(5001)
+        self.assertEqual(self.window.screen, "files")
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertEqual(self.window.closed_by_kodi, 1)
+        self.assertTrue(self.window.destination.succeeded)
+
+    def test_queue_history_settings_are_visible_arrow_targets(self):
+        self.window.doModal()
+        for control_id in (2006, 2007, 2008):
+            self.assertTrue(self.window.getControl(control_id).visible)
+            self.window.getControl(control_id).setVisible(False)
+        self.window._update_navigation()
+        for control_id in (2006, 2007, 2008):
+            self.assertTrue(self.window.getControl(control_id).isVisible())
+
+    def test_native_select_during_loading_does_not_start_another_search(self):
+        import threading
+        from tests.test_netflix_window import OwnerDrainedWindow
+
+        self.open_search()
+        self.providers.runtime.answer = "matrix"
+        entered = threading.Event()
+        release = threading.Event()
+        original = self.providers.webshare_search
+        searches = []
+
+        def blocked(*args):
+            searches.append(args)
+            entered.set()
+            if not release.wait(2):
+                raise AssertionError("pending search fixture was not released")
+            return original(*args)
+
+        self.providers.webshare_search = blocked
+        real = self.window._window
+        real.onClick(real.getFocusId())
+        self.assertTrue(entered.wait(2))
+        real.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(len(searches), 1)
+        self.assertEqual(self.providers.playback_calls, [])
+        release.set()
+        OwnerDrainedWindow.drain(real)
+
     def test_remote_arrows_reach_every_top_navigation_item_in_both_directions(self):
         self.window.doModal()
         self.window.setFocusId(2001)

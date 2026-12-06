@@ -174,6 +174,9 @@ class Control:
     def setPosition(self, x, y):
         self.position = (x, y)
 
+    def isVisible(self):
+        return self.visible
+
     def setEnabled(self, value):
         self.enabled = value
 
@@ -860,12 +863,10 @@ class NativeWindowTests(unittest.TestCase):
         self.window._show_home()
         self.assertEqual(self.window.getControl(1003).label, "2024  •  8.4  •  Drama")
 
-    def test_home_has_five_nav_items_and_utilities_remain_in_search(self):
+    def test_home_has_eight_nav_items_and_search_keeps_utility_cards(self):
         self.window.doModal()
-        for control_id in (2001, 2002, 2003, 2004, 2005):
-            self.assertTrue(self.window.getControl(control_id).visible)
-        for control_id in (2006, 2007, 2008):
-            self.assertFalse(self.window.getControl(control_id).visible)
+        for control_id in range(2001, 2009):
+            self.assertTrue(self.window.getControl(control_id).isVisible())
         self.window.onClick(2005)
         commands = {card.media for card in self.window.controller.rails[0].cards}
         self.assertEqual({"queue", "history", "settings"}, commands & {"queue", "history", "settings"})
@@ -1431,7 +1432,7 @@ class NativeWindowTests(unittest.TestCase):
         control.setWidth.assert_not_called()
         control.setPosition.assert_not_called()
 
-    def test_active_navigation_tracks_section_and_detail_origin_without_revealing_old_utilities(self):
+    def test_active_navigation_tracks_origin_and_keeps_utilities_accessible(self):
         self.window.doModal()
         self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
         self.assertEqual(self.window.getControl(2002).textcolor, "FF9D9D9D")
@@ -1444,8 +1445,8 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2001)
         self.window.onClick(5001)
         self.assertEqual(self.window.getControl(2005).textcolor, "FFF6F6F7")
-        for hidden in (2006, 2007, 2008):
-            self.assertFalse(self.window.getControl(hidden).visible)
+        for control_id in (2006, 2007, 2008):
+            self.assertTrue(self.window.getControl(control_id).isVisible())
 
     def test_primary_icon_and_new_search_label_follow_the_real_operation(self):
         self.window.doModal()
