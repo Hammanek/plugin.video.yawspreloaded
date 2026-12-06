@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from yawsp_app.nocturne_remote_router import RouteCommand, RemoteRouter
 
@@ -96,6 +97,27 @@ class RemoteRouterTests(unittest.TestCase):
             router.route_action(7, 5601, "movies", 2),
             RouteCommand("ACTIVATE", 5601),
         )
+
+    def test_notification_focus_never_replaces_the_stable_focus_lease(self):
+        router = RemoteRouter(FakeClock())
+        router.note_focus(5800)
+        for invalid_focus in (59999, None, "1005", True, 0, -1):
+            router.note_focus(invalid_focus)
+
+        resolved = router.restore_focus_after_notification(59999, lambda control_id: control_id)
+
+        self.assertEqual(resolved, 5800)
+        self.assertIsNone(router.restore_focus_after_notification(59999, lambda control_id: None))
+
+    def test_newer_user_focus_bypasses_notification_restoration(self):
+        router = RemoteRouter(FakeClock())
+        router.note_focus(5800)
+        resolve = mock.Mock(return_value=5800)
+
+        self.assertEqual(router.restore_focus_after_notification(1005, resolve), 1005)
+        resolve.assert_not_called()
+        router.note_focus(59999)
+        self.assertEqual(router.restore_focus_after_notification(59999, lambda control_id: control_id), 5800)
 
 
 if __name__ == "__main__":

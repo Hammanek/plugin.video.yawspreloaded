@@ -1439,3 +1439,140 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.screen, "files")
         self.assertFalse(self.window.closed)
         self.assertIsNotNone(self.window.controller.hero)
+
+    def test_empty_and_error_collections_restore_focus_after_sentinel_for_all_arrows(self):
+        for status in ("empty", "error"):
+            for collection, navigation in (("queue", 2006), ("history", 2007)):
+                with self.subTest(status=status, collection=collection):
+                    self.setUp()
+                    self.providers.files = () if status == "empty" else self.providers.files
+                    if status == "error":
+                        self.providers.webshare_collection = lambda kind: (_ for _ in ()).throw(
+                            WebshareError("offline")
+                        )
+                    self.window.doModal()
+                    self.window.onClick(navigation)
+                    real = self.window._window
+                    stable_focus = real.getFocusId()
+                    if status == "empty":
+                        self.assertEqual(stable_focus, 2001)
+                    else:
+                        self.assertIn(stable_focus, range(5650, 5656))
+                    selected = (
+                        self.window.controller.section_index,
+                        self.window.controller.card_index,
+                    )
+
+                    for action_id in (3, 4, 1, 2):
+                        with self.subTest(status=status, collection=collection, action_id=action_id):
+                            real.setFocusId(stable_focus)
+                            real.setFocusId(59999)
+                            self.assertEqual(real.getFocusId(), stable_focus)
+
+                            real.onAction(mock.Mock(getId=lambda: action_id))
+
+                            focus = real.getFocusId()
+                            self.assertNotEqual(focus, 59999)
+                            target = self.window._grid_renderer.slot_target(focus)
+                            current = (
+                                self.window.controller.section_index,
+                                self.window.controller.card_index,
+                            )
+                            self.assertEqual(current, selected)
+                            if target is not None:
+                                self.assertEqual(target, current)
+                                selected_control = self.window._grid_control_for_target(*current)
+                                self.assertEqual(
+                                    self.window._grid_renderer.slot_target(selected_control), current,
+                                )
+
+    def test_failed_playback_restores_file_after_sentinel(self):
+        from yawsp_app.runtime import PlaybackResult
+
+        self.open_search()
+        self.providers.runtime.answer = "matrix"
+        self.window.onClick(5001)
+        real = self.window._window
+        file_focus = real.getFocusId()
+        file_target = self.window._grid_renderer.slot_target(file_focus)
+        attempts = []
+
+        def failed_playback(ident, name):
+            attempts.append((ident, name))
+            return PlaybackResult(False, ListItem(name))
+
+        self.providers.webshare_playback = failed_playback
+
+        real.onClick(file_focus)
+        for worker in real._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        real.setFocusId(59999)
+
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.assertEqual(self.window._grid_renderer.slot_target(file_focus), file_target)
+        self.assertEqual(
+            (self.window.controller.section_index, self.window.controller.card_index), file_target,
+        )
+        self.assertIsNone(self.window.destination)
+        self.assertEqual(real.closed_by_kodi, 0)
+
+        real.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(attempts, [("file-1", "Film.mkv")] * 2)
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.assertIsNone(self.window.destination)
+
+    def test_notification_restore_does_not_reapply_stable_focus_side_effects(self):
+        self.open_file()
+        real = self.window._window
+        stable_focus = real.getFocusId()
+        self.assertEqual(stable_focus, 1005)
+        real._grid_offset = 137
+
+        real.setFocusId(59999)
+
+        self.assertEqual(real.getFocusId(), stable_focus)
+        self.assertEqual(real._grid_offset, 137)
+
+    def test_notification_during_init_and_after_close_is_safe(self):
+        real = self.window._window
+        real.setFocusId(59999)
+        self.assertEqual(real._operation_coordinator._seen_keys, set())
+        self.assertEqual(real._operation_coordinator.workers, ())
+
+        self.window.doModal()
+        seen = tuple(real._operation_coordinator._seen_keys)
+        real.setFocusId(59999)
+        self.assertEqual(tuple(real._operation_coordinator._seen_keys), seen)
+        self.assertNotEqual(real.getFocusId(), 59999)
+
+        drain = mock.Mock(wraps=real._drain_nocturne_operations)
+        real._drain_nocturne_operations = drain
+        real.close_resources()
+        real.setFocusId(59999)
+
+        drain.assert_not_called()
+        self.assertTrue(real.closed)
+        self.assertEqual(tuple(real._operation_coordinator._seen_keys), seen)
+
+    def test_user_focus_during_drain_wins_over_stale_lease(self):
+        self.window.doModal()
+        real = self.window._window
+        drain = real._operation_coordinator.drain
+        calls = []
+
+        def drain_with_new_user_focus():
+            calls.append("drain")
+            outcomes = drain()
+            real.setFocusId(1005)
+            return outcomes
+
+        real._operation_coordinator.drain = drain_with_new_user_focus
+        real.setFocusId(59999)
+
+        self.assertEqual(calls, ["drain"])
+        self.assertEqual(real.getFocusId(), 1005)
+        self.assertIn(real.getFocusId(), real._visible_actions)

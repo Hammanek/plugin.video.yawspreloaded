@@ -162,6 +162,7 @@ def create_window(
             self._grid_presentation = 0
             self._presentation_focus_revision = 0
             self._native_focus_id = None
+            self._notification_focus_restore = None
             self._grid_pointer_y = None
             self._grid_dragging = False
             self._grid_renderer = NativeGridRenderer(
@@ -2173,6 +2174,63 @@ def create_window(
                 return True
             return False
 
+        def _resolve_valid_remote_focus(self, control_id):
+            if self.closed:
+                return None
+            selected = (self.controller.section_index, self.controller.card_index)
+
+            def valid_grid(candidate, selected_only=False):
+                target = self._grid_renderer.slot_target(candidate)
+                return (
+                    target is not None
+                    and (not selected_only or target == selected)
+                    and self._rail_control_visible(candidate)
+                    and self._rail_has_action(target[0])
+                )
+
+            if valid_grid(control_id, selected_only=True):
+                return control_id
+            if 1005 <= control_id <= 1011:
+                if control_id in self._visible_actions:
+                    return control_id
+            elif 2001 <= control_id <= 2008:
+                is_visible = getattr(self.getControl(control_id), "isVisible", None)
+                if not callable(is_visible) or is_visible():
+                    return control_id
+            elif 5301 <= control_id <= 5306:
+                if self._grid_renderer.more_target(control_id) is not None:
+                    return control_id
+            elif control_id == 5703:
+                return control_id
+
+            selected_control = self._grid_control_for_target(*selected)
+            if selected_control is not None and valid_grid(selected_control, selected_only=True):
+                return selected_control
+            if self._visible_actions:
+                return self._visible_actions[0]
+            fallback = next((
+                candidate for candidate in _GRID_CONTROL_IDS if valid_grid(candidate)
+            ), None)
+            return fallback if fallback is not None else 2001
+
+        def _drain_and_restore_remote_focus(self):
+            outcomes = self._drain_nocturne_operations()
+            if self.closed or self.getFocusId() != NOTIFICATION_CONTROL_ID:
+                return outcomes
+            focus = self._remote_router.restore_focus_after_notification(
+                self.getFocusId(), self._resolve_valid_remote_focus,
+            )
+            if (
+                focus is not None and not self.closed
+                and self.getFocusId() == NOTIFICATION_CONTROL_ID
+            ):
+                self._notification_focus_restore = focus
+                try:
+                    self.setFocusId(focus)
+                finally:
+                    self._notification_focus_restore = None
+            return outcomes
+
         def _drain_nocturne_operations(self):
             if self.closed:
                 return []
@@ -2258,7 +2316,10 @@ def create_window(
             if self.closed or not self.initialized:
                 return
             if controlId == NOTIFICATION_CONTROL_ID:
-                self._drain_nocturne_operations()
+                self._drain_and_restore_remote_focus()
+                return
+            self._remote_router.note_focus(controlId)
+            if controlId == self._notification_focus_restore and controlId == self._native_focus_id:
                 return
             if controlId != self._native_focus_id:
                 self._native_focus_id = controlId

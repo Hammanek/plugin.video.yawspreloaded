@@ -10,6 +10,7 @@ SCROLL = "SCROLL"
 NOP = "NOP"
 
 _SELECT = 7
+_NOTIFICATION_FOCUS = 59999
 _BACK_ACTIONS = frozenset((9, 10, 92))
 _SCROLL_ACTIONS = frozenset((5, 6, 104, 105))
 
@@ -29,12 +30,13 @@ class _ClickToken:
 
 
 class RemoteRouter:
-    """Keep only the pending native Click to SELECT echo correlation."""
+    """Correlate native input and lease stable focus across notification drains."""
 
     def __init__(self, clock, select_echo_window=0.250):
         self._clock = clock
         self._select_echo_window = select_echo_window
         self._click_token = None
+        self._stable_focus = None
 
     def note_click(self, control_id, screen, epoch):
         self.cancel_select_echo()
@@ -55,6 +57,20 @@ class RemoteRouter:
 
     def cancel_select_echo(self):
         self._click_token = None
+
+    def note_focus(self, control_id):
+        if type(control_id) is int and control_id > 0 and control_id != _NOTIFICATION_FOCUS:
+            self._stable_focus = control_id
+
+    def restore_focus_after_notification(self, current_focus_id, resolve_valid_focus):
+        if current_focus_id != _NOTIFICATION_FOCUS:
+            return current_focus_id
+        if self._stable_focus is None:
+            return None
+        resolved = resolve_valid_focus(self._stable_focus)
+        if type(resolved) is int and resolved > 0 and resolved != _NOTIFICATION_FOCUS:
+            return resolved
+        return None
 
     def route_action(self, action_id, control_id, screen, epoch):
         if action_id == _SELECT:
