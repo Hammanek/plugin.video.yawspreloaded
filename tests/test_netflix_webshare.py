@@ -145,11 +145,14 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.doModal()
         self.window.onClick(2005)
 
-    def open_file(self):
+    def open_files(self):
         self.open_search()
         self.window.onClick(2005)
         self.providers.runtime.answer = "Příliš žluťoučký kůň"
         self.window.onClick(5001)
+
+    def open_file(self):
+        self.open_files()
         self.window._window._open_detail(self.window.controller.hero)
 
     def test_action_only_native_select_opens_new_search(self):
@@ -576,6 +579,124 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.screen, "files")
         self.assertIsNone(self.window.detail_card)
 
+    def test_link_failure_notifies_and_preserves_focus_for_retry(self):
+        from yawsp_app.runtime import PlaybackResult
+
+        self.open_files()
+        real = self.window._window
+        file_focus = real.getFocusId()
+        attempts = []
+
+        def failed_playback(ident, name):
+            attempts.append((ident, name))
+            return PlaybackResult(False, ListItem("secret-link-detail"))
+
+        self.providers.webshare_playback = failed_playback
+
+        self.window.onClick(file_focus)
+
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.assertEqual(self.providers.runtime.notifications, ["30107"])
+        self.assertNotIn("secret-link-detail", " ".join(self.providers.runtime.notifications))
+        self.assertIsNone(self.window.destination)
+        self.assertEqual(real.closed_by_kodi, 0)
+
+        real.setFocusId(59999)
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(real.getFocusId(), file_focus)
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(attempts, [("file-1", "Film.mkv")] * 2)
+        self.assertEqual(self.providers.runtime.notifications, ["30107"] * 2)
+        self.assertEqual(real.getFocusId(), file_focus)
+
+    def test_file_info_download_and_queue_actions_are_reachable_through_public_cta_routes(self):
+        self.open_files()
+        self.assertIsNotNone(self.window._grid_renderer.slot_target(self.window.getFocusId()))
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1006)
+        self.assertEqual(self.window.getControl(1006).label, "Informace")
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.window.getFocusId(), 1006)
+
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1007)
+        self.assertEqual(self.window.getControl(1007).label, "Stáhnout")
+        self.window.onClick(1007)
+
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual(self.window.getFocusId(), 1008)
+        self.assertEqual(self.window.getControl(1008).label, "Přidat do fronty")
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual([
+            command for command in self.providers.runtime.builtins
+            if command.startswith("RunPlugin(")
+        ], [
+            "RunPlugin(" + BASE + "?action=info&ident=file-1)",
+            "RunPlugin(" + BASE + "?action=download&ident=file-1)",
+        ])
+        self.assertEqual(self.providers.mutations, [("queue", "file-1")])
+        self.assertEqual(self.providers.runtime.notifications, ["Přidáno do fronty"])
+        self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+        self.assertEqual(self.window.getFocusId(), 1008)
+        self.assertFalse(self.window.closed)
+
+    def test_history_remove_action_is_reachable_without_private_open_detail(self):
+        self.window.doModal()
+        self.window.onClick(2007)
+        self.assertIsNone(self.window.detail_card)
+        self.assertIsNotNone(self.window._grid_renderer.slot_target(self.window.getFocusId()))
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 1005)
+        for expected in (1006, 1007, 1008, 1009):
+            self.window.onAction(mock.Mock(getId=lambda: 2))
+            self.assertEqual(self.window.getFocusId(), expected)
+        self.assertEqual(self.window.getControl(1009).label, "Odebrat z historie")
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.providers.mutations, [("remove_history", "file-1")])
+        self.assertEqual(self.providers.runtime.notifications, ["30104"])
+        self.assertEqual(self.window.screen, "history")
+        self.assertEqual(self.window.getFocusId(), 1009)
+        self.assertFalse(self.window.closed)
+
+    def test_successful_direct_playback_preserves_exact_snapshot_and_back_after_recreate(self):
+        self.open_files()
+        expected = self.window.capture_presentation_snapshot()
+        self.assertEqual(expected.current.screen, "files")
+        self.assertIsNotNone(self.window._grid_renderer.slot_target(expected.current.focus_id))
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+        self.assertEqual(self.window.closed_by_kodi, 1)
+        self.assertTrue(self.window.destination.succeeded)
+        self.assertEqual(self.window.destination.list_item.path, "https://cdn.invalid/resolved.mkv")
+        snapshot = self.window.capture_presentation_snapshot()
+        self.assertEqual(snapshot, expected)
+
+        self.window = create_window(
+            Addon(), providers=self.providers, gui=self.xbmcgui,
+            presentation_snapshot=snapshot,
+        )
+        self.window.doModal()
+        self.assertEqual(self.window.capture_presentation_snapshot(), expected)
+
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+
+        self.assertEqual(self.window.screen, "search")
+        self.assertIsNone(self.window.detail_card)
+        self.assertFalse(self.window.closed)
+        self.assertEqual(self.providers.playback_calls, [("file-1", "Film.mkv")])
+
     def test_action_geometry_uses_kodi_integer_dimensions_and_positions(self):
         for origin in ("home", "files", "history"):
             with self.subTest(origin=origin):
@@ -811,6 +932,44 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.getFocusId(), 1008)
         self.assertEqual(self.providers.collection_calls, ["queue"])
         self.assertEqual(self.providers.runtime.notifications, ["Odebráno z fronty", "Přidáno do fronty"])
+
+    def test_queue_restore_and_settings_label_match_dequeued_mutation(self):
+        for mode in ("restore", "settings"):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self.window.doModal()
+                self.window.onClick(2006)
+                self.assertEqual(self.window._queue_membership, {"file-1"})
+
+                if mode == "restore":
+                    self.window.onClick(self.window.getFocusId())
+                    snapshot = self.window.capture_presentation_snapshot()
+                    self.assertTrue(self.window.destination.succeeded)
+                    self.assertEqual(self.window.closed_by_kodi, 1)
+                    self.window = create_window(
+                        Addon(), providers=self.providers, gui=self.xbmcgui,
+                        presentation_snapshot=snapshot,
+                    )
+                    self.window.doModal()
+                else:
+                    self.window.onClick(2008)
+
+                self.assertEqual(self.window.screen, "queue")
+                self.assertIsNone(self.window._queue_membership)
+                self.assertIsNotNone(self.window._grid_renderer.slot_target(self.window.getFocusId()))
+                self.window.onAction(mock.Mock(getId=lambda: 3))
+                self.assertEqual(self.window.getFocusId(), 1005)
+                for expected in (1006, 1007, 1008):
+                    self.window.onAction(mock.Mock(getId=lambda: 2))
+                    self.assertEqual(self.window.getFocusId(), expected)
+                self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+
+                self.window.onAction(mock.Mock(getId=lambda: 7))
+
+                self.assertEqual(self.providers.mutations, [("dequeue", "file-1")])
+                self.assertEqual(self.providers.runtime.notifications, ["Odebráno z fronty"])
+                self.assertEqual(self.window.getControl(1008).label, "Odebrat z fronty")
+                self.assertEqual(self.window.getFocusId(), 1008)
 
     def test_unknown_membership_does_not_prevent_normal_queue_addition(self):
         self.open_file()

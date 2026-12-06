@@ -1505,6 +1505,13 @@ def create_window(
                 return self.detail_origin
             return self.screen
 
+        def _file_queue_operation(self, card):
+            if self._is_queued(card):
+                return "dequeue"
+            if self._effective_origin() == "queue" and self._queue_membership is None:
+                return "dequeue"
+            return "queue"
+
         def _has_empty_webshare(self):
             return (
                 self.screen == "files" and len(self.controller.rails) == 1
@@ -1543,7 +1550,7 @@ def create_window(
                 1005: primary_label,
                 1006: labels.text(30211) if is_file else labels.text(30213) if media == "query" else labels.text(30414),
                 1007: labels.text(30212) if is_file else labels.text(30416),
-                1008: labels.text(30484) if is_file and self._is_queued(card) else labels.text(30483) if is_file else labels.text(30438),
+                1008: labels.text(30484) if is_file and self._file_queue_operation(card) == "dequeue" else labels.text(30483) if is_file else labels.text(30438),
                 1009: labels.text(30213) if show_remove else labels.text(30462),
                 1010: labels.text(30207),
                 1011: labels.text(30206),
@@ -2069,7 +2076,7 @@ def create_window(
                 return False
             if receipt.status == "missing_token":
                 providers.runtime.notify(labels.text(30101))
-            elif receipt.status in ("rejected", "service_error"):
+            elif receipt.status in ("rejected", "service_error", "link_failure"):
                 providers.runtime.notify(labels.text(30107))
             if intent.kind == "webshare_action_play":
                 if receipt.status != "success":
@@ -2119,8 +2126,6 @@ def create_window(
             if self._pending_action is not None:
                 return
             origin = self._effective_origin()
-            if operation != "remove_history":
-                operation = "dequeue" if self._is_queued(card) or origin == "queue" and self._queue_membership is None else "queue"
             self._invalidate_nocturne_reads()
             self._begin_action(
                 "webshare_action_mutate",
@@ -2689,8 +2694,7 @@ def create_window(
                     invoked_control=controlId,
                 )
             elif controlId == 1008 and card.media == "file":
-                operation = "dequeue" if self._effective_origin() == "queue" else "queue"
-                self._mutate_file(operation, card, controlId)
+                self._mutate_file(self._file_queue_operation(card), card, controlId)
             elif controlId == 1008 and self.screen == "watchlist":
                 self._show_watchlist(manual_refresh=True)
             elif controlId == 1009 and self._effective_origin() == "history" and card.media == "file":
