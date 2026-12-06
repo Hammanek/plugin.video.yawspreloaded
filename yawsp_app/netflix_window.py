@@ -590,14 +590,12 @@ def create_window(
         ):
             if current_focus not in (previous_focus, NOTIFICATION_CONTROL_ID):
                 return False
-            if (
-                focus_revision is None or focused_target is None
-                or focus_revision == self._user_focus_revision
-            ):
-                return True
+            focus_changed = focus_revision is not None and focus_revision != self._user_focus_revision
             identity_focus = self._native_focus_id if current_focus == NOTIFICATION_CONTROL_ID else current_focus
-            current_target = self._grid_renderer.slot_target(identity_focus)
-            if current_target is None:
+            current_target = self._grid_renderer.slot_target(identity_focus) if focus_changed else None
+            if focus_changed and current_target is None:
+                return False
+            if focus_revision is None or focused_target is None or not focus_changed:
                 return True
             current_card = None
             section, card_index = current_target
@@ -626,7 +624,6 @@ def create_window(
                 section for section, current in enumerate(self.controller.rails)
                 if current.key == preferred_key
             ), None)
-            preferred_selected = preferred_section == self.controller.section_index
             if focused_target is None:
                 focused_target = self._grid_renderer.slot_target(previous_focus)
             if focused_card is None and focused_target is not None:
@@ -638,10 +635,13 @@ def create_window(
             restore_previous = self._read_focus_is_current(
                 current_focus, previous_focus, focus_revision, focused_target, focused_card,
             )
+            restore_preferred = preferred_key is not None and restore_previous
+            if category_restore is not None and not restore_previous:
+                self._category_restore = None
             if rail.status in ("error", "configuration") and not rail.error:
                 rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=labels.text(30402))
             self.controller.replace_rail(rail)
-            if preferred_selected and rail.key != preferred_key and preferred_section is not None:
+            if restore_preferred and rail.key != preferred_key and preferred_section is not None:
                 self.controller.section_index = preferred_section
                 self.controller.card_index = 0
             if rail.status == "error" and rail.key in self._read_restart_descriptors:
@@ -649,7 +649,10 @@ def create_window(
             else:
                 self._failed_read_rails.pop(rail.key, None)
             restored_identity = False
-            if restore_previous and focused_target is not None and focused_target[0] == index and rail.cards:
+            if (
+                restore_previous and (not restore_preferred or rail.key == preferred_key)
+                and focused_target is not None and focused_target[0] == index and rail.cards
+            ):
                 position = next((
                     card_index for card_index, card in enumerate(rail.cards)
                     if focused_card is not None
@@ -662,7 +665,7 @@ def create_window(
                 restored_identity = True
             if rail.cards and not restored_identity:
                 position = min(self._rail_positions.get(rail.key, 0), len(rail.cards) - 1)
-                if preferred_selected and rail.key == preferred_key:
+                if restore_preferred and rail.key == preferred_key:
                     position = next((
                         card_index for card_index, card in enumerate(rail.cards)
                         if previous_card is not None
@@ -670,7 +673,7 @@ def create_window(
                     ), position)
                     self.controller.focus(index, position)
                     self._category_restore = None
-                elif not preferred_selected and (self.controller.hero is None or self.controller.section_index == index):
+                elif not restore_preferred and (self.controller.hero is None or self.controller.section_index == index):
                     self.controller.focus(index, position)
                 self._rail_positions[rail.key] = position
             elif rail.status in ("error", "configuration") and not rail.cards and (
@@ -683,7 +686,10 @@ def create_window(
                 return rail
             self._render_rail_controls()
             self._update_hero()
-            self._focus_after_actions(previous_focus if restore_previous else current_focus)
+            completion_focus = previous_focus if restore_previous else (
+                self._native_focus_id if current_focus == NOTIFICATION_CONTROL_ID else current_focus
+            )
+            self._focus_after_actions(completion_focus)
             return rail
 
         def _invalidate_nocturne_reads(self):
@@ -821,6 +827,8 @@ def create_window(
                 self._grid_presentation += 1
                 self._grid_requested_sources.clear()
             previous_focus = self.getFocusId()
+            if previous_focus == NOTIFICATION_CONTROL_ID:
+                previous_focus = self._native_focus_id
             if self._grid_screen != self.screen:
                 self._grid_offset = 0
                 self._grid_requested_sources.clear()
@@ -2234,9 +2242,10 @@ def create_window(
                 ),
                 preserve_read_epoch=True,
             )
-            self._focus_after_actions(
-                context["previous_focus"] if restore_previous else current_focus,
+            completion_focus = context["previous_focus"] if restore_previous else (
+                self._native_focus_id if current_focus == NOTIFICATION_CONTROL_ID else current_focus
             )
+            self._focus_after_actions(completion_focus)
             return rails
 
         def _apply_nocturne_outcome(self, outcome):

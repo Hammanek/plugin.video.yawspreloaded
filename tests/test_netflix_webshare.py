@@ -2950,6 +2950,112 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                         self._assert_stable()
                     self.assertEqual(after["mutations"], before["mutations"])
 
+    def test_single_read_preserves_newer_off_grid_focus_after_notification(self):
+        for destination in (2002, 1005):
+            with self.subTest(destination=destination):
+                self._replace_window()
+                real = self.real
+                real.initialized = True
+                real.screen = "movies"
+                real._grid_reads_enabled = False
+                original = media_card(42, "Original selection")
+                real._reset_rails([
+                    Rail("popular_movies", "Popular", (original,), status="content"),
+                    Rail("top_rated_movies", "Top rated", status="cold"),
+                ])
+                original_focus = real._grid_control_for_target(0, 0)
+                real.setFocusId(original_focus)
+                self.assertIs(real.hero, original)
+                self.assertIn(1005, real._visible_actions)
+                self.assertTrue(real.getControl(1005).isVisible())
+
+                started = threading.Event()
+                release = threading.Event()
+
+                def load(source, retry_generation=0):
+                    started.set()
+                    if not release.wait(2):
+                        raise AssertionError("pending off-grid discovery read was not released")
+                    return Rail(source, source, (media_card(100, "Loaded top rated"),), status="content")
+
+                self.providers.load_discovery = load
+                real._grid_reads_enabled = True
+                real.onFocus(original_focus)
+                self.assertTrue(started.wait(2))
+                sequence = real._nocturne_active_intent.sequence
+                worker = next(
+                    worker for worker in real._operation_coordinator.workers
+                    if worker.name.endswith("-" + str(sequence))
+                )
+
+                real.setFocusId(destination)
+                try:
+                    release.set()
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+                    real.setFocusId(59999)
+                finally:
+                    release.set()
+
+                self.assertEqual(real.getFocusId(), destination)
+                self.assertTrue(real.getControl(destination).isVisible())
+                self.assertIs(real.hero, original)
+
+    def test_grouped_read_preserves_newer_off_grid_focus_after_notification(self):
+        for destination in (2004, 1008):
+            with self.subTest(destination=destination):
+                self._replace_window()
+                real = self.real
+                self.window.doModal()
+                self.window.onClick(2004)
+                self.assertEqual(real.screen, "watchlist")
+                original = real.hero
+                original_target = (real.controller.section_index, real.controller.card_index)
+                original_focus = real._grid_control_for_target(*original_target)
+                real.setFocusId(original_focus)
+                self.assertIs(real.hero, original)
+
+                started = threading.Event()
+                release = threading.Event()
+                original_open = self.providers.open_watchlist
+
+                def open_watchlist(category, manual=False):
+                    started.set()
+                    if not release.wait(2):
+                        raise AssertionError("pending off-grid grouped read was not released")
+                    return original_open(category, manual)
+
+                self.providers.open_watchlist = open_watchlist
+                real.onClick(2004)
+                self.assertTrue(started.wait(2))
+                sequence = real._nocturne_active_intent.sequence
+                self.assertEqual(
+                    real._nocturne_read_contexts[sequence]["intent"].kind,
+                    "watchlist_open",
+                )
+                worker = next(
+                    worker for worker in real._operation_coordinator.workers
+                    if worker.name.endswith("-" + str(sequence))
+                )
+                self.assertIn(1008, real._visible_actions)
+                self.assertTrue(real.getControl(1008).isVisible())
+
+                real.setFocusId(destination)
+                try:
+                    release.set()
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+                    real.setFocusId(59999)
+                finally:
+                    release.set()
+
+                self.assertEqual(real.getFocusId(), destination)
+                self.assertTrue(real.getControl(destination).isVisible())
+                self.assertEqual(
+                    (real.hero.media, real.hero.media_id, real.hero.title),
+                    (original.media, original.media_id, original.title),
+                )
+
     def test_show_more_duplicate_identity_survives_both_reverse_completion_orders(self):
         for order in (("non_preferred", "preferred"), ("preferred", "non_preferred")):
             with self.subTest(completion_order=order):
@@ -2994,6 +3100,14 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                     return Rail(source, source, replacements[role], status="content")
 
                 self.providers.load_discovery = load
+                arrived = {}
+
+                def remember_outcome(outcome):
+                    role = source_roles.get(outcome.intent.source_key[0])
+                    if role is not None:
+                        arrived[role] = outcome.payload_or_symbolic_failure
+
+                real._nocturne_outcome_handler = remember_outcome
                 real.onClick(more)
                 sequences = {
                     source_roles[context["intent"].source_key[0]]: sequence
@@ -3036,7 +3150,7 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                         self.assertFalse(workers[sequences[role]].is_alive())
                         real.setFocusId(59999)
                         if role == "preferred":
-                            expected = replacements["preferred"][1]
+                            expected = arrived["preferred"].cards[1]
                         assert_preferred()
                 finally:
                     for event in release.values():
