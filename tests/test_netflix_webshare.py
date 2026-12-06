@@ -707,14 +707,14 @@ class NetflixWebshareTests(NativeWindowTests):
         self.providers.files = (file_card("first"), file_card("second"))
         self.window.doModal()
         self.window.onClick(2007)
-        self.window.onClick(5001)
-        original_mutate = self.providers.webshare_mutation
-        def mutate(operation, ident):
-            result = original_mutate(operation, ident)
-            if result and operation == "remove_history":
+        self.window._window._open_detail(self.window.controller.hero)
+        original_remove = self.providers.webshare.remove_history
+        def remove_history(token, ident):
+            result = original_remove(token, ident)
+            if result:
                 self.providers.files = self.providers.files[1:]
             return result
-        self.providers.webshare_mutation = mutate
+        self.providers.webshare.remove_history = remove_history
         self.window.setFocusId(1009)
         self.window.onClick(1009)
         self.assertEqual(self.window.screen, "history")
@@ -1369,6 +1369,7 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onFocus(5001)
         self.window.setFocusId(1007)
         self.window.controls[1007] = KodiOnlyControl(1007)
+        self.window._position_grid_hero()
         self.window.onClick(1007)
         self.assertIn(self.window.getFocusId(), self.window._visible_actions)
 
@@ -1439,6 +1440,198 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.screen, "files")
         self.assertFalse(self.window.closed)
         self.assertIsNotNone(self.window.controller.hero)
+
+    def test_reverse_rail_completion_preserves_visible_selection(self):
+        import threading
+
+        real = self.window._window
+        self.addCleanup(real.close_resources)
+        real.initialized = True
+        real.screen = "movies"
+        real._grid_reads_enabled = False
+        popular = tuple(media_card(100 + index, "Popular {0}".format(index)) for index in range(8))
+        top_rated = tuple(media_card(200 + index, "Top {0}".format(index)) for index in range(8))
+        real._reset_rails([
+            Rail("popular_movies", "Popular", popular, status="content"),
+            Rail("top_rated_movies", "Top rated", top_rated, status="content"),
+        ])
+        focus = real._grid_control_for_target(0, 7)
+        real.setFocusId(focus)
+        self.assertIs(real.hero, popular[7])
+
+        started = {source: threading.Event() for source in ("popular_movies", "top_rated_movies")}
+        release = {source: threading.Event() for source in started}
+        cards = {"popular_movies": popular, "top_rated_movies": top_rated}
+
+        def load(source, retry_generation=0):
+            started[source].set()
+            if not release[source].wait(2):
+                raise AssertionError("controlled discovery read was not released")
+            return Rail(source, source, cards[source], status="content")
+
+        self.providers.load_discovery = load
+        self.assertTrue(real._begin_nocturne_read(
+            "discovery", ("popular_movies", 0, "Popular"), (0,),
+        ))
+        popular_sequence = real._nocturne_active_intent.sequence
+        self.assertTrue(real._begin_nocturne_read(
+            "discovery", ("top_rated_movies", 0, "Top rated"), (1,),
+        ))
+        top_sequence = real._nocturne_active_intent.sequence
+        self.assertTrue(started["popular_movies"].wait(2))
+        self.assertTrue(started["top_rated_movies"].wait(2))
+        workers = {
+            int(worker.name.rsplit("-", 1)[1]): worker
+            for worker in real._operation_coordinator.workers
+        }
+
+        def assert_visible_identity():
+            selected = (real.controller.section_index, real.controller.card_index)
+            focused = real.getFocusId()
+            self.assertEqual(real._grid_renderer.slot_target(focused), selected)
+            self.assertIs(real.hero, real.controller.rails[selected[0]].cards[selected[1]])
+            self.assertEqual(real.getControl(focused).label, real.hero.title)
+            self.assertTrue(real._grid_slot_fully_visible(focused))
+
+        release["top_rated_movies"].set()
+        workers[top_sequence].join(2)
+        self.assertFalse(workers[top_sequence].is_alive())
+        real.setFocusId(59999)
+        assert_visible_identity()
+
+        release["popular_movies"].set()
+        workers[popular_sequence].join(2)
+        self.assertFalse(workers[popular_sequence].is_alive())
+        real.setFocusId(59999)
+        assert_visible_identity()
+        self.assertEqual((real.controller.section_index, real.controller.card_index), (0, 7))
+        self.assertEqual((real.hero.media, real.hero.media_id), ("movie", 107))
+        self.assertEqual(real.hero.title, "Popular 7")
+
+    def test_navigation_focus_survives_movies_series_search_and_watchlist_load(self):
+        for navigation, screen in ((2002, "movies"), (2003, "shows"), (2005, "search"), (2004, "watchlist")):
+            with self.subTest(navigation=navigation):
+                self.setUp()
+                self.window.doModal()
+                self.window.setFocusId(navigation)
+
+                self.window.onClick(navigation)
+
+                self.assertEqual(self.window.screen, screen)
+                self.assertEqual(self.window.getFocusId(), navigation)
+                self.assertNotEqual(self.window.getFocusId(), 59999)
+
+    def test_cta_focus_survives_load_when_action_remains(self):
+        self.providers.files = (file_card("first"), file_card("second"))
+        self.window.doModal()
+        self.window.onClick(2007)
+        self.window._window._open_detail(self.window.controller.hero)
+        original_remove = self.providers.webshare.remove_history
+
+        def remove_history(token, ident):
+            result = original_remove(token, ident)
+            if result:
+                self.providers.files = self.providers.files[1:]
+            return result
+
+        self.providers.webshare.remove_history = remove_history
+        self.window.setFocusId(1009)
+
+        self.window.onClick(1009)
+
+        self.assertTrue(self.window.getControl(1009).visible)
+        self.assertIn(1009, self.window._visible_actions)
+        self.assertEqual(self.window.getFocusId(), 1009)
+        self.assertEqual(self.window.hero.media_id, "second")
+
+    def test_removed_card_and_short_last_row_choose_nearest_visible_identity(self):
+        real = self.window._window
+        real.initialized = True
+        real.screen = "movies"
+        original = tuple(media_card(index, "Card {0}".format(index)) for index in range(8))
+        selected = original[7]
+        cases = (
+            ("moved", original[1:] + (media_card(8, "Replacement"),), selected, 6),
+            ("removed", original[:7], original[6], 6),
+        )
+        for name, replacement, expected, expected_index in cases:
+            with self.subTest(name=name):
+                real._reset_rails([Rail("popular_movies", "Movies", original, status="content")])
+                focus = real._grid_control_for_target(0, 7)
+                real.setFocusId(focus)
+                self.assertIs(real.hero, selected)
+
+                real._present_rail(
+                    0, Rail("popular_movies", "Movies", replacement, status="content"), focus,
+                    focused_target=(0, 7),
+                )
+
+                self.assertIs(real.hero, expected)
+                self.assertEqual((real.controller.section_index, real.controller.card_index), (0, expected_index))
+                self.assertEqual(real._grid_renderer.slot_target(real.getFocusId()), (0, expected_index))
+                self.assertEqual(real.getControl(real.getFocusId()).label, expected.title)
+                self.assertTrue(real._grid_slot_fully_visible(real.getFocusId()))
+
+    def test_first_empty_status_up_skips_to_navigation(self):
+        real = self.window._window
+        real.initialized = True
+        real.screen = "movies"
+        real._reset_rails([
+            Rail("top_rated_movies", "Empty", status="content"),
+            Rail("popular_movies", "Movies", (media_card(1, "Visible"),), status="content"),
+        ])
+        status = real._grid_control_for_target(0, 0)
+        self.assertIn(status, range(5650, 5656))
+        real.setFocusId(status)
+
+        real.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual(real.getFocusId(), 2002)
+        self.assertNotEqual(real.getFocusId(), status)
+
+    def test_utility_card_without_cta_up_reaches_navigation(self):
+        self.open_search()
+        utility = next(
+            index for index, card in enumerate(self.window.controller.rails[0].cards)
+            if card.media == "queue"
+        )
+        self.window.getControl(5001).selectItem(utility)
+        self.window.onFocus(5001)
+        self.assertEqual(self.window.hero.media, "queue")
+        self.assertEqual(self.window._visible_actions, [])
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual(self.window.getFocusId(), 2005)
+
+    def test_first_visible_card_still_reveals_hero_then_cta_then_navigation(self):
+        real = self.window._window
+        real.initialized = True
+        real.screen = "movies"
+        real._reset_rails([
+            Rail("popular_movies", "Movies", tuple(
+                media_card(index, "Card {0}".format(index)) for index in range(8)
+            ), status="content"),
+            Rail("top_rated_movies", "Top", tuple(
+                media_card(20 + index, "Top {0}".format(index)) for index in range(8)
+            ), status="content"),
+        ])
+        real._apply_grid_target((1, 7))
+        real._reconcile_grid_focus(1)
+        for unused in range(12):
+            if (real.controller.section_index, real.controller.card_index) == (0, 0):
+                break
+            real.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual((real.controller.section_index, real.controller.card_index), (0, 0))
+        self.assertEqual(real._grid_offset, 0)
+        self.assertTrue(real.getControl(1002).visible)
+        real.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(real.getFocusId(), 1005)
+        self.assertTrue(real.getControl(1002).visible)
+        real.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(real.getFocusId(), 2002)
+        self.assertTrue(real.getControl(1002).visible)
 
     def test_empty_and_error_collections_restore_focus_after_sentinel_for_all_arrows(self):
         for status in ("empty", "error"):

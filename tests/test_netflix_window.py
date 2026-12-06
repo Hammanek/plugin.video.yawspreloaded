@@ -383,7 +383,7 @@ class OwnerDrainedWindow:
                     raise AssertionError("read worker did not finish within the test budget")
                 joined.add(worker.ident)
             window.initialized = True  # programmatic operator tests use the same native owner gate
-            window.onFocus(59999)
+            window.setFocusId(59999)
             remaining = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
             if not remaining and not coordinator.has_inbound():
                 return
