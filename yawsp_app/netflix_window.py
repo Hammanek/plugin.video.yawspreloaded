@@ -2200,8 +2200,10 @@ def create_window(
             elif 5301 <= control_id <= 5306:
                 if self._grid_renderer.more_target(control_id) is not None:
                     return control_id
-            elif control_id == 5703:
-                return control_id
+            elif control_id == 5703 and self._grid_renderer.max_offset > 0:
+                is_visible = getattr(self.getControl(control_id), "isVisible", None)
+                if callable(is_visible) and is_visible():
+                    return control_id
 
             selected_control = self._grid_control_for_target(*selected)
             if selected_control is not None and valid_grid(selected_control, selected_only=True):

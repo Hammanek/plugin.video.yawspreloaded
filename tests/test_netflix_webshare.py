@@ -1558,9 +1558,45 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertTrue(real.closed)
         self.assertEqual(tuple(real._operation_coordinator._seen_keys), seen)
 
+    def test_hidden_scrollbar_lease_restores_selected_grid_fallback(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)),
+            status="content",
+        )])
+        real = self.window._window
+        selected = (self.window.controller.section_index, self.window.controller.card_index)
+        fallback = self.window._grid_control_for_target(*selected)
+        self.assertIsNotNone(fallback)
+        real.setFocusId(5703)
+        self.assertGreater(real._grid_renderer.max_offset, 0)
+        self.assertTrue(real.getControl(5703).isVisible())
+        drain = real._operation_coordinator.drain
+
+        def drain_and_hide_scrollbar():
+            outcomes = drain()
+            real.controller.replace_rail(Rail(
+                "popular_movies", "Movies", (media_card(1, "Only card"),), status="content",
+            ))
+            real.controller.focus(0, 0)
+            real._synchronize_rail_slots(start=0)
+            real._grid_offset = 0
+            real._render_rail_controls()
+            return outcomes
+
+        real._operation_coordinator.drain = drain_and_hide_scrollbar
+        real.setFocusId(59999)
+
+        self.assertFalse(real.getControl(5703).isVisible())
+        self.assertEqual(real._grid_renderer.max_offset, 0)
+        self.assertEqual(real.getFocusId(), fallback)
+        self.assertEqual(self.window._grid_renderer.slot_target(real.getFocusId()), selected)
+
     def test_user_focus_during_drain_wins_over_stale_lease(self):
         self.window.doModal()
         real = self.window._window
+        real.setFocusId(2001)
         drain = real._operation_coordinator.drain
         calls = []
 
