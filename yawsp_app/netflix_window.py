@@ -169,6 +169,7 @@ def create_window(
             )
             self._select_in_progress = False
             self._native_select_control = None
+            self._native_select_screen = None
             self._plugin_in_progress = False
             self._tmdb_operation_failed = False
             self._tmdb_operation = None
@@ -1344,6 +1345,13 @@ def create_window(
             self._reconcile_grid_focus(1)
 
         def _navigate_from_more(self, control_id, direction):
+            if direction == 1:
+                section = self._grid_renderer.more_target(control_id)
+                target = None if section is None else self._grid_control_for_target(section)
+                if target is not None:
+                    self._active_rail_control = target
+                    self.setFocusId(target)
+                    return
             if direction == 3 and self._visible_actions and self._cta_fully_visible(self._visible_actions[0]):
                 self.setFocusId(self._visible_actions[0])
                 return
@@ -1351,11 +1359,24 @@ def create_window(
                 section = self._grid_renderer.more_target(control_id)
                 if section is not None and self._rail_has_action(section):
                     target = self._grid_control_for_target(section)
-                    if target is not None:
-                        self._active_rail_control = target
-                        self.setFocusId(target)
+                    if target is not None and self._step_rail(target, direction):
                         return
             self._reconcile_grid_focus(1 if direction == 4 else -1)
+
+        def _step_navigation(self, control_id, action_id):
+            if control_id not in range(2001, 2009) or action_id not in (1, 2):
+                return False
+            controls = []
+            for candidate in range(2001, 2009):
+                is_visible = getattr(self.getControl(candidate), "isVisible", None)
+                if not callable(is_visible) or is_visible():
+                    controls.append(candidate)
+            if control_id not in controls:
+                return False
+            step = 1 if action_id == 2 else -1
+            target = (controls.index(control_id) + step) % len(controls)
+            self.setFocusId(controls[target])
+            return True
 
         def _step_actions(self, control_id, action_id):
             if control_id not in range(1005, 1012) or action_id not in (1, 2) or not self._visible_actions:
@@ -1489,6 +1510,13 @@ def create_window(
                 "right" if direction == 2 else "left",
             )
             if next_target == target:
+                more = next((
+                    control for control in range(5301, 5307)
+                    if self._grid_renderer.more_target(control) == target[0]
+                ), None) if direction == 2 else None
+                if more is not None:
+                    self.setFocusId(more)
+                    return True
                 return False
             if not self._apply_grid_target(next_target):
                 return False
@@ -2275,7 +2303,11 @@ def create_window(
                     and self.detail_card.media == "file"
                     and native_select in _GRID_CONTROL_IDS
                 )
-                if native_select is not None and not deferred_file_cta:
+                stale_query_select = (
+                    self._native_select_screen == "search" and self.screen == "files"
+                    and focused_control in _GRID_CONTROL_IDS
+                )
+                if native_select is not None and not deferred_file_cta and not stale_query_select:
                     return
                 self.onClick(focused_control)
                 self._native_select_control = None
@@ -2284,10 +2316,15 @@ def create_window(
                 self._native_select_control = None
             if self._step_actions(self.getFocusId(), action_id):
                 return
+            if self._step_navigation(self.getFocusId(), action_id):
+                return
+            if 1005 <= self.getFocusId() <= 1011 and action_id == 4:
+                self._reconcile_grid_focus(1)
+                return
             if 2001 <= self.getFocusId() <= 2008 and action_id == 4:
                 self._enter_grid_from_navigation()
                 return
-            if 5301 <= self.getFocusId() <= 5306 and action_id in (3, 4):
+            if 5301 <= self.getFocusId() <= 5306 and action_id in (1, 2, 3, 4):
                 self._navigate_from_more(self.getFocusId(), action_id)
                 return
             if action_id in (9, 10, 92):
@@ -2368,6 +2405,8 @@ def create_window(
                         self._show_webshare_results(BROWSING_SENTINEL)
                     elif card.media == "query":
                         self._repeat_saved_query(card)
+                    elif card.media == "file":
+                        self._primary(card)
                     elif card.media == "movie" and self._search_handoff(card.action):
                         pass
                     else:
@@ -2440,6 +2479,7 @@ def create_window(
                 return
             self._select_in_progress = True
             self._native_select_control = controlId
+            self._native_select_screen = self.screen
             try:
                 previous_focus = self.getFocusId()
                 result = self._handle_click(controlId)
