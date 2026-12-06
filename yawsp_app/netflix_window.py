@@ -32,6 +32,7 @@ from yawsp_app.nocturne_operation_coordinator import (
 from yawsp_app.nocturne_remote_router import (
     ACTIVATE, EMPTY_QUERY, FOCUS, NOP, RETRY, ActionRouteTargets, GridRouteTargets,
     NavigationRouteTargets, PresentationRouteState, RemoteRouter, VisibleGridPreference,
+    navigation_for_screen,
 )
 from yawsp_app.tmdb import TMDBError
 from yawsp_app.tmdb_service_client import PendingRead
@@ -183,6 +184,7 @@ def create_window(
             self._queue_membership = None
             self._queue_epoch = 0
             self._navigation_signature = None
+            self._category_restore = None
             self.detail_origin = None
             self._detail_source_key = None
             self._season_show_card = None
@@ -615,6 +617,13 @@ def create_window(
             if queue_epoch is not None and queue_epoch != self._queue_epoch:
                 return None
             current_focus = self.getFocusId()
+            category_restore = self._category_restore if self.screen in ("movies", "shows") else None
+            preferred_key, previous_card = category_restore or (None, None)
+            preferred_section = next((
+                section for section, current in enumerate(self.controller.rails)
+                if current.key == preferred_key
+            ), None)
+            preferred_selected = preferred_section == self.controller.section_index
             if focused_target is None:
                 focused_target = self._grid_renderer.slot_target(previous_focus)
             if focused_card is None and focused_target is not None:
@@ -629,6 +638,9 @@ def create_window(
             if rail.status in ("error", "configuration") and not rail.error:
                 rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=labels.text(30402))
             self.controller.replace_rail(rail)
+            if preferred_selected and rail.key != preferred_key and preferred_section is not None:
+                self.controller.section_index = preferred_section
+                self.controller.card_index = 0
             if rail.status == "error" and rail.key in self._read_restart_descriptors:
                 self._failed_read_rails[rail.key] = rail
             else:
@@ -647,7 +659,15 @@ def create_window(
                 restored_identity = True
             if rail.cards and not restored_identity:
                 position = min(self._rail_positions.get(rail.key, 0), len(rail.cards) - 1)
-                if self.controller.hero is None or self.controller.section_index == index:
+                if preferred_selected and rail.key == preferred_key:
+                    position = next((
+                        card_index for card_index, card in enumerate(rail.cards)
+                        if previous_card is not None
+                        and card.media == previous_card.media and card.media_id == previous_card.media_id
+                    ), position)
+                    self.controller.focus(index, position)
+                    self._category_restore = None
+                elif not preferred_selected and (self.controller.hero is None or self.controller.section_index == index):
                     self.controller.focus(index, position)
                 self._rail_positions[rail.key] = position
             elif rail.status in ("error", "configuration") and not rail.cards and (
@@ -784,7 +804,10 @@ def create_window(
                 start = display_indices.index(selected) if selected in display_indices else 0
             self._visible_start = min(max(0, start), len(display_indices) - 1)
 
-        def _reset_rails(self, rails, previous=None, preserve_read_epoch=False, render=True):
+        def _reset_rails(
+            self, rails, previous=None, preserve_read_epoch=False, render=True,
+            preferred_rail_key=None,
+        ):
             if not preserve_read_epoch:
                 self._grid_presentation += 1
                 self._grid_requested_sources.clear()
@@ -806,11 +829,18 @@ def create_window(
             self.controller.card_index = 0
             for rail in rails:
                 self.controller.replace_rail(rail)
+            preferred_section = next((
+                section for section, rail in enumerate(self.controller.rails)
+                if rail.key == preferred_rail_key
+            ), None)
             matched = False
             if previous_card is not None:
-                sections = [section for section in range(len(self.controller.rails)) if section != previous_section]
-                if 0 <= previous_section < len(self.controller.rails):
-                    sections.insert(0, previous_section)
+                if preferred_section is not None:
+                    sections = [preferred_section]
+                else:
+                    sections = [section for section in range(len(self.controller.rails)) if section != previous_section]
+                    if 0 <= previous_section < len(self.controller.rails):
+                        sections.insert(0, previous_section)
                 for section in sections:
                     rail = self.controller.rails[section]
                     for index, card in enumerate(rail.cards):
@@ -822,14 +852,19 @@ def create_window(
                     if matched:
                         break
             if not matched and previous_card is not None:
-                section = min(previous_section, len(self.controller.rails) - 1)
-                if self.controller.rails and self.controller.rails[section].cards:
+                section = preferred_section if preferred_section is not None else min(previous_section, len(self.controller.rails) - 1)
+                if section is not None and self.controller.rails and self.controller.rails[section].cards:
                     index = min(previous_index, len(self.controller.rails[section].cards) - 1)
                     self.controller.focus(section, index)
                     self._rail_positions[self.controller.rails[section].key] = index
                     matched = True
             if not matched:
-                self.controller._focus_first_usable()
+                if preferred_section is not None:
+                    self.controller.section_index = preferred_section
+                    self.controller.card_index = 0
+                    self._rail_positions[preferred_rail_key] = previous_index
+                else:
+                    self.controller._focus_first_usable()
             self._synchronize_rail_slots()
             if not render:
                 return
@@ -865,7 +900,7 @@ def create_window(
             )
             self._begin_nocturne_read("previews", source_key, (0, 1, 2), previous=previous)
 
-        def _show_media(self, category):
+        def _show_media(self, category, preferred_rail_key=None):
             previous = (
                 self.controller.hero or self.detail_card,
                 self.controller.section_index,
@@ -883,7 +918,11 @@ def create_window(
                 for candidate in _SOURCES
                 if candidate.endswith(category)
             ]
-            self._reset_rails(rails)
+            self._category_restore = (
+                (preferred_rail_key, previous[0])
+                if preferred_rail_key is not None else None
+            )
+            self._reset_rails(rails, previous=previous, preferred_rail_key=preferred_rail_key)
             source_key = (
                 source, self._discovery_retries.get(source, 0), labels.source(source),
             )
@@ -913,13 +952,16 @@ def create_window(
                 (0, 1), previous=previous, original_focus=original_focus,
             )
 
-        def _show_utility(self, name):
+        def _show_utility(self, name, origin="navigation"):
+            restore_search = origin == "search" and self.screen == "search" and name != "search"
+            if restore_search:
+                self._push_screen(name)
             self._invalidate_nocturne_reads()
             self.detail_card = None
             self.previous_offset = None
             self.next_offset = None
-            self._clear_history()
             if name == "search":
+                self._clear_history()
                 original_focus = self.getFocusId()
                 self.screen = name
                 title = labels.text(30201)
@@ -929,13 +971,14 @@ def create_window(
                     original_focus=original_focus,
                 )
                 return
-            self._show_collection(name)
+            self._show_collection(name, preserve_history=restore_search)
 
-        def _show_collection(self, name, original_focus=None):
+        def _show_collection(self, name, original_focus=None, preserve_history=False):
             original_focus = self.getFocusId() if original_focus is None else original_focus
             self.screen = name
             self.detail_card = None
-            self._clear_history()
+            if not preserve_history:
+                self._clear_history()
             title = labels.text(30202 if name == "queue" else 30203)
             self._reset_rails([Rail(name, title, status="loading")])
             epoch = self._queue_epoch
@@ -982,6 +1025,18 @@ def create_window(
                 (self.search_query, self.search_offset, self.search_category, self.search_sort, title),
                 (0,), original_focus=original_focus,
             )
+
+        def open_show_more(self, section_index):
+            if not 0 <= section_index < len(self.controller.rails):
+                return
+            key = self.controller.rails[section_index].key
+            if key.startswith("watchlist_"):
+                self._show_watchlist()
+            elif key in _SOURCES:
+                self._show_media(
+                    "shows" if key.endswith("shows") else "movies",
+                    preferred_rail_key=key,
+                )
 
         def _show_more_for_rail(self, rail):
             return rail.key in _SOURCES or rail.key in ("watchlist_movies", "watchlist_shows")
@@ -1307,29 +1362,10 @@ def create_window(
         def _is_queued(self, card):
             return self._queue_membership is not None and str(card.media_id) in self._queue_membership
 
-        def _home_origin(self):
-            if self.screen == "detail" and self.detail_origin == "home":
-                source = self._detail_source_key
-            elif self.screen == "home":
-                source = ""
-            else:
-                source = ""
-            if source.startswith("watchlist_"):
-                return "watchlist"
-            if source in _SOURCES:
-                return "movies" if source.endswith("movies") else "shows"
-            return "home"
-
         def _active_navigation(self):
-            origin = self.detail_origin if self.screen == "detail" else self.screen
-            if origin == "home":
-                origin = self._home_origin()
-            return {
-                "home": 2001, "movies": 2002, "shows": 2003,
-                "watchlist": 2004, "search": 2005, "files": 2005,
-                "queue": 2005, "history": 2005,
-                "seasons": 2003, "episodes": 2003,
-            }.get(origin, 2001)
+            return navigation_for_screen(
+                self.screen, self.detail_origin, self._detail_source_key,
+            )
 
         def _update_navigation(self):
             active = self._active_navigation()
@@ -1339,26 +1375,31 @@ def create_window(
                 (control_id, labels.text(label_id))
                 for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463))
             ]
+            utilities = [
+                (control_id, labels.text(label_id))
+                for control_id, label_id in ((2006, 30202), (2007, 30203), (2008, 30204))
+            ]
             y = action_layout.NAVIGATION_Y[self._action_layout_family]
             entries = []
             for (control_id, text), preferred_x in zip(localized, action_layout.NAVIGATION_ORIGINS):
                 entries.append((control_id, text, preferred_x, y, self.getControl(control_id).getWidth()))
             widths, positions = action_layout.layout_navigation(self._action_layout_family, entries)
             signature = (
-                active, tuple(entries),
+                active, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized),
             )
             if signature == self._navigation_signature:
                 return
-            for control_id, text in localized:
+            for control_id, text in localized + utilities:
                 control = self.getControl(control_id)
                 color = "FFF6F6F7" if control_id == active else "FF9D9D9D"
                 control.setLabel(text, textColor=color, focusedColor="FFF6F6F7")
-                # Native auto-button widths stay stale after setLabel on the
-                # current Kodi host; calibrated finite widths keep the complete
-                # label region, while unknown labels retain current native width.
-                control.setWidth(widths[control_id])
-                control.setPosition(*positions[control_id])
+                if control_id in widths:
+                    # Native auto-button widths stay stale after setLabel on the
+                    # current Kodi host; calibrated finite widths keep the complete
+                    # label region, while unknown labels retain current native width.
+                    control.setWidth(widths[control_id])
+                    control.setPosition(*positions[control_id])
             self._navigation_signature = signature
 
         def _effective_origin(self):
@@ -2477,7 +2518,7 @@ def create_window(
                 elif target == "watchlist":
                     self._show_watchlist()
                 else:
-                    self._show_utility(target)
+                    self._show_utility(target, origin="navigation")
                 return
             if controlId == 2008:
                 self._open_settings()
@@ -2486,7 +2527,7 @@ def create_window(
                 card = self._retry_or_focus(controlId)
                 if card is not None:
                     if card.media in ("queue", "history"):
-                        self._show_utility(card.media)
+                        self._show_utility(card.media, origin="search")
                     elif card.media == "settings":
                         self._open_settings()
                     elif card.media == "new_query":
@@ -2507,12 +2548,7 @@ def create_window(
             if 5301 <= controlId <= 5306:
                 index = self._grid_renderer.more_target(controlId)
                 index = -1 if index is None else index
-                if 0 <= index < len(self.controller.rails):
-                    key = self.controller.rails[index].key
-                    if key.startswith("watchlist_"):
-                        self._show_watchlist()
-                    elif key in _SOURCES:
-                        self._show_media("shows" if key.endswith("shows") else "movies")
+                self.open_show_more(index)
                 return
             if controlId == 1010 and self.next_offset is not None:
                 self._show_webshare_results(offset=self.next_offset)

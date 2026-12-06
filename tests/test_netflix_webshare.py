@@ -1255,6 +1255,128 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.closed_by_kodi, 1)
         self.assertTrue(self.window.destination.succeeded)
 
+    def test_queue_history_active_navigation_and_cta_up_match_2006_2007(self):
+        for screen, control_id in (("queue", 2006), ("history", 2007)):
+            with self.subTest(screen=screen):
+                self.setUp()
+                self.window.doModal()
+                self.window.onClick(control_id)
+                self.assertEqual(self.window.screen, screen)
+                self.assertEqual(self.window._active_navigation(), control_id)
+                self.assertEqual(self.window.getControl(control_id).textcolor, "FFF6F6F7")
+                self.assertEqual(self.window.getControl(2005).textcolor, "FF9D9D9D")
+                self.window.setFocusId(1005)
+
+                self.window.onAction(mock.Mock(getId=lambda: 3))
+
+                self.assertEqual(self.window.getFocusId(), control_id)
+
+    def test_popular_show_more_selects_popular_destination_for_movies_and_series(self):
+        for category in ("movies", "shows"):
+            with self.subTest(category=category):
+                self.setUp()
+                real = self.window._window
+                real.initialized = True
+                source = "popular_" + category
+                media = "movie" if category == "movies" else "tvshow"
+                selected = media_card(1, "Selected popular", media)
+                real._reset_rails([
+                    Rail("watchlist_" + category, "Watchlist", (media_card(90, "Watchlist", media),), status="content"),
+                    Rail(source, "Popular", (selected,), status="content"),
+                    Rail("top_rated_" + category, "Top rated", (media_card(91, "Top rated", media),), status="content"),
+                ])
+                real.controller.focus(1, 0)
+                real._render_rail_controls()
+                more = next(
+                    control_id for control_id in range(5301, 5307)
+                    if self.window._grid_renderer.more_target(control_id) == 1
+                )
+
+                def discovery(key, retry_generation=0):
+                    return Rail(
+                        key, key, (media_card(100, "Replacement " + key, media),), status="content",
+                    )
+
+                self.providers.load_discovery = discovery
+                self.window.onClick(more)
+
+                selected_rail = self.window.controller.rails[self.window.controller.section_index]
+                self.assertEqual(selected_rail.key, source)
+
+    def test_top_rated_show_more_still_selects_top_rated(self):
+        real = self.window._window
+        real.initialized = True
+        selected = media_card(1, "Shared identity")
+        real._reset_rails([
+            Rail("popular_movies", "Popular", (media_card(2, "Popular"),), status="content"),
+            Rail("top_rated_movies", "Top rated", (selected,), status="content"),
+        ])
+        real.controller.focus(1, 0)
+        real._render_rail_controls()
+        more = next(
+            control_id for control_id in range(5301, 5307)
+            if self.window._grid_renderer.more_target(control_id) == 1
+        )
+
+        def discovery(key, retry_generation=0):
+            return Rail(key, key, (media_card(100, "Replacement " + key),), status="content")
+
+        self.providers.load_discovery = discovery
+        self.window.onClick(more)
+
+        selected_rail = self.window.controller.rails[self.window.controller.section_index]
+        self.assertEqual(selected_rail.key, "top_rated_movies")
+
+    def test_search_utility_back_restores_search_selection_then_back_continues(self):
+        for layout in ("combined", "separated"):
+            with self.subTest(layout=layout):
+                self.setUp()
+                if layout == "separated":
+                    self.providers.search_menu = lambda: (_ for _ in ()).throw(WebshareError("offline"))
+                self.open_search()
+                real = self.window._window
+                target = next(
+                    (section, index)
+                    for section, rail in enumerate(self.window.controller.rails)
+                    for index, card in enumerate(rail.cards)
+                    if card.media == "queue"
+                )
+                utility_control = real._grid_control_for_target(*target)
+                self.assertIsNotNone(utility_control)
+                real.setFocusId(utility_control)
+                self.assertEqual(
+                    (self.window.controller.section_index, self.window.controller.card_index), target,
+                )
+
+                self.window.onClick(utility_control)
+                self.assertEqual(self.window.screen, "queue")
+                self.window.onAction(mock.Mock(getId=lambda: 10))
+
+                self.assertEqual(self.window.screen, "search")
+                self.assertEqual(self.window.controller.hero.media, "queue")
+                self.assertEqual(
+                    (self.window.controller.section_index, self.window.controller.card_index), target,
+                )
+                self.assertEqual(
+                    self.window._grid_renderer.slot_target(self.window.getFocusId()), target,
+                )
+
+                self.window.onAction(mock.Mock(getId=lambda: 10))
+
+                self.assertEqual(self.window.screen, "home")
+
+    def test_navigation_utility_back_retains_top_level_home_convention(self):
+        for control_id, screen in ((2006, "queue"), (2007, "history")):
+            with self.subTest(screen=screen):
+                self.setUp()
+                self.window.doModal()
+                self.window.onClick(control_id)
+                self.assertEqual(self.window.screen, screen)
+
+                self.window.onAction(mock.Mock(getId=lambda: 10))
+
+                self.assertEqual(self.window.screen, "home")
+
     def test_queue_history_settings_are_visible_arrow_targets(self):
         self.window.doModal()
         for control_id in (2006, 2007, 2008):

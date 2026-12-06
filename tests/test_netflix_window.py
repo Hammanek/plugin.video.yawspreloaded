@@ -1437,7 +1437,7 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
         self.assertEqual(self.window.getControl(2002).textcolor, "FF9D9D9D")
         self.assertEqual(self.window.getControl(2002).focusedcolor, "FFF6F6F7")
-        for control_id, expected in ((2002, 2002), (2003, 2003), (2004, 2004), (2005, 2005), (2006, 2005), (2007, 2005)):
+        for control_id, expected in ((2002, 2002), (2003, 2003), (2004, 2004), (2005, 2005), (2006, 2006), (2007, 2007)):
             with self.subTest(control_id=control_id):
                 self.window.onClick(control_id)
                 self.assertEqual(self.window.getControl(expected).textcolor, "FFF6F6F7")

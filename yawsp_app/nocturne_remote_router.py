@@ -21,6 +21,31 @@ _BACK_ACTIONS = frozenset((9, 10, 92))
 _SCROLL_ACTIONS = frozenset((5, 6, 104, 105))
 
 
+def navigation_for_screen(screen, detail_origin, detail_source_key):
+    origin = detail_origin if screen == "detail" else screen
+    source = detail_source_key if screen == "detail" and origin == "home" else None
+    if origin == "home" and source:
+        if source.startswith("watchlist_"):
+            origin = "watchlist"
+        elif source.endswith("movies"):
+            origin = "movies"
+        elif source.endswith("shows"):
+            origin = "shows"
+    return {
+        "home": 2001,
+        "movies": 2002,
+        "shows": 2003,
+        "watchlist": 2004,
+        "search": 2005,
+        "files": 2005,
+        "queue": 2006,
+        "history": 2007,
+        "settings": 2008,
+        "seasons": 2003,
+        "episodes": 2003,
+    }.get(origin, 2001)
+
+
 @dataclass(frozen=True)
 class RouteCommand:
     kind: str
