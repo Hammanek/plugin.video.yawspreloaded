@@ -1,7 +1,12 @@
 import unittest
 from unittest import mock
 
-from yawsp_app.nocturne_remote_router import RouteCommand, RemoteRouter
+from yawsp_app.netflix_data import Rail
+from yawsp_app.nocturne_grid import build_grid_document
+from yawsp_app.nocturne_remote_router import (
+    ActionRouteTargets, GridRouteTargets, NavigationRouteTargets,
+    PresentationRouteState, RouteCommand, RemoteRouter,
+)
 
 
 class FakeClock:
@@ -97,6 +102,31 @@ class RemoteRouterTests(unittest.TestCase):
             router.route_action(7, 5601, "movies", 2),
             RouteCommand("ACTIVATE", 5601),
         )
+
+    def test_more_right_reconciles_to_the_visible_grid_selection(self):
+        router = RemoteRouter(FakeClock())
+        rails = (Rail("popular_movies", "Movies", (None, None), status="content"),)
+        state = PresentationRouteState(
+            screen="movies",
+            epoch=1,
+            focus_id=5301,
+            selected_target=(0, 1),
+            navigation_targets=NavigationRouteTargets((2001, 2002), 2002),
+            action_targets=ActionRouteTargets((), ()),
+            grid_targets=GridRouteTargets(
+                slots={5600: (0, 0), 5601: (0, 1)},
+                document=build_grid_document(rails, 385),
+                fully_visible=frozenset((5600, 5601)),
+                positions={0: 1},
+                visited=frozenset((0,)),
+            ),
+            more_targets={5301: 0},
+            status_roles={0: "content"},
+        )
+
+        command = router.route_direction(2, state)
+
+        self.assertEqual(command, RouteCommand("FOCUS", 5601))
 
     def test_notification_focus_never_replaces_the_stable_focus_lease(self):
         router = RemoteRouter(FakeClock())

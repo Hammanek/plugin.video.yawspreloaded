@@ -164,6 +164,7 @@ def create_window(
             self._grid_reads_enabled = True
             self._grid_presentation = 0
             self._presentation_focus_revision = 0
+            self._user_focus_revision = 0
             self._native_focus_id = None
             self._notification_focus_restore = None
             self._route_focus_apply = None
@@ -566,15 +567,41 @@ def create_window(
                 self._render_rail_controls()
                 self._update_hero()
 
+        def _read_focus_is_current(
+            self, current_focus, previous_focus, focus_revision, focused_target, focused_card,
+        ):
+            if current_focus not in (previous_focus, NOTIFICATION_CONTROL_ID):
+                return False
+            if (
+                focus_revision is None or focused_target is None
+                or focus_revision == self._user_focus_revision
+            ):
+                return True
+            identity_focus = self._native_focus_id if current_focus == NOTIFICATION_CONTROL_ID else current_focus
+            current_target = self._grid_renderer.slot_target(identity_focus)
+            if current_target is None:
+                return True
+            current_card = None
+            section, card_index = current_target
+            if 0 <= section < len(self.controller.rails):
+                cards = self.controller.rails[section].cards
+                if 0 <= card_index < len(cards):
+                    current_card = cards[card_index]
+            if current_card is None:
+                return True
+            return not (
+                current_target != focused_target
+                or focused_card is not None
+                and (current_card.media != focused_card.media or current_card.media_id != focused_card.media_id)
+            )
+
         def _present_rail(
             self, index, rail, previous_focus, preserve_slot=False, queue_epoch=None,
             focus_revision=None, focused_target=None, render=True, focused_card=None,
         ):
-            del focus_revision
             if queue_epoch is not None and queue_epoch != self._queue_epoch:
                 return None
             current_focus = self.getFocusId()
-            restore_previous = current_focus in (previous_focus, NOTIFICATION_CONTROL_ID)
             if focused_target is None:
                 focused_target = self._grid_renderer.slot_target(previous_focus)
             if focused_card is None and focused_target is not None:
@@ -583,6 +610,9 @@ def create_window(
                     cards = self.controller.rails[section].cards
                     if 0 <= card_index < len(cards):
                         focused_card = cards[card_index]
+            restore_previous = self._read_focus_is_current(
+                current_focus, previous_focus, focus_revision, focused_target, focused_card,
+            )
             if rail.status in ("error", "configuration") and not rail.error:
                 rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=labels.text(30402))
             self.controller.replace_rail(rail)
@@ -654,7 +684,7 @@ def create_window(
                 "presentation_epoch": self._grid_presentation,
                 "previous": previous,
                 "previous_focus": previous_focus,
-                "focus_revision": self._presentation_focus_revision,
+                "focus_revision": self._user_focus_revision,
                 "focused_target": focused_target,
                 "focused_card": focused_card,
                 "preserve_slots": {
@@ -667,7 +697,7 @@ def create_window(
             self._nocturne_active_intent = intent
             for index in indices:
                 self._show_loading(index)
-            context["focus_revision"] = self._presentation_focus_revision
+            context["focus_revision"] = self._user_focus_revision
             if self._operation_coordinator.start(intent):
                 return True
             self._nocturne_read_contexts.pop(intent.sequence, None)
@@ -1099,7 +1129,7 @@ def create_window(
                 status_roles=self._status_route_roles(),
             )
 
-        def _focus_grid_route_target(self, target, direction=None, apply_focus=True):
+        def _focus_grid_route_target(self, target, direction=None, apply_focus=True, recover=True):
             if not self._apply_grid_target(target):
                 return None
             display_indices = self._display_rail_indices()
@@ -1124,7 +1154,22 @@ def create_window(
                 self._render_rail_controls()
             focus_id = self._grid_control_for_target(*target)
             if not self._grid_slot_fully_visible(focus_id):
-                return None
+                if not recover:
+                    return None
+                state = self._presentation_route_state()
+                command = self._remote_router.reconcile_focus(
+                    state, preferred_target=VisibleGridPreference(1, require_visible=True),
+                )
+                if self._is_grid_target(command.target):
+                    if command.target == target:
+                        return None
+                    return self._focus_grid_route_target(
+                        command.target, direction, apply_focus, recover=False,
+                    )
+                self._active_rail_control = None
+                if not apply_focus:
+                    return command.target if type(command.target) is int else None
+                return command.target if self._apply_route_command(command, direction) else None
             self._active_rail_control = focus_id
             if apply_focus:
                 self._route_focus_apply = focus_id
@@ -1941,7 +1986,10 @@ def create_window(
         def _finish_read_group(self, context, payload, count):
             intent = context["intent"]
             current_focus = self.getFocusId()
-            restore_previous = current_focus in (context["previous_focus"], NOTIFICATION_CONTROL_ID)
+            restore_previous = self._read_focus_is_current(
+                current_focus, context["previous_focus"], context["focus_revision"],
+                context["focused_target"], context["focused_card"],
+            )
             rails = []
             for index in range(count):
                 current = self.controller.rails[index]
@@ -2254,6 +2302,8 @@ def create_window(
             if controlId != self._native_focus_id:
                 self._native_focus_id = controlId
                 self._presentation_focus_revision += 1
+                if controlId != self._route_focus_apply and controlId != self._notification_focus_restore:
+                    self._user_focus_revision += 1
             if 1005 <= controlId <= 1011:
                 if self._grid_offset != 0:
                     self._grid_offset = 0
@@ -2278,6 +2328,7 @@ def create_window(
             if self.closed:
                 return
             action_id = action.getId()
+            self._user_focus_revision += 1
             command = self._remote_router.route_action(
                 action_id, self.getFocusId(), self.screen, self._grid_presentation,
             )

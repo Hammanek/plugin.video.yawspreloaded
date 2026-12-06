@@ -95,6 +95,7 @@ class GridRouteTargets:
 @dataclass(frozen=True)
 class VisibleGridPreference:
     delta: int
+    require_visible: bool = False
 
 
 @dataclass(frozen=True)
@@ -216,7 +217,8 @@ class RemoteRouter:
             return RouteCommand(FOCUS, self._actions(state)[0])
         return RouteCommand(FOCUS, state.navigation_targets.fallback)
 
-    def _visible_grid_fallback(self, state, delta):
+    def _visible_grid_fallback(self, state, preference):
+        delta = preference.delta
         selected = state.selected_target
         if self._actionable(state, selected):
             selected_control = next((
@@ -231,6 +233,14 @@ class RemoteRouter:
             if self._actionable(state, state.grid_targets.target(control_id))
         ]
         if not candidates:
+            if preference.require_visible:
+                if self._actions(state):
+                    return RouteCommand(FOCUS, self._actions(state)[0])
+                navigation = self._navigation(state)
+                return RouteCommand(
+                    FOCUS,
+                    navigation[0] if navigation else state.navigation_targets.fallback,
+                )
             return self._grid_fallback(state)
         candidates.sort()
         unused_control, target = candidates[0] if delta > 0 else candidates[-1]
@@ -244,7 +254,7 @@ class RemoteRouter:
 
     def reconcile_focus(self, state, preferred_target=None):
         if type(preferred_target) is VisibleGridPreference:
-            return self._visible_grid_fallback(state, preferred_target.delta)
+            return self._visible_grid_fallback(state, preferred_target)
         navigation = self._navigation(state)
         actions = self._actions(state)
         entering = self._is_grid_target(preferred_target) and (
@@ -356,6 +366,8 @@ class RemoteRouter:
             target = state.grid_targets.position(section)
             if direction == "left":
                 return RouteCommand(FOCUS, target) if self._actionable(state, target) else RouteCommand(NOP)
+            if direction == "right":
+                return self.reconcile_focus(state, VisibleGridPreference(-1))
             if direction == "up" and self._actions(state):
                 return RouteCommand(FOCUS, self._actions(state)[0])
             if direction in ("up", "down"):

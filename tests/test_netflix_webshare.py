@@ -1441,6 +1441,88 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertFalse(self.window.closed)
         self.assertIsNotNone(self.window.controller.hero)
 
+    def test_missing_revealed_slot_restores_visible_replacement_after_notification(self):
+        real = self.window._window
+        real.initialized = True
+        real.screen = "movies"
+        real._reset_rails([Rail(
+            "popular_movies", "Movies",
+            (media_card(1, "Missing"), media_card(2, "Replacement")), status="content",
+        )])
+        real.setFocusId(real._grid_control_for_target(0, 0))
+        replacement_focus = real._grid_control_for_target(0, 1)
+        original_fully_visible = real._grid_slot_fully_visible
+
+        def selected_slot_is_not_fully_visible(control_id):
+            if real._grid_renderer.slot_target(control_id) == (0, 0):
+                return False
+            return original_fully_visible(control_id)
+
+        real._grid_slot_fully_visible = selected_slot_is_not_fully_visible
+
+        real.setFocusId(59999)
+
+        self.assertEqual(real.getFocusId(), replacement_focus)
+        self.assertEqual((real.controller.section_index, real.controller.card_index), (0, 1))
+        self.assertEqual(real.hero.media_id, 2)
+        self.assertEqual(real._grid_renderer.slot_target(real.getFocusId()), (0, 1))
+        self.assertTrue(original_fully_visible(replacement_focus))
+
+    def test_same_slot_user_navigation_wins_over_stale_read_identity(self):
+        import threading
+
+        real = self.window._window
+        self.addCleanup(real.close_resources)
+        real.initialized = True
+        real.screen = "movies"
+        real._grid_reads_enabled = False
+        original = media_card(1, "Original")
+        newer = media_card(2, "Newer user selection")
+        real._reset_rails([
+            Rail("popular_movies", "Popular", (original,), status="content"),
+            Rail("top_rated_movies", "Top", (newer,), status="content"),
+        ])
+        control = real._grid_control_for_target(0, 0)
+        real.setFocusId(control)
+        started = threading.Event()
+        release = threading.Event()
+
+        def load(source, retry_generation=0):
+            started.set()
+            if not release.wait(2):
+                raise AssertionError("pending identity read was not released")
+            return Rail(source, source, (original,), status="content")
+
+        self.providers.load_discovery = load
+        self.assertTrue(real._begin_nocturne_read(
+            "discovery", ("popular_movies", 0, "Popular"), (0,),
+        ))
+        sequence = real._nocturne_active_intent.sequence
+        self.assertTrue(started.wait(2))
+        worker = next(
+            worker for worker in real._operation_coordinator.workers
+            if worker.name.endswith("-" + str(sequence))
+        )
+
+        real.setFocusId(2002)
+        rebound = real._grid_control_for_target(1, 0)
+        self.assertEqual(rebound, control)
+        real.setFocusId(rebound)
+        real.setFocusId(2002)
+        real.setFocusId(rebound)
+        self.assertIs(real.hero, newer)
+        self.assertEqual(real._grid_renderer.slot_target(control), (1, 0))
+
+        release.set()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        real.setFocusId(59999)
+
+        self.assertIs(real.hero, newer)
+        self.assertEqual((real.controller.section_index, real.controller.card_index), (1, 0))
+        self.assertEqual(real._grid_renderer.slot_target(real.getFocusId()), (1, 0))
+        self.assertEqual(real.getFocusId(), real._grid_control_for_target(1, 0))
+
     def test_reverse_rail_completion_preserves_visible_selection(self):
         import threading
 
