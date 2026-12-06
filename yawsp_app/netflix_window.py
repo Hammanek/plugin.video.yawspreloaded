@@ -208,7 +208,10 @@ def create_window(
             self._nocturne_active_intent = None
             self._nocturne_read_contexts = {}
             self._read_restart_descriptors = {}
+            self._screen_read_descriptors = {}
             self._failed_read_rails = {}
+            self._settings_invalidated_reads = None
+            self._settings_open = False
             self._pending_action = None
             self._playback_snapshot = None
             self._private_playbacks = PrivatePlaybackHandoff()
@@ -757,8 +760,14 @@ def create_window(
             self._nocturne_active_intent = intent
             if kind == "discovery":
                 self._discovery_retries[source_key[0]] = source_key[1]
+            screen_descriptor = (
+                self.screen,
+                tuple(self.controller.rails[index].key for index in indices),
+                (kind, source_key, indices),
+            )
             for index in indices:
                 rail = self.controller.rails[index]
+                self._screen_read_descriptors[rail.key] = screen_descriptor
                 self._read_restart_descriptors[rail.key] = self._scoped_restart_descriptor(
                     kind, source_key, index,
                 )
@@ -990,11 +999,76 @@ def create_window(
             if name == "queue" and epoch == self._queue_epoch and collection is not None and collection.status == "content":
                 self._queue_membership = {str(card.media_id) for card in collection.cards}
 
+        def _invalidated_screen_read_descriptors(self):
+            descriptors = []
+            seen = set()
+            for index, rail in enumerate(self.controller.rails):
+                if rail.status not in ("loading", "error"):
+                    continue
+                registered = self._screen_read_descriptors.get(rail.key)
+                if registered is None:
+                    continue
+                screen, rail_keys, descriptor = registered
+                if screen != self.screen:
+                    continue
+                kind, source_key, indices = descriptor
+                if not indices or indices[0] != index:
+                    continue
+                current_keys = tuple(
+                    self.controller.rails[position].key
+                    if 0 <= position < len(self.controller.rails) else None
+                    for position in indices
+                )
+                identity = (kind, source_key, indices)
+                if current_keys == rail_keys and identity not in seen:
+                    seen.add(identity)
+                    descriptors.append((screen, rail_keys, descriptor))
+            return descriptors
+
+        def _restart_invalidated_screen_reads(self):
+            descriptors = self._settings_invalidated_reads
+            self._settings_invalidated_reads = None
+            if descriptors is None:
+                descriptors = self._invalidated_screen_read_descriptors()
+            scheduled = 0
+            for screen, rail_keys, descriptor in descriptors:
+                if self.closed or self.screen != screen:
+                    continue
+                kind, source_key, indices = descriptor
+                current_keys = tuple(
+                    self.controller.rails[position].key
+                    if 0 <= position < len(self.controller.rails) else None
+                    for position in indices
+                )
+                if current_keys != rail_keys or not any(
+                    self.controller.rails[position].status in ("loading", "error")
+                    for position in indices
+                ):
+                    continue
+                if kind in ("watchlist_open", "watchlist_open_manual"):
+                    source_key = (source_key[0], self._queue_epoch) + tuple(source_key[2:])
+                elif kind == "webshare_collection":
+                    source_key = (source_key[0], self._queue_epoch) + tuple(source_key[2:])
+                if self._begin_nocturne_read(kind, source_key, indices):
+                    scheduled += 1
+            return scheduled
+
         def _open_settings(self):
-            self._invalidate_nocturne_reads()
-            self._queue_epoch += 1
-            self._queue_membership = None
-            addon.openSettings()
+            if self._settings_open:
+                addon.openSettings()
+                return
+            self._settings_open = True
+            self._settings_invalidated_reads = self._invalidated_screen_read_descriptors()
+            try:
+                self._invalidate_nocturne_reads()
+                self._queue_epoch += 1
+                self._queue_membership = None
+                addon.openSettings()
+                if not self.closed:
+                    self._restart_invalidated_screen_reads()
+            finally:
+                self._settings_invalidated_reads = None
+                self._settings_open = False
 
         def _ask_search(self):
             value = providers.runtime.ask("", labels.text(30205))

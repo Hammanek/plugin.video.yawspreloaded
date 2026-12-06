@@ -655,7 +655,31 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.providers.mutations, [("dequeue", "file-1")])
         self.assertEqual(attempts, ["queue", "queue", "queue"])
 
-    def test_stale_queue_reload_and_retry_invalidate_rows_after_settings(self):
+    def test_settings_resume_restarts_current_screen_reads(self):
+        for name in ("queue", "history"):
+            with self.subTest(collection=name):
+                self.setUp()
+                original_collection = self.providers.webshare_collection
+                attempts = []
+
+                def collection(kind):
+                    attempts.append(kind)
+                    token = "old-" if len(attempts) == 1 else "new-"
+                    self.providers.files = (file_card(token + kind, token + kind),)
+                    if len(attempts) == 1:
+                        self.window._window._open_settings()
+                    return original_collection(kind)
+
+                self.providers.webshare_collection = collection
+                self.window.doModal()
+                self.window.onClick(2006 if name == "queue" else 2007)
+
+                self.assertEqual(attempts, [name, name])
+                self.assertEqual(self.window.screen, name)
+                self.assertEqual(self.window.controller.rails[0].status, "content")
+                self.assertEqual(self.window.controller.rails[0].cards[0].media_id, "new-" + name)
+
+    def test_settings_reload_and_retry_replace_stale_queue_rows(self):
         for mode in ("reload", "retry"):
             with self.subTest(mode=mode):
                 self.setUp()
@@ -677,10 +701,10 @@ class NetflixWebshareTests(NativeWindowTests):
                     self.window.onClick(5001)
                 else:
                     self.window._show_collection("queue")
-                self.assertIsNone(self.window._queue_membership)
+                self.assertEqual(self.window._queue_membership, {"file-1"})
                 self.assertEqual(self.window.screen, "queue")
-                self.assertEqual(self.window.controller.rails[0].status, "loading")
-                self.assertFalse(any(card.media == "file" for rail in self.window.controller.rails for card in rail.cards))
+                self.assertEqual(self.window.controller.rails[0].status, "content")
+                self.assertEqual(self.window.controller.rails[0].cards[0].media_id, "file-1")
                 self.window.onClick(5001)
                 self.assertEqual(self.providers.mutations, [])
 

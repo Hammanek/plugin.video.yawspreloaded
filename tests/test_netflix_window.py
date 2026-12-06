@@ -2319,11 +2319,13 @@ class DelayedProviders(Providers):
         self.gui_thread = threading.current_thread()
         self.provider_threads = []
         self.release = threading.Event()
+        self.provider_entered = threading.Event()
 
     def delayed(self):
         if threading.current_thread() is self.gui_thread:
             raise AssertionError("provider read executed synchronously on the GUI thread")
         self.provider_threads.append(threading.current_thread())
+        self.provider_entered.set()
         if not self.release.wait(2):
             raise AssertionError("test did not release the delayed provider")
 
@@ -2367,9 +2369,9 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.dispatch_calls.append((command, threading.current_thread()))
         self.dispatched.set()
 
-    def make_window(self):
+    def make_window(self, addon=None):
         self.window = create_native_window(
-            Addon(), providers=self.providers, gui=self.xbmcgui,
+            addon or Addon(), providers=self.providers, gui=self.xbmcgui,
             notification_dispatcher=self.dispatcher,
         )
         self.window.drain_after_init = False
@@ -2400,6 +2402,274 @@ class DelayedReadWindowTests(unittest.TestCase):
                 self.assertFalse(worker.is_alive())
                 joined.add(worker.ident)
         self.window.onFocus(59999)
+
+    def prepare_settings_read(self, screen, addon=None):
+        """Build one real current-screen read with independently completed content."""
+        window = self.make_window(addon=addon)
+        window.initialized = True
+        window.screen = screen
+        window._grid_reads_enabled = False
+        attempts = {}
+        expected_titles = {}
+        expected_calls = {}
+        old_read_thread = [None]
+
+        def token_card(token, media="movie"):
+            return media_card(len(attempts) + 100, token, media, "plugin://token")
+
+        readers = {}
+
+        def install(method, key, payload, independent=False, selector="*"):
+            readers.setdefault(method, {})[selector] = (key, payload, independent)
+            if getattr(getattr(self.providers, method), "_settings_token_reader", False):
+                pass
+            else:
+                def read(*args):
+                    requested = args[0] if args else "*"
+                    routes = readers[method]
+                    route_key, route_payload, route_independent = routes.get(
+                        requested, routes.get("*"),
+                    )
+                    attempts[route_key] = attempts.get(route_key, 0) + 1
+                    if route_independent:
+                        token = "independent:" + route_key
+                    else:
+                        if old_read_thread[0] is None:
+                            old_read_thread[0] = threading.current_thread()
+                        token = (
+                            "old:" if threading.current_thread() is old_read_thread[0] else "new:"
+                        ) + route_key
+                    self.providers.delayed()
+                    return route_payload(token)
+
+                read._settings_token_reader = True
+                setattr(self.providers, method, read)
+            expected_calls[key] = 1 if independent else 2
+
+        def discovery(key, source, independent=False):
+            install(
+                "load_discovery", key,
+                lambda token: Rail(
+                    source, source, (token_card(token, "tvshow" if source.endswith("shows") else "movie"),),
+                    status="content",
+                ),
+                independent=independent, selector=source,
+            )
+            if not independent:
+                expected_titles[source] = "new:" + key
+
+        def preview(category, independent=False):
+            key = "preview:" + category
+            install(
+                "read_watchlist_preview", key,
+                lambda token: Rail(
+                    "watchlist_" + category, category,
+                    (token_card(token, "tvshow" if category == "shows" else "movie"),),
+                    status="cache",
+                ),
+                independent=independent, selector=category,
+            )
+            if not independent:
+                expected_titles["watchlist_" + category] = "new:" + key
+
+        loading = lambda key: Rail(key, key, status="loading")
+        if screen == "home":
+            window._reset_rails([
+                loading("watchlist_movies"), loading("watchlist_shows"),
+                loading("popular_movies"), loading("popular_shows"),
+            ], render=False)
+            discovery("independent:popular_shows", "popular_shows", independent=True)
+            self.providers.release.set()
+            self.assertTrue(window._begin_nocturne_read(
+                "discovery", ("popular_shows", 0, "Popular shows"), (3,),
+            ))
+            self.drain()
+            self.providers.provider_entered.clear()
+            self.providers.release.clear()
+            for category in ("movies", "shows"):
+                preview(category)
+            discovery("popular_movies", "popular_movies")
+            self.assertTrue(window._begin_nocturne_read(
+                "previews",
+                (
+                    "home", "watchlist_movies", "watchlist_shows", "popular_movies",
+                    "Moje filmy", "Moje seriály", "Populární filmy",
+                ),
+                (0, 1, 2),
+            ))
+        elif screen in ("movies", "shows"):
+            category = screen
+            source = "popular_" + category
+            other = "top_rated_" + category
+            window._reset_rails([loading(source), loading(other)], render=False)
+            discovery("independent:" + other, other, independent=True)
+            self.providers.release.set()
+            self.assertTrue(window._begin_nocturne_read(
+                "discovery", (other, 0, other), (1,),
+            ))
+            self.drain()
+            self.providers.provider_entered.clear()
+            self.providers.release.clear()
+            discovery(source, source)
+            self.assertTrue(window._begin_nocturne_read(
+                "discovery", (source, 0, source), (0,),
+            ))
+        elif screen == "watchlist":
+            window._reset_rails([
+                loading("watchlist_movies"), loading("watchlist_shows"),
+            ], render=False)
+            for category in ("movies", "shows"):
+                key = "watchlist:" + category
+                install(
+                    "open_watchlist", key,
+                    lambda token, category=category: Rail(
+                        "watchlist_" + category, category,
+                        (token_card(token, "tvshow" if category == "shows" else "movie"),),
+                        status="content",
+                    ),
+                    selector=category,
+                )
+                expected_titles["watchlist_" + category] = "new:" + key
+            self.assertTrue(window._begin_nocturne_read(
+                "watchlist_open",
+                ("watchlist", window._queue_epoch, "Moje filmy", "Moje seriály"),
+                (0, 1),
+            ))
+        elif screen == "search":
+            window._reset_rails([loading("search")], render=False)
+            install(
+                "search_menu", "search",
+                lambda token: Rail("search", "Hledat", (token_card(token, "query"),), status="content"),
+            )
+            expected_titles["search"] = "new:search"
+            self.assertTrue(window._begin_nocturne_read(
+                "webshare_search", ("search_menu", "Hledat"), (0,),
+            ))
+        elif screen == "files":
+            window.search_query = "Duna"
+            window.search_offset = 20
+            window.search_category = "videos"
+            window.search_sort = "recent"
+            window._reset_rails([loading("files")], render=False)
+            install(
+                "webshare_search", "files",
+                lambda token: SearchResult((token_card(token, "file"),), 1, 0, 500),
+            )
+            expected_titles["files"] = "new:files"
+            self.assertTrue(window._begin_nocturne_read(
+                "webshare_search", ("Duna", 20, "videos", "recent", "Duna"), (0,),
+            ))
+        elif screen in ("queue", "history"):
+            window._reset_rails([loading(screen)], render=False)
+            install(
+                "webshare_collection", screen,
+                lambda token: Rail(screen, screen, (token_card(token, "file"),), status="content"),
+            )
+            expected_titles[screen] = "new:" + screen
+            self.assertTrue(window._begin_nocturne_read(
+                "webshare_collection", (screen, window._queue_epoch, screen), (0,),
+            ))
+        elif screen in ("seasons", "episodes"):
+            window._reset_rails([loading(screen)], render=False)
+            media = "season" if screen == "seasons" else "episode"
+            method = "open_" + screen
+            install(
+                method, screen,
+                lambda token: (token_card(token, media),),
+            )
+            expected_titles[screen] = "new:" + screen
+            source = (3, "Series") if screen == "seasons" else (3, 1, "Series")
+            self.assertTrue(window._begin_nocturne_read(screen, source, (0,)))
+        else:
+            raise AssertionError("unhandled Settings screen " + screen)
+
+        self.assertTrue(
+            self.providers.provider_entered.wait(2),
+            "current-screen provider did not enter its blocked read",
+        )
+        window.setFocusId(2001)
+        old_intent = window._nocturne_active_intent
+        applied = []
+        apply_outcome = window._apply_nocturne_outcome
+
+        def record_application(outcome):
+            applied_result = apply_outcome(outcome)
+            if applied_result:
+                applied.append(outcome.intent)
+            return applied_result
+
+        window._apply_nocturne_outcome = record_application
+        return old_intent, applied, attempts, expected_calls, expected_titles
+
+    def finish_settings_read(self):
+        restart = self.window._restart_invalidated_screen_reads
+        self.settings_restart_counts = []
+
+        def measured_restart():
+            count = restart()
+            self.settings_restart_counts.append(count)
+            return count
+
+        self.window._restart_invalidated_screen_reads = measured_restart
+        before = self.window._nocturne_sequence
+        self.window._open_settings()
+        replacements = self.window._nocturne_sequence - before
+        if replacements:
+            self.providers.release.set()
+            self.drain()
+        return replacements
+
+    def assert_settings_read_replaced(self, state, replacements):
+        old_intent, applied, attempts, expected_calls, expected_titles = state
+        self.assertEqual(replacements, 1)
+        self.assertEqual(self.settings_restart_counts, [1])
+        self.assertEqual(attempts, expected_calls)
+        self.assertNotIn(old_intent, applied)
+        self.assertEqual(self.window.getFocusId(), 2001)
+        for key, title in expected_titles.items():
+            rail = next(rail for rail in self.window.controller.rails if rail.key == key)
+            self.assertNotEqual(rail.status, "loading")
+            self.assertNotEqual(rail.status, "error")
+            self.assertEqual(rail.cards[0].title, title)
+
+    def test_settings_resume_restarts_each_current_screen_read(self):
+        for screen in (
+            "home", "movies", "shows", "watchlist", "search", "files",
+            "queue", "history", "seasons", "episodes",
+        ):
+            with self.subTest(screen=screen):
+                self.setUp()
+                try:
+                    state = self.prepare_settings_read(screen)
+                    replacements = self.finish_settings_read()
+                    self.assertEqual(self.window.screen, screen)
+                    self.assert_settings_read_replaced(state, replacements)
+                    if screen in ("home", "movies", "shows"):
+                        independent = next(
+                            key for key in state[3] if key.startswith("independent:")
+                        )
+                        self.assertEqual(state[2][independent], 1)
+                finally:
+                    self.finish()
+
+    def test_settings_reentrant_callback_does_not_duplicate_restart(self):
+        addon = Addon()
+        state = self.prepare_settings_read("movies", addon=addon)
+        native_open = addon.openSettings
+        reentered = [False]
+
+        def open_settings():
+            native_open()
+            if not reentered[0]:
+                reentered[0] = True
+                self.window._open_settings()
+
+        addon.openSettings = open_settings
+        replacements = self.finish_settings_read()
+
+        self.assertTrue(reentered[0])
+        self.assertEqual(self.window.screen, "movies")
+        self.assert_settings_read_replaced(state, replacements)
 
     def test_home_returns_with_loading_and_renders_one_group_only_after_owner_drain(self):
         window = self.make_window()
