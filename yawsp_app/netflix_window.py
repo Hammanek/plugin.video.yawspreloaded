@@ -1465,11 +1465,14 @@ def create_window(
             display_indices = self._display_rail_indices()
             if next_target[0] in display_indices:
                 self._synchronize_rail_slots(start=display_indices.index(next_target[0]))
-            self._grid_offset = scroll_to_target(
-                self._grid_document, next_target[0], next_target[1], self._grid_offset,
-                self._grid_renderer.viewport_top, self._grid_renderer.viewport_bottom,
-                self._grid_renderer.bottom_margin,
-            )
+            if direction == 3 and next_target == (0, 0):
+                self._grid_offset = 0
+            else:
+                self._grid_offset = scroll_to_target(
+                    self._grid_document, next_target[0], next_target[1], self._grid_offset,
+                    self._grid_renderer.viewport_top, self._grid_renderer.viewport_bottom,
+                    self._grid_renderer.bottom_margin,
+                )
             self._render_rail_controls()
             next_control = self._grid_control_for_target(*next_target)
             if next_control is not None:
@@ -2306,6 +2309,12 @@ def create_window(
                     and self.getFocusId() in range(1005, 1012)
                     and self._grid_renderer.slot_target(active_rail) is not None
                 )
+                if (
+                    fallback and self.screen != "detail"
+                    and (self.controller.section_index, self.controller.card_index) == (0, 0)
+                ):
+                    self.setFocusId(self._active_navigation())
+                    return
                 rail_control = active_rail if fallback else self.getFocusId()
                 if self._step_rail(rail_control, action_id):
                     if fallback:

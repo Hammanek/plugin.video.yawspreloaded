@@ -981,6 +981,34 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertNotIn("resolved.mkv", public_history)
         self.assertNotIn("Cookie", public_history)
 
+    def test_return_to_first_file_reveals_hero_and_up_reaches_navigation(self):
+        self.providers.files = tuple(
+            file_card("file-{0}".format(index), "Film {0}.mkv".format(index))
+            for index in range(100)
+        )
+        self.open_search()
+        self.providers.runtime.answer = "matrix"
+        self.window.onClick(5001)
+        for unused in range(12):
+            self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertGreater(self.window._grid_offset, 0)
+
+        for unused in range(30):
+            if (self.window.controller.section_index, self.window.controller.card_index) == (0, 0):
+                break
+            self.window.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 0))
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertTrue(self.window.getControl(1002).visible)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.assertTrue(self.window.getControl(1002).visible)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertIn(self.window.getFocusId(), range(2001, 2009))
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertTrue(self.window.getControl(1002).visible)
+
     def test_file_list_paging_restores_identity_without_cross_slot_activation(self):
         self.providers.following = 500
         self.providers.files = tuple(
