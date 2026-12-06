@@ -1953,3 +1953,205 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(calls, ["drain"])
         self.assertEqual(real.getFocusId(), 1005)
         self.assertIn(real.getFocusId(), real._visible_actions)
+
+    def test_enter_on_file_loading_does_not_open_dialog_or_start_search(self):
+        import threading
+
+        self.open_search()
+        self.providers.runtime.answer = "matrix"
+        real = self.window._window
+        started = threading.Event()
+        second_started = threading.Event()
+        release = threading.Event()
+        searches = []
+
+        def blocked(what, offset=0, category=None, sort=None):
+            searches.append((what, offset, category, sort))
+            started.set()
+            if len(searches) == 2:
+                second_started.set()
+            if not release.wait(2):
+                raise AssertionError("pending file search was not released")
+            return SearchResult(self.providers.files, len(self.providers.files), None, None)
+
+        self.providers.webshare_search = blocked
+        workers_before = set(real._operation_coordinator.workers)
+        try:
+            real.onClick(real.getFocusId())
+            self.assertTrue(started.wait(2))
+            initial_workers = set(real._operation_coordinator.workers) - workers_before
+            self.assertEqual(len(initial_workers), 1)
+            self.assertEqual(real.controller.rails[0].status, "loading")
+
+            ask_before = list(self.providers.runtime.ask_calls)
+            real.setFocusId(real._grid_control_for_target(0, 0))
+            real._remote_router.cancel_select_echo()
+            real.onAction(mock.Mock(getId=lambda: 7))
+
+            current_workers = set(real._operation_coordinator.workers) - workers_before
+            if len(current_workers) > 1:
+                self.assertTrue(second_started.wait(2))
+            self.assertEqual(len(current_workers), 1)
+            self.assertEqual(searches, [("matrix", 0, None, None)])
+            self.assertEqual(self.providers.playback_calls, [])
+        finally:
+            release.set()
+            OwnerDrainedWindow.drain(real)
+        self.assertEqual(self.providers.runtime.ask_calls, ask_before)
+
+    def test_search_menu_error_has_working_retry_and_live_utility_cards(self):
+        original_menu = self.providers.search_menu
+        failing = [True]
+        attempts = []
+
+        def search_menu():
+            attempts.append("search")
+            if failing[0]:
+                raise WebshareError("offline search menu")
+            return original_menu()
+
+        self.providers.search_menu = search_menu
+        self.open_search()
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+
+        utility_section, utility_index = next(
+            (section, index)
+            for section, rail in enumerate(self.window.controller.rails)
+            for index, card in enumerate(rail.cards)
+            if card.media == "queue"
+        )
+        utility_control = self.window._grid_control_for_target(utility_section, utility_index)
+        self.window.onClick(utility_control)
+        self.assertEqual(self.window.screen, "queue")
+
+        self.window.onClick(2005)
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+        retry_control = self.window._grid_control_for_target(0, 0)
+        command = self.window._remote_router.route_grid_activation(
+            retry_control, self.window._presentation_route_state(retry_control),
+        )
+        self.assertEqual(command.kind, "RETRY")
+        failing[0] = False
+        self.window.onClick(retry_control)
+
+        self.assertEqual(self.window.screen, "search")
+        self.assertEqual(self.window.controller.rails[0].status, "content")
+        self.assertIn("new_query", {card.media for card in self.window.controller.rails[0].cards})
+        utility_rail = next(rail for rail in self.window.controller.rails if rail.key == "search_utilities")
+        self.assertEqual(utility_rail.status, "content")
+        self.assertEqual({card.media for card in utility_rail.cards}, {"queue", "history", "settings"})
+        self.assertEqual(attempts, ["search", "search", "search"])
+
+    def test_retry_preserves_query_offset_category_sort_and_collection(self):
+        for source in ("files", "queue", "history"):
+            with self.subTest(source=source):
+                self.setUp()
+                self.window.doModal()
+                if source == "files":
+                    original = self.providers.webshare_search
+                    attempts = []
+
+                    def flaky(what, offset=0, category=None, sort=None):
+                        attempts.append((what, offset, category, sort))
+                        if len(attempts) == 1:
+                            raise WebshareError("offline query")
+                        return original(what, offset, category, sort)
+
+                    self.providers.webshare_search = flaky
+                    self.window.search_category = "videos"
+                    self.window.search_sort = "largest"
+                    self.window._show_webshare_results("Duna", offset=500)
+                else:
+                    original = self.providers.webshare_collection
+                    attempts = []
+
+                    def flaky_collection(kind):
+                        attempts.append(kind)
+                        if len(attempts) == 1:
+                            raise WebshareError("offline collection")
+                        return original(kind)
+
+                    self.providers.webshare_collection = flaky_collection
+                    self.window.onClick(2006 if source == "queue" else 2007)
+
+                retry_control = self.window._grid_control_for_target(0, 0)
+                command = self.window._remote_router.route_grid_activation(
+                    retry_control, self.window._presentation_route_state(retry_control),
+                )
+                self.assertEqual(command.kind, "RETRY")
+                self.window.onClick(retry_control)
+
+                expected = ("Duna", 500, "videos", "largest") if source == "files" else source
+                self.assertEqual(attempts, [expected, expected])
+                self.assertEqual(self.window.controller.rails[0].status, "content")
+                if source == "files":
+                    self.assertEqual(
+                        self.providers.searches[-1], ("Duna", 500, "videos", "largest"),
+                    )
+                else:
+                    self.assertEqual(self.providers.collection_calls, [source])
+
+    def test_retry_reloads_only_failed_rail_preserving_successful_rails(self):
+        original_preview = self.providers.read_watchlist_preview
+        preview_calls = []
+        failed = [False]
+
+        def preview(category):
+            preview_calls.append(category)
+            if category == "movies" and not failed[0]:
+                failed[0] = True
+                return Rail("watchlist_movies", "Moje filmy", status="error", error="Chyba")
+            return original_preview(category)
+
+        self.providers.read_watchlist_preview = preview
+        self.window.doModal()
+        self.assertEqual(self.window.controller.rails[0].status, "error")
+        successful_shows = self.window.controller.rails[1]
+        successful_popular = self.window.controller.rails[2]
+        discovery_before = [call for call in self.providers.calls if call[0] == "discover"]
+        preview_calls.clear()
+
+        retry_control = self.window._grid_control_for_target(0, 0)
+        command = self.window._remote_router.route_grid_activation(
+            retry_control, self.window._presentation_route_state(retry_control),
+        )
+        self.assertEqual(command.kind, "RETRY")
+        self.window.onClick(retry_control)
+
+        self.assertEqual(preview_calls, ["movies"])
+        self.assertEqual([call for call in self.providers.calls if call[0] == "discover"], discovery_before)
+        self.assertIs(self.window.controller.rails[1], successful_shows)
+        self.assertIs(self.window.controller.rails[2], successful_popular)
+        self.assertEqual(self.window.controller.rails[0].status, "cache")
+
+    def test_empty_query_and_empty_collection_follow_distinct_activation_roles(self):
+        real = self.window._window
+        real.initialized = True
+        real.screen = "files"
+        real._reset_rails([Rail("files", "No results", status="content")])
+        query_control = real._grid_control_for_target(0, 0)
+        real.setFocusId(query_control)
+        query_command = real._remote_router.route_grid_activation(
+            query_control, real._presentation_route_state(query_control),
+        )
+
+        self.assertEqual(query_command.kind, "EMPTY_QUERY")
+        self.providers.runtime.answer = None
+        real.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.runtime.ask_calls, [("", "Nové hledání")])
+        self.assertEqual(self.providers.searches, [])
+
+        real.screen = "queue"
+        real._reset_rails([Rail("queue", "Queue", status="content")])
+        empty_control = real._grid_control_for_target(0, 0)
+        real.setFocusId(empty_control)
+        empty_command = real._remote_router.route_grid_activation(
+            empty_control, real._presentation_route_state(empty_control),
+        )
+
+        self.assertEqual(empty_command.kind, "NOP")
+        asks_before = list(self.providers.runtime.ask_calls)
+        real.onAction(mock.Mock(getId=lambda: 7))
+        self.assertEqual(self.providers.runtime.ask_calls, asks_before)
+        self.assertEqual(self.providers.collection_calls, [])
+        self.assertEqual(real.controller.rails[0].status, "content")

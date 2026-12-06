@@ -10,6 +10,10 @@ ACTIVATE = "ACTIVATE"
 BACK = "BACK"
 SCROLL = "SCROLL"
 NOP = "NOP"
+LOADING = "LOADING"
+RETRY = "RETRY"
+EMPTY_QUERY = "EMPTY_QUERY"
+EMPTY_INERT = "EMPTY_INERT"
 
 _SELECT = 7
 _NOTIFICATION_FOCUS = 59999
@@ -378,6 +382,24 @@ class RemoteRouter:
         if target is not None:
             return self._grid_direction(state, target, direction)
         return RouteCommand(NOP)
+
+    @staticmethod
+    def grid_activation_role(state, control_id):
+        target = state.grid_targets.target(control_id)
+        if target is None:
+            return EMPTY_INERT
+        return {
+            "loading": LOADING,
+            "error": RETRY,
+            "empty-actionable": EMPTY_QUERY,
+            "empty-inert": EMPTY_INERT,
+        }.get(state.status_roles.get(target[0]), ACTIVATE)
+
+    def route_grid_activation(self, control_id, state):
+        role = self.grid_activation_role(state, control_id)
+        if role in (LOADING, EMPTY_INERT):
+            return RouteCommand(NOP)
+        return RouteCommand(role, state.grid_targets.target(control_id))
 
     def route_action(self, action_id, control_id, screen, epoch):
         if action_id == _SELECT:

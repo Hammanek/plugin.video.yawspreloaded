@@ -30,7 +30,7 @@ from yawsp_app.nocturne_operation_coordinator import (
     presentation_domain,
 )
 from yawsp_app.nocturne_remote_router import (
-    ACTIVATE, FOCUS, NOP, ActionRouteTargets, GridRouteTargets,
+    ACTIVATE, EMPTY_QUERY, FOCUS, NOP, RETRY, ActionRouteTargets, GridRouteTargets,
     NavigationRouteTargets, PresentationRouteState, RemoteRouter, VisibleGridPreference,
 )
 from yawsp_app.tmdb import TMDBError
@@ -205,6 +205,8 @@ def create_window(
             self._nocturne_active_intents = {}
             self._nocturne_active_intent = None
             self._nocturne_read_contexts = {}
+            self._read_restart_descriptors = {}
+            self._failed_read_rails = {}
             self._pending_action = None
             self._playback_snapshot = None
             self._private_playbacks = PrivatePlaybackHandoff()
@@ -329,6 +331,13 @@ def create_window(
                             )
                         popular = guarded(popular_read, "popular_movies", popular_title)
                         return Outcome(intent, previews + (popular,), tuple(handles))
+                    if intent.kind == "watchlist" and source[0] == "preview":
+                        category = source[1]
+                        rail = guarded(
+                            lambda: providers.read_watchlist_preview(category),
+                            "watchlist_" + category, source[2],
+                        )
+                        return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "watchlist" and source[0] == "media":
                         category = source[1]
                         preview = guarded(
@@ -359,7 +368,11 @@ def create_window(
                         return Outcome(intent, rails, tuple(handles))
                     if intent.kind in ("watchlist", "watchlist_refresh"):
                         category = source[1]
-                        rail = guarded(lambda: open_watchlist(category), "watchlist_" + category, source[2])
+                        manual = len(source) > 3 and source[3]
+                        rail = guarded(
+                            lambda: open_watchlist(category, manual),
+                            "watchlist_" + category, source[2],
+                        )
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "discovery":
                         rail = guarded(lambda: discovery(source[0], source[1]), source[0], source[2])
@@ -616,6 +629,10 @@ def create_window(
             if rail.status in ("error", "configuration") and not rail.error:
                 rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=labels.text(30402))
             self.controller.replace_rail(rail)
+            if rail.status == "error" and rail.key in self._read_restart_descriptors:
+                self._failed_read_rails[rail.key] = rail
+            else:
+                self._failed_read_rails.pop(rail.key, None)
             restored_identity = False
             if restore_previous and focused_target is not None and focused_target[0] == index and rail.cards:
                 position = next((
@@ -654,6 +671,29 @@ def create_window(
             coordinator = getattr(self, "_operation_coordinator", None)
             if coordinator is not None:
                 coordinator.retire_stale_reads()
+
+        def _scoped_restart_descriptor(self, kind, source_key, index):
+            if kind == "previews":
+                if index in (0, 1):
+                    category = "movies" if index == 0 else "shows"
+                    return (
+                        "watchlist", ("preview", category, source_key[4 + index]), (index,),
+                    )
+                return "discovery", ("popular_movies", 0, source_key[-1]), (index,)
+            if kind == "watchlist" and source_key[0] == "media":
+                if index == 0:
+                    return "watchlist", ("preview", source_key[1], source_key[2]), (index,)
+                return (
+                    "discovery", ("popular_" + source_key[1], 0, source_key[3]), (index,),
+                )
+            if kind in ("watchlist_open", "watchlist_open_manual"):
+                category = "movies" if index == 0 else "shows"
+                return (
+                    "watchlist_refresh",
+                    ("retry", category, source_key[2 + index], kind == "watchlist_open_manual"),
+                    (index,),
+                )
+            return kind, source_key, (index,)
 
         def _begin_nocturne_read(self, kind, source_key, indices, previous=None, original_focus=None):
             if self.closed:
@@ -695,7 +735,14 @@ def create_window(
             self._nocturne_read_contexts[intent.sequence] = context
             self._nocturne_active_intents[registration] = intent
             self._nocturne_active_intent = intent
+            if kind == "discovery":
+                self._discovery_retries[source_key[0]] = source_key[1]
             for index in indices:
+                rail = self.controller.rails[index]
+                self._read_restart_descriptors[rail.key] = self._scoped_restart_descriptor(
+                    kind, source_key, index,
+                )
+                self._failed_read_rails.pop(rail.key, None)
                 self._show_loading(index)
             context["focus_revision"] = self._user_focus_revision
             if self._operation_coordinator.start(intent):
@@ -1522,43 +1569,62 @@ def create_window(
             indices = self._display_rail_indices()
             return bool(indices) and target == (indices[0], 0)
 
+        def _fallback_restart_descriptor(self, rail, index):
+            indices = (index,)
+            if rail.key in _SOURCES:
+                return (
+                    "discovery",
+                    (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key)),
+                    indices,
+                )
+            if rail.key.startswith("watchlist_"):
+                category = rail.key.rsplit("_", 1)[1]
+                return "watchlist_refresh", ("retry", category, rail.title), indices
+            if rail.key == "search" and self.screen == "search":
+                return "webshare_search", ("search_menu", rail.title), indices
+            if rail.key == "files" and self.screen == "files":
+                return (
+                    "webshare_search",
+                    (
+                        self.search_query, self.search_offset,
+                        self.search_category, self.search_sort, rail.title,
+                    ),
+                    indices,
+                )
+            if rail.key in ("queue", "history") and self.screen == rail.key:
+                return (
+                    "webshare_collection", (rail.key, self._queue_epoch, rail.title), indices,
+                )
+            if rail.key == "seasons" and self._tmdb_operation is not None:
+                return "seasons", (self._tmdb_operation[1], rail.title), indices
+            if rail.key == "episodes" and self._tmdb_operation is not None:
+                return "episodes", tuple(self._tmdb_operation[1:]), indices
+            return None
+
         def _retry_or_focus(self, control_id):
             target = self._grid_renderer.slot_target(control_id)
-            if target is None:
+            if target is None or not 0 <= target[0] < len(self.controller.rails):
                 return None
-            index = target[0]
-            if not 0 <= index < len(self.controller.rails):
+            state = self._presentation_route_state(control_id)
+            command = self._remote_router.route_grid_activation(control_id, state)
+            if command.kind == NOP:
                 return None
-            rail = self.controller.rails[index]
-            retrying = rail.status == "error"
-            if retrying:
-                if rail.key in _SOURCES:
-                    generation = self._discovery_retries.get(rail.key, 0) + 1
-                    self._discovery_retries[rail.key] = generation
-                    self._begin_nocturne_read(
-                        "discovery", (rail.key, generation, labels.source(rail.key)), (index,),
-                    )
-                elif rail.key.startswith("watchlist_"):
-                    category = rail.key.rsplit("_", 1)[1]
-                    self._begin_nocturne_read(
-                        "watchlist_refresh", ("retry", category, rail.title), (index,),
-                    )
-                elif rail.key == "files" and self.screen == "files":
-                    self._begin_nocturne_read(
-                        "webshare_search",
-                        (self.search_query, self.search_offset, self.search_category, self.search_sort, rail.title),
-                        (index,),
-                    )
-                elif rail.key in ("queue", "history") and self.screen == rail.key:
-                    self._begin_nocturne_read(
-                        "webshare_collection", (rail.key, self._queue_epoch, rail.title), (index,),
-                    )
+            if command.kind == RETRY:
+                rail = self.controller.rails[target[0]]
+                descriptor = self._read_restart_descriptors.get(rail.key)
+                if self._failed_read_rails.get(rail.key) is not rail:
+                    descriptor = self._fallback_restart_descriptor(rail, target[0])
+                if descriptor is None:
+                    return None
+                kind, source_key, indices = descriptor
+                if kind == "discovery":
+                    generation = self._discovery_retries.get(source_key[0], source_key[1]) + 1
+                    self._discovery_retries[source_key[0]] = generation
+                    source_key = (source_key[0], generation, source_key[2])
+                self._begin_nocturne_read(kind, source_key, indices)
                 return None
-            if not rail.cards:
-                if self.screen == "files":
-                    self._ask_search()
-                elif index == 0 and self.screen == "watchlist":
-                    self._show_watchlist(manual_refresh=True)
+            if command.kind == EMPTY_QUERY:
+                self._ask_search()
                 return None
             self._sync_focus(control_id)
             return self.controller.hero
@@ -1983,6 +2049,13 @@ def create_window(
         def _read_error_rail(self, key, title):
             return Rail(key, title, status="error", error=labels.text(30402))
 
+        def _search_utility_rail(self, title):
+            utilities = [Card(
+                media=utility, media_id=0, title=labels.text(label_id),
+                original_title="", year=0, genres=(), rating=0.0, plot="", art={}, action="",
+            ) for utility, label_id in (("queue", 30202), ("history", 30203), ("settings", 30204))]
+            return Rail("search_utilities", title, tuple(utilities), status="content")
+
         def _finish_read_group(self, context, payload, count):
             intent = context["intent"]
             current_focus = self.getFocusId()
@@ -1995,8 +2068,8 @@ def create_window(
             )
             rails = []
             for index in range(count):
-                current = self.controller.rails[index]
                 if isinstance(payload, str):
+                    current = self.controller.rails[index]
                     rail = self._read_error_rail(current.key, current.title)
                 else:
                     rail = payload[index]
@@ -2059,7 +2132,7 @@ def create_window(
                 return True
             if kind in ("watchlist_refresh", "watchlist", "discovery"):
                 index = 0
-                if kind in ("discovery", "watchlist_refresh"):
+                if kind == "discovery" or kind == "watchlist_refresh" or source[0] == "preview":
                     expected_key = source[0] if kind == "discovery" else "watchlist_" + source[1]
                     index = next((
                         position for position, rail in enumerate(self.controller.rails)
@@ -2121,13 +2194,19 @@ def create_window(
                 return True
             if kind == "webshare_search" and source[0] == "search_menu":
                 rail = self._read_error_rail("search", source[1]) if isinstance(payload, str) else payload
-                utilities = [Card(
-                    media=utility, media_id=0, title=labels.text(label_id),
-                    original_title="", year=0, genres=(), rating=0.0, plot="", art={}, action="",
-                ) for utility, label_id in (("queue", 30202), ("history", 30203), ("settings", 30204))]
+                utilities = self._search_utility_rail(source[1])
+                separated = rail.status == "error" or any(
+                    current.key == utilities.key for current in self.controller.rails
+                )
+                if separated:
+                    self._finish_read_group(context, (rail, utilities), 2)
+                    return True
                 self._present_rail(
                     0,
-                    Rail(rail.key, source[1], rail.cards + tuple(utilities), status=rail.status, error=rail.error),
+                    Rail(
+                        rail.key, source[1], rail.cards + utilities.cards,
+                        status=rail.status, error=rail.error,
+                    ),
                     context["previous_focus"], context["preserve_slots"].get(0, False),
                     focus_revision=context["focus_revision"],
                     focused_target=context["focused_target"],
@@ -2404,8 +2483,6 @@ def create_window(
                 self._open_settings()
                 return
             if controlId in _GRID_CONTROL_IDS:
-                if self.screen in ("seasons", "episodes") and not self.controller.rails[0].cards:
-                    return
                 card = self._retry_or_focus(controlId)
                 if card is not None:
                     if card.media in ("queue", "history"):
