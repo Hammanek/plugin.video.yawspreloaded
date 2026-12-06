@@ -1,7 +1,7 @@
 # Nocturne Remote Router — návrh opravy ovládání
 
-**Datum:** 2026-12-06  
-**Výchozí commit:** `8ba4cef`  
+**Datum:** 2026-12-06
+**Výchozí commit:** `8ba4cef`
 **Stav:** návrh po read-only auditu; implementace ještě nebyla schválena
 
 ## 1. Záměr a důvod
@@ -75,9 +75,11 @@ Kodi action ID se přeloží na jednom místě. Page, wheel, Back a jiné samost
 
 Každý `CLICK` získá identitaci navázanou na původní ovládací prvek, prezentační epochu a obrazovku. Druhotné `SELECT` echo stejné nativní aktivace se spotřebuje jednou a už se nesmí aplikovat na nový fokus ani novou obrazovku.
 
+Repozitář neprokazuje, zda na podporovaných verzích Kodi dorazí SELECT echo po každém relevantním Clicku. Korelace proto nesmí čekat donekonečna. Použije krátké výchozí okno `250 ms` s injektovanými monotonickými hodinami; nevznikne žádný nový timer ani worker. Nejde o hodnotu doloženou nativním měřením, ale o laditelnou počáteční hodnotu, která se musí podrobit TV akceptaci. Nezávislý směrový vstup, Page, wheel, Back i nový Click korelaci okamžitě ukončí. `SELECT` po uplynutí okna je vždy nová uživatelská akce. Tím se zamezí trvale spolknutému OK, pokud echo nedorazí, a současně se potlačí okamžité echo.
+
 Neexistuje výjimka „deferred file activation“ ani výjimka podle původní obrazovky. Tím stejný vstup nemůže otevřít Frontu/Historii a zároveň spustit první soubor.
 
-Samostatný `SELECT` bez čekajícího echa aktivuje aktuální fokusovaný prvek. Tím zůstává zachováno první přímé přehrání file-row. Nový uživatelský vstup po Click → SELECT nikdy není potlačen. Testy musí oddělovat action-only uživatelské OK od modelovaného nativního páru Click → SELECT; nesmí jeden styl používat jako důkaz druhého.
+Samostatný `SELECT` bez čekajícího echa aktivuje aktuální fokusovaný prvek. Tím zůstává zachováno první přímé přehrání file-row. Nový uživatelský vstup po Click → SELECT nebo po uplynutí korelačního okna nikdy není potlačen. Testy musí oddělovat action-only uživatelské OK, explicitní nativní pár Click → SELECT i Click bez echo následovaný novým OK před/po expiraci; nesmí jeden styl používat jako důkaz druhého.
 
 ### 5.3 Fokusová kotva a vlastnictví výběru
 
@@ -116,7 +118,7 @@ Aktivní navigace je jednoznačná: Queue → `2006`, History → `2007`. Vyhled
 
 Loading status je inertní. Enter na něj neotevře dialog, nespustí hledání ani retry.
 
-Error status má právě jednu sémantiku: opakovat původní intent se stejným dotazem, offsetem, kategorií, řazením nebo kolekcí. Retry zahájí jeden nový intent; SELECT echo z jeho aktivace se nesmí promítnout do prvního načteného souboru.
+Error status má právě jednu sémantiku: opakovat čtení právě chybné řady se stejným dotazem, offsetem, kategorií, řazením, zdrojem nebo kolekcí. Retry nenačítá znovu úspěšné řady sdíleného původního intentu a nesmí přepsat jejich prezentaci. Pro dílčí retry se použije samostatný intent se stejnými parametry původního čtení dotčené řady; router mu zajistí nezávislou korelaci. Retry zahájí jeden nový intent; SELECT echo z jeho aktivace se nesmí promítnout do prvního načteného souboru.
 
 Chyba search menu se roz dělí na samostatnou error/retry sekci a samostatnou obsahovou sekci utility karet. Retry opět načte search menu. Utility karty zůstanou aktivní protože jejich sekce nemá error status; nebudou se aktivovat ani potlačovat podle stavu jiné sekce.
 
@@ -124,9 +126,9 @@ Prázdný content status není zaměňován s loading/error. Prázdné Webshare 
 
 ### 5.7 Nastavení a životní cyklus
 
-Otevření Settings zneplatní staré čtecí epochy, ale po návratu obnoví aktuální Queue/History novým načtením v aktuální epoše. Stav nesmí zůstat trvale `loading`. Obnova použije identitu předchozího výběru a poslední platný fokus, nikoli notifikační kontrolu.
+Otevření Settings zneplatní staré čtecí epochy, ale po návratu obnoví **všechna nedokončená nebo zneplatněná čtení právě zobrazené obrazovky** novými intenty v aktuální epoše. Platí to pro Queue/History i Home, Movies, Series, My List, Search, Webshare výsledky, sezóny a epizody. Žádná tato obrazovka nesmí zůstat trvale `loading`. Úspěšně dokončené řady se znovu nenačítají; výjimkou je sdílený povinný celek, který bez nového čtení nemůže poskytnout platnou obrazovku, a ten musí mít samostatný akceptační test. Obnova použije identitu předchozího výběru a poslední platný fokus, nikoli notifikační kontrolu.
 
-Pozdní výsledky starých epoch zůstanou zahozené. Nový intent vznikne jen jednou po návratu ze Settings.
+Pozdní výsledky starých epoch zůstanou zahozené. Každý potřebný nový intent vznikne jen jednou po návratu ze Settings. Router pro tento účel uchová restartovatelný popis pouze neukončených čtení aktuální obrazovky; nerestartuje již dokončenou prezentaci.
 
 ### 5.8 Feedback a shoda CTA s operací
 
@@ -140,7 +142,7 @@ Top-level otevření utility z horní navigace si ponechá existující pravidla
 
 ## 6. Povinné regresní akceptační scénáře
 
-Každý scénář nejprve selže proti stávajícímu kódu z relevantního důvodu; teprve potom se implementuje router/oprava.
+Každý regresní scénář odpovídající jednomu ze 14 auditních nálezů nejprve selže proti stávajícímu kódu z relevantního důvodu; teprve potom se implementuje router/oprava. Scénáře označené jako zachování existujícího správného chování musí před změnou projít a slouží jako guard proti nové regresi — pro ně se umělé fail-first neočekává.
 
 1. Prázdná/error Queue a History po skutečném `setFocusId(59999)` a drainu obnoví stabilní cíl; všechny šipky reagují.
 2. Failed direct playback po `59999` obnoví původní file-row/CTA a umožní retry.
@@ -153,7 +155,7 @@ Každý scénář nejprve selže proti stávajícímu kódu z relevantního dův
 9. Každý scroll vstup ukončí starý SELECT marker; první nový Enter otevře aktuální sezónu.
 10. Queue/History CTA Up vrátí `2006`/`2007`; aktivní barva odpovídá stejné položce.
 11. Show more z populárních filmů/seriálů vybere stejnou původní řadu.
-12. Queue/History otevřené během Settings se po návratu znovu načtou, nezůstanou loading a nový výsledek se uplatní.
+12. Všechny obrazovky s nedokončeným nebo Settings zneplatněným čtením se po návratu znovu načtou jen v potřebném rozsahu; Queue/History i Home, katalogy, My List, Search, Webshare, sezóny a epizody nezůstanou trvale loading a již úspěšné nezávislé řady se zbytečně nepřepíší.
 13. Queue po playback restore i Settings ukazuje „Odebrat z fronty“ a vykonaná operace je dequeue.
 14. `link_failure` oznámí chybu a zachová soubor/fokus pro retry.
 15. Back z utility otevřené utility kartou v Search obnoví Search a původní výběr.
@@ -165,7 +167,7 @@ Každý scénář nejprve selže proti stávajícímu kódu z relevantního dův
 
 Nativní double musí modelovat skutečný fokusový přechod na `59999`, nikoli pouze zavolat `onFocus(59999)`. Bude umožňovat manuální a opačné dokončení intentů bez automatického drainu mezi public operátory. Katalogové fixture dostanou více unikátních karet a případy prázdných prvních řad.
 
-Testy budou rozlišovat action-only událost a explicitní nativní pár Click → SELECT. Nebudou tvrdit, že jejich pořadí prokazuje konkrétní TV timing. Nativní limity se zapíší do akceptačního checklistu.
+Testy budou rozlišovat action-only událost, explicitní nativní pár Click → SELECT a chybějící echo před/po uplynutí korelačního okna. Nebudou tvrdit, že jejich pořadí nebo nastavených `250 ms` prokazuje konkrétní TV timing. Nativní limity se zapíší do akceptačního checklistu.
 
 Původní uživatelské dokumenty, staré ZIPy a nesouvisející untracked plány zůstanou netknuté.
 
@@ -190,6 +192,7 @@ Mocky neprokazují skutečné Kodi přesuny fokusu. Uživatel na TV ověří min
 - Search loading/error/retry bez duplicitního dialogu a nefunkčních karet;
 - Queue/History jedním OK bez automatického playbacku;
 - file-row prvním novým OK s jedním playbackem;
+- rychlé i pomalé Click-only/Click → SELECT varianty, včetně chybějícího echa a následného nového OK po korelačním oknu;
 - selhání linku se zpětnou vazbou a funkčními šipkami;
 - Settings během načítání a po návratu;
 - popisek fronty odpovídající reálné operaci;
