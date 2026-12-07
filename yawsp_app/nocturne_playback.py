@@ -109,8 +109,12 @@ def wait_for_playback_return(
             if wait_for_abort(wait_seconds):
                 with condition:
                     state = playback_transition(state, "abort")
-        if state.outcome == "restore" and restore_cause == "ended" and callable(wait_for_abort):
-            # Ended is delivered before Kodi has dismissed the fullscreen player.
+        if (
+            state.outcome == "restore"
+            and restore_cause in ("stopped", "ended")
+            and callable(wait_for_abort)
+        ):
+            # Stopped and Ended arrive before Kodi dismisses the fullscreen player.
             # One extra native pump lets its modal GUI teardown finish first.
             if wait_for_abort(0.5):
                 return "exit"

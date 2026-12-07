@@ -218,7 +218,7 @@ class PlaybackWaiterTests(unittest.TestCase):
             )
 
         self.assertEqual(outcome, "restore")
-        self.assertEqual(self.monitor.waits, [0.1])
+        self.assertEqual(self.monitor.waits, [0.1, 0.5])
 
         self.setUp()
         self.monitor = PumpMonitor(self)
@@ -241,7 +241,7 @@ class PlaybackWaiterTests(unittest.TestCase):
         )
         self.assertEqual(result, "restore")
 
-    def test_first_ended_cause_survives_later_callbacks_for_the_extra_pump(self):
+    def test_first_restore_cause_survives_later_callbacks_for_the_extra_pump(self):
         class SequencePumpMonitor(FakeMonitor):
             def __init__(self, outer, events, abort_on_extra=False):
                 super().__init__()
@@ -263,7 +263,7 @@ class PlaybackWaiterTests(unittest.TestCase):
 
         for events, expected_waits in (
             (("started", "ended", "stopped"), [0.1, 0.5]),
-            (("started", "stopped", "ended"), [0.1]),
+            (("started", "stopped", "ended"), [0.1, 0.5]),
             (("started", "ended", "error"), [0.1, 0.5]),
         ):
             with self.subTest(events=events):
@@ -276,16 +276,42 @@ class PlaybackWaiterTests(unittest.TestCase):
                 self.assertEqual(result, "restore")
                 self.assertEqual(self.monitor.waits, expected_waits)
 
-        self.setUp()
-        self.monitor = SequencePumpMonitor(
-            self, ("started", "ended"), abort_on_extra=True,
-        )
-        result = wait_for_playback_return(
-            "owned-destination", lambda destination, observer: None,
-            monitor_factory=self.factory,
-        )
-        self.assertEqual(result, "exit")
-        self.assertEqual(self.monitor.waits, [0.1, 0.5])
+        for terminal in ("stopped", "ended"):
+            with self.subTest(terminal=terminal, abort_on_extra=True):
+                self.setUp()
+                self.monitor = SequencePumpMonitor(
+                    self, ("started", terminal), abort_on_extra=True,
+                )
+                result = wait_for_playback_return(
+                    "owned-destination", lambda destination, observer: None,
+                    monitor_factory=self.factory,
+                )
+                self.assertEqual(result, "exit")
+                self.assertEqual(self.monitor.waits, [0.1, 0.5])
+
+    def test_native_teardown_pump_is_not_used_for_silent_error_or_abort(self):
+        class ControlMonitor(FakeMonitor):
+            def __init__(self):
+                super().__init__()
+                self.waits = []
+
+            def waitForAbort(self, seconds):
+                self.waits.append(seconds)
+                return False
+
+        for events in (
+            (), ("stopped",), ("error",), ("abort",),
+            ("started", "error"), ("started", "abort"),
+        ):
+            with self.subTest(events=events):
+                self.setUp()
+                self.monitor = ControlMonitor()
+                result = wait_for_playback_return(
+                    "owned-destination", self.start(events),
+                    monitor_factory=self.factory, start_timeout=0.0,
+                )
+                self.assertEqual(result, "exit")
+                self.assertEqual(self.monitor.waits, [])
 
     def test_monitor_registration_precedes_playback_and_no_worker_or_timer_is_created(self):
         with mock.patch("yawsp_app.nocturne_playback.threading.Thread") as thread, mock.patch(
