@@ -2568,10 +2568,12 @@ def create_window(
             if self.closed:
                 return
             action_id = action.getId()
-            self._user_focus_revision += 1
             command = self._remote_router.route_action(
                 action_id, self.getFocusId(), self.screen, self._grid_presentation,
             )
+            if action_id == 7 and command.kind == NOP:
+                return
+            self._user_focus_revision += 1
             if command.kind == ACTIVATE:
                 self._activate_control(command.target, correlate_click=False)
                 return

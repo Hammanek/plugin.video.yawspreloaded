@@ -3057,8 +3057,13 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                 )
 
     def test_show_more_duplicate_identity_survives_both_reverse_completion_orders(self):
-        for order in (("non_preferred", "preferred"), ("preferred", "non_preferred")):
-            with self.subTest(completion_order=order):
+        for select_echo, order in (
+            (False, ("non_preferred", "preferred")),
+            (False, ("preferred", "non_preferred")),
+            (True, ("non_preferred", "preferred")),
+            (True, ("preferred", "non_preferred")),
+        ):
+            with self.subTest(completion_order=order, select_echo=select_echo):
                 self._replace_window()
                 real = self.real
                 real.initialized = True
@@ -3108,7 +3113,34 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                         arrived[role] = outcome.payload_or_symbolic_failure
 
                 real._nocturne_outcome_handler = remember_outcome
+
+                def restore_more_programmatically():
+                    real._notification_focus_restore = more
+                    try:
+                        real.setFocusId(more)
+                    finally:
+                        real._notification_focus_restore = None
+
+                if select_echo:
+                    original_reset = real._reset_rails
+                    original_begin = real._begin_nocturne_read
+
+                    def reset_with_stable_more(*args, **kwargs):
+                        result = original_reset(*args, **kwargs)
+                        restore_more_programmatically()
+                        return result
+
+                    def begin_read_with_stable_more(*args, **kwargs):
+                        began = original_begin(*args, **kwargs)
+                        if began:
+                            restore_more_programmatically()
+                        return began
+
+                    real._reset_rails = reset_with_stable_more
+                    real._begin_nocturne_read = begin_read_with_stable_more
                 real.onClick(more)
+                if select_echo:
+                    restore_more_programmatically()
                 sequences = {
                     source_roles[context["intent"].source_key[0]]: sequence
                     for sequence, context in real._nocturne_read_contexts.items()
@@ -3120,6 +3152,9 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                     int(worker.name.rsplit("-", 1)[1]): worker
                     for worker in real._operation_coordinator.workers
                 }
+                if select_echo:
+                    self.assertEqual(real.getFocusId(), more)
+                    real.onAction(self._native_action(7))
                 expected = None
 
                 def assert_preferred():
