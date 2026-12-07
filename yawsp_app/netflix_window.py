@@ -1124,7 +1124,10 @@ def create_window(
             self.search_offset = offset
             self.screen = "files"
             self.detail_card = None
-            title = self.search_query or labels.text(30201)
+            if self.search_query == BROWSING_SENTINEL:
+                title = labels.text(30209 if self.search_sort == "largest" else 30208)
+            else:
+                title = self.search_query or labels.text(30201)
             self._reset_rails([Rail("files", title, status="loading")])
             self._begin_nocturne_read(
                 "webshare_search",

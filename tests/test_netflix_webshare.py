@@ -241,6 +241,36 @@ class NetflixWebshareTests(NativeWindowTests):
         self.window.onClick(5001)
         self.assertEqual(self.providers.searches[-1], ("%#NONE#%", 0, None, "largest"))
 
+    def test_recent_and_largest_result_titles_are_localized_without_changing_provider_identity(self):
+        for position, sort, title in (
+            (2, "recent", "Nejnovější na Webshare"),
+            (3, "largest", "Největší na Webshare"),
+        ):
+            with self.subTest(sort=sort):
+                self.setUp()
+                addon = Addon()
+                get_localized = addon.getLocalizedString
+                addon.getLocalizedString = lambda string_id: {
+                    30208: "Nejnovější na Webshare",
+                    30209: "Největší na Webshare",
+                }.get(string_id, get_localized(string_id))
+                self.window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+                self.open_search()
+                self.window.getControl(5001).selectItem(position)
+                self.window.onClick(5001)
+                self.assertEqual(self.providers.searches[-1], ("%#NONE#%", 0, None, sort))
+                self.assertEqual(self.window.search_query, "%#NONE#%")
+                self.assertEqual(self.window.controller.rails[0].title, title)
+                self.assertEqual(self.window.getControl(5660).label, title)
+
+    def test_ordinary_largest_query_keeps_query_as_result_title(self):
+        self.window.doModal()
+        self.window.onClick(5001)
+        self.assertEqual(self.providers.searches[-1], ("Alpha", 0, None, "largest"))
+        self.assertEqual(self.window.search_query, "Alpha")
+        self.assertEqual(self.window.controller.rails[0].title, "Alpha")
+        self.assertEqual(self.window.getControl(5660).label, "Alpha")
+
     def test_webshare_loading_is_replaced_and_error_retry_preserves_the_query(self):
         states = []
         attempts = []
