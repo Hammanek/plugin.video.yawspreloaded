@@ -2371,6 +2371,264 @@ class NativeWindowTests(unittest.TestCase):
         self.assertTrue(self.window.closed)
 
 
+class OwnedPlaybackWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.providers = Providers()
+        self.providers.runtime.list_item = lambda label, path: ListItem(label=label, path=path)
+
+    def prepare_file_window(self, playback_starter=None):
+        self.provider_closer = mock.Mock()
+        with mock.patch(
+            "yawsp_app.netflix_bootstrap.build_netflix_environment",
+            return_value=(self.providers, self.provider_closer),
+        ):
+            window = create_window(
+                Addon(), gui=self.xbmcgui, playback_starter=playback_starter,
+            )
+        self.addCleanup(window.close_resources)
+        card = self.prepare_file_action(window, self.providers)
+        return window, card
+
+    @staticmethod
+    def prepare_file_action(window, providers):
+        from yawsp_app.nocturne_actions import ResolvedPlayback
+
+        providers.runtime.list_item = lambda label, path: ListItem(label=label, path=path)
+        providers.resolution_threads = []
+        window.initialized = True
+        window.screen = "files"
+        card = media_card(90, "Owned file", "file", BASE + "?action=play&ident=owned")
+        window._reset_rails([Rail("files", "Files", (card,), status="content")])
+        window.setFocusId(window._grid_control_for_target(0, 0))
+
+        def resolve(operation, media_id, original_title):
+            providers.resolution_threads.append(threading.current_thread())
+            return "success", ResolvedPlayback(
+                card.original_title, "https://media.invalid/owned.mkv",
+            )
+
+        providers.resolve_webshare_action = mock.Mock(side_effect=resolve)
+        return card
+
+    def assert_action_quiescent(self, window):
+        coordinator = window._operation_coordinator
+        self.assertEqual(coordinator.active_count, 0)
+        self.assertEqual(coordinator.pending_count, 0)
+        self.assertFalse(coordinator.has_inbound())
+        self.assertEqual(coordinator.workers, ())
+        self.assertIsNone(window._pending_action)
+        self.assertEqual(self.window_handoff_values(window), {})
+
+    def test_owned_playback_starts_once_on_gui_and_retains_initialized_owner(self):
+        gui_thread = threading.current_thread()
+        starter_calls = []
+
+        def starter(destination):
+            starter_calls.append((destination, threading.current_thread()))
+
+        window, card = self.prepare_file_window(playback_starter=starter)
+        original_context = (
+            window._operation_coordinator, window.controller, window.controller.rails,
+            window.controller.hero,
+        )
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertEqual((window.closed, window.destination), (False, None))
+        self.assertTrue(window.initialized)
+        self.assertEqual(window.closed_by_kodi, 0)
+        self.assertEqual(len(starter_calls), 1)
+        destination, starter_thread = starter_calls[0]
+        self.assertTrue(destination.succeeded)
+        self.assertEqual(destination.list_item.path, "https://media.invalid/owned.mkv")
+        self.assertIs(starter_thread, gui_thread)
+        self.assertEqual(
+            (window._operation_coordinator, window.controller, window.controller.rails, window.controller.hero),
+            original_context,
+        )
+        self.assertIs(window.controller.hero, card)
+        self.providers.resolve_webshare_action.assert_called_once_with(
+            "play", card.media_id, card.original_title,
+        )
+        self.assertEqual(len(self.providers.resolution_threads), 1)
+        self.assertIsNot(self.providers.resolution_threads[0], gui_thread)
+        self.provider_closer.assert_not_called()
+        self.assert_action_quiescent(window)
+        self.assertEqual(self.providers.calls, [])
+
+        window._close_once()
+        window.close_resources()
+        window.close_resources()
+        self.assertEqual(len(starter_calls), 1)
+        self.assertIsNone(window.destination)
+        self.provider_closer.assert_called_once_with()
+        self.assertTrue(window._resources_closed)
+        self.assertEqual(window._nocturne_lifecycle_state, "CLOSED")
+        self.assertTrue(window._private_playbacks._closed)
+        self.assert_action_quiescent(window)
+
+    def test_owned_playback_start_failure_notifies_without_deferred_replay_or_query(self):
+        starter = mock.Mock(side_effect=RuntimeError("private playback start detail"))
+        window, card = self.prepare_file_window(playback_starter=starter)
+        notifications = []
+        self.providers.runtime.notify = notifications.append
+        original_rails = window.controller.rails
+        original_coordinator = window._operation_coordinator
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        starter.assert_called_once()
+        self.assertEqual(notifications, ["30107"])
+        self.assertEqual((window.closed, window.destination), (False, None))
+        self.assertTrue(window.initialized)
+        self.assertEqual(window.closed_by_kodi, 0)
+        self.assertIs(window.controller.rails, original_rails)
+        self.assertIs(window.controller.hero, card)
+        self.assertIs(window._operation_coordinator, original_coordinator)
+        self.assertIsNone(window._playback_snapshot)
+        self.assertEqual(self.window_handoff_values(window), {})
+        self.providers.resolve_webshare_action.assert_called_once_with(
+            "play", card.media_id, card.original_title,
+        )
+        self.provider_closer.assert_not_called()
+        self.assert_action_quiescent(window)
+        self.assertEqual(self.providers.calls, [])
+
+        window._close_once()
+        window.close_resources()
+        window.close_resources()
+        starter.assert_called_once()
+        self.assertIsNone(window.destination)
+        self.provider_closer.assert_called_once_with()
+        self.assertEqual(window._nocturne_lifecycle_state, "CLOSED")
+        self.assertTrue(window._private_playbacks._closed)
+        self.assert_action_quiescent(window)
+
+    def test_create_window_rebinds_current_playback_starter(self):
+        gui_thread = threading.current_thread()
+        old_starter = mock.Mock()
+        window, unused_card = self.prepare_file_window(playback_starter=old_starter)
+        first_providers = self.providers
+        first_closer = self.provider_closer
+        first_coordinator = window._operation_coordinator
+        first_handoff = window._private_playbacks
+        window.close_resources()
+        first_closer.assert_called_once_with()
+        self.assertEqual(first_coordinator.lifecycle_state, "CLOSED")
+        self.assertEqual(first_coordinator.workers, ())
+        self.assertTrue(first_handoff._closed)
+
+        current_providers = Providers()
+        current_closer = mock.Mock()
+        current_calls = []
+
+        def current_starter(destination):
+            current_calls.append((destination, threading.current_thread()))
+
+        with mock.patch(
+            "yawsp_app.netflix_bootstrap.build_netflix_environment",
+            return_value=(current_providers, current_closer),
+        ):
+            rebound = create_window(
+                Addon(), gui=self.xbmcgui, retained_window=window._window,
+                playback_starter=current_starter,
+            )
+        current_card = self.prepare_file_action(rebound, current_providers)
+        current_coordinator = rebound._operation_coordinator
+        self.assertIs(rebound._window, window._window)
+        self.assertIs(rebound.providers, current_providers)
+        self.assertIsNot(current_coordinator, first_coordinator)
+        self.assertIs(current_coordinator.gui_thread, gui_thread)
+
+        rebound.onClick(rebound._grid_control_for_target(0, 0))
+
+        old_starter.assert_not_called()
+        first_providers.resolve_webshare_action.assert_not_called()
+        current_providers.resolve_webshare_action.assert_called_once_with(
+            "play", current_card.media_id, current_card.original_title,
+        )
+        self.assertEqual(len(current_calls), 1)
+        self.assertIs(current_calls[0][1], gui_thread)
+        self.assertTrue(current_calls[0][0].succeeded)
+        self.assertIsNot(current_providers.resolution_threads[0], gui_thread)
+        self.assertEqual(len(current_providers.resolution_threads), 1)
+        self.assertEqual((rebound.closed, rebound.destination), (False, None))
+        self.assertTrue(rebound.initialized)
+        self.assertIs(rebound._operation_coordinator, current_coordinator)
+        current_closer.assert_not_called()
+        first_closer.assert_called_once_with()
+        self.assert_action_quiescent(rebound)
+        self.assertEqual(current_providers.calls, [])
+
+        current_handoff = rebound._private_playbacks
+        rebound.close_resources()
+        current_closer.assert_called_once_with()
+        self.assertEqual(current_coordinator.lifecycle_state, "CLOSED")
+        self.assertEqual(current_coordinator.workers, ())
+        self.assertTrue(current_handoff._closed)
+        legacy_providers = Providers()
+        legacy_closer = mock.Mock()
+        with mock.patch(
+            "yawsp_app.netflix_bootstrap.build_netflix_environment",
+            return_value=(legacy_providers, legacy_closer),
+        ):
+            legacy = create_window(
+                Addon(), gui=self.xbmcgui, retained_window=window._window,
+            )
+        legacy_card = self.prepare_file_action(legacy, legacy_providers)
+
+        legacy.onClick(legacy._grid_control_for_target(0, 0))
+
+        old_starter.assert_not_called()
+        self.assertEqual(len(current_calls), 1)
+        legacy_providers.resolve_webshare_action.assert_called_once_with(
+            "play", legacy_card.media_id, legacy_card.original_title,
+        )
+        self.assertTrue(legacy.closed)
+        self.assertEqual(legacy.closed_by_kodi, 1)
+        self.assertTrue(legacy.destination.succeeded)
+        self.assertEqual(
+            legacy.destination.list_item.path, "https://media.invalid/owned.mkv",
+        )
+        self.assertIsNotNone(legacy._playback_snapshot)
+        self.assertIs(legacy.providers, legacy_providers)
+        legacy_closer.assert_not_called()
+        self.assert_action_quiescent(legacy)
+        self.assertEqual(legacy_providers.calls, [])
+
+        legacy.close_resources()
+        legacy.close_resources()
+        legacy_closer.assert_called_once_with()
+        first_closer.assert_called_once_with()
+        current_closer.assert_called_once_with()
+        self.assertTrue(legacy._private_playbacks._closed)
+        self.assert_action_quiescent(legacy)
+
+    def test_absent_owned_playback_starter_preserves_legacy_close_destination(self):
+        window, card = self.prepare_file_window()
+        self.assertIsNone(getattr(window, "_playback_starter", None))
+        invocation_snapshot = window.capture_presentation_snapshot()
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertTrue(window.closed)
+        self.assertEqual(window.closed_by_kodi, 1)
+        self.assertTrue(window.destination.succeeded)
+        self.assertEqual(
+            window.destination.list_item.path, "https://media.invalid/owned.mkv",
+        )
+        self.assertEqual(window._playback_snapshot.current, invocation_snapshot.current)
+        self.assertEqual(self.window_handoff_values(window), {})
+        self.providers.resolve_webshare_action.assert_called_once_with(
+            "play", card.media_id, card.original_title,
+        )
+
+    @staticmethod
+    def window_handoff_values(window):
+        return dict(window._private_playbacks._values)
+
+
 class DelayedProviders(Providers):
     """Real provider call signatures with an explicit test-owned readiness gate."""
 

@@ -88,7 +88,34 @@ class ActivationFenceTests(unittest.TestCase):
                 addon=self.addon, properties=self.properties, window_factory=None,
                 activation_id="a", lock_factory=self.lock, fontset_scope=Scope(),
             )
-        factory.assert_called_once_with(self.addon, layout_filename="NetflixFontsetHome.xml")
+        factory.assert_called_once_with(
+            self.addon, layout_filename="NetflixFontsetHome.xml",
+            playback_starter=netflix_home._start_owned_playback,
+        )
+
+    def test_custom_window_factory_does_not_receive_default_playback_starter(self):
+        class Scope:
+            layout_filename = "NetflixHome.xml"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        received = []
+
+        def factory(addon, **kwargs):
+            received.append(kwargs)
+            return type("Window", (), {"destination": None, "doModal": lambda self: None})()
+
+        netflix_home.run(
+            addon=self.addon, properties=self.properties, window_factory=factory,
+            activation_id="a", lock_factory=self.lock, fontset_scope=Scope(),
+        )
+
+        self.assertEqual(received, [{"layout_filename": "NetflixHome.xml"}])
+        self.assertNotIn("playback_starter", received[0])
 
     def test_existing_addon_only_window_factory_remains_compatible(self):
         class Scope:

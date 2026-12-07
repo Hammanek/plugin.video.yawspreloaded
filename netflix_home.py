@@ -70,6 +70,8 @@ def _create_window(factory, addon, scope, default_factory, snapshot=None, retain
     kwargs = {}
     if default_factory or _accepts_layout_filename(factory):
         kwargs["layout_filename"] = scope.layout_filename
+    if default_factory:
+        kwargs["playback_starter"] = _start_owned_playback
     if snapshot is not None and (
         default_factory or _accepts_keyword(factory, "presentation_snapshot")
     ):
