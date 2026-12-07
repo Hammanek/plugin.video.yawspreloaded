@@ -7,9 +7,9 @@
 
 ## Hranice důkazu
 
-Výsledky v této zprávě jsou **unit/mock verified**. Používají Python unit testy, skutečné produkční WindowXML/native-router adaptéry v testovacím harnessu, Kodi nativní dvojníky, kontrolované providery a injektované monotonické hodiny. Neověřuje se tak skutečná GPU/textura, nativní doručení vstupu ani vzdálená služba.
+Původní část této zprávy je **unit/mock verified**. Používá Python unit testy, skutečné produkční WindowXML/native-router adaptéry v testovacím harnessu, Kodi nativní dvojníky, kontrolované providery a injektované monotonické hodiny. Samo o sobě neověřuje GPU/texturu, nativní doručení vstupu ani vzdálenou službu.
 
-**Nebyl spuštěn žádný reálný Kodi, TV test, fyzický dálkový ovladač, síťový provider ani skutečné přehrávání pro tuto novou routerovou matici.** Starší nativní zprávy v `docs/verification/` dokumentují jiné historické stavy a nejsou důkazem aktuálního routeru.
+Před dodatečnou kontrolou platil historický stav: **Nebyl spuštěn žádný reálný Kodi, TV test, fyzický dálkový ovladač, síťový provider ani skutečné přehrávání pro tuto novou routerovou matici.** Dodatečná živá kontrola v Kodi 21.2 s reálným uživatelským profilem a daty je zaznamenána odděleně níže. Nebyl proveden TV test s fyzickým dálkovým ovladačem; vstup šel přes Windows do skutečného Kodi okna. Starší nativní zprávy v `docs/verification/` dokumentují jiné historické stavy a nejsou důkazem aktuálního routeru.
 
 Hodnota `0.250` sekundy je laditelný počáteční implementační parametr SELECT korelace. Hodnoty `0.249` a `0.250` v testech ověřují hranici `elapsed < 0.250` s fake clock; **nejde o měření Kodi**, skutečného Click → SELECT zpoždění ani univerzální potvrzení přítomnosti či pořadí echo události. Test `59999` je nativní focus double a drain kontrakt, ne důkaz skutečného Kodi fokusu. Úspěšný unit/mock výsledek proto neznamená dokončenou TV akceptaci.
 
@@ -116,6 +116,30 @@ Náhradní `plugin.video.yawspreloaded-2.3.3.zip` vznikl přes `scripts.verify_r
 - **Nový SHA-256:** `a555923c1f00027a03c0400003bd7745159e0c5e156964c811d37c1fcc1e6b64`
 - **Předchozí build `11788aa`:** SHA-256 `2bd851269d3e305b3de1cb0fd2c5a363937989eb642e03713bd3cb77b5213110`, velikost `300198` bajtů; je nahrazen a nesmí být prezentován jako finální archiv.
 - Archiv zůstává lokálním necommitovaným artefaktem; nevznikl tag, push ani publikace. Nativní TV checklist zůstává otevřený.
+
+## Živá kontrola 2026-12-07 — Kodi 21.2, reálný profil
+
+Původně instalovaná verze `2.3.0` byla zálohována a normálním Kodi ZIP postupem nahrazena kandidátem `2.3.3`. První živý průchod odhalil dvě chyby, které dosavadní mock nepokrýval:
+
+1. Po asynchronním obnovení se první karta nacházela při offsetu `363` a skrytém CTA. Router při Up vracel přímo `2001`. Regrese `test_first_card_up_reveals_hidden_hero_before_navigation` a `test_second_card_up_reveals_hidden_hero_before_navigation` prokázaly RED. Opravený průchod v Kodi zaznamenal `Right`: `(0,0) → (0,1)`, první `Up`: offset `363 → 0` a fokus `1005`, druhý `Up`: fokus `2001`.
+2. XML nativní `<onleft>/<onright>` provedlo změnu fokusu před `onAction()`, takže router přidal druhý krok. Měřená sekvence `2001 → 2002 → 2003 → 2004 → 2001 → 2002 → 2003 → 2004` po čtyřech Right skončila na `2004` místo `2005`. Kontrakt `test_navigation_and_cta_have_single_direction_owner_in_window_xml` prokázal RED. Po předání všech směrových vazeb navigace `2001–2008` a CTA `1005–1011` routeru živá sekvence čtyř Right prošla přesně `2001 → 2002 → 2003 → 2004 → 2005`. Rozšířená stejná XML regrese odstranila konkurenční směrové vazby i u More `5301–5306`; nezávislý čistý obrazovkový pokus bez trace však není zahrnut mezi jednoznačně doložené More → CTA výsledky.
+
+Další skutečně provedené kontroly bez destruktivních mutací:
+
+| Živá cesta | Naměřený výsledek |
+| --- | --- |
+| Hledat | jeden Enter otevřel Search; zrušení dialogu klávesou Escape neodeslalo nový dotaz |
+| Show More | `5605 → 5301`; jeden Enter otevřel rozšířený seznam bez autoplay a po dokončení obnovil konkrétní vybranou identitu a offset |
+| Uložené hledání | jedno otevření vrátíství Webshare; Click → SELECT echo po přechodu na `files` nespustilo druhé hledání |
+| File Enter | jeden `onClick(5800)` a jedno korelované SELECT; skutečný `CVideoPlayer` start; `OnPlayBackStopped` obnovilo původní Search/files se stejným prvním file-row |
+| CTA směry | `1005 → 1006 → 1007`, potom vlevo `1006 → 1005`, Down zpět na `5800`; žádný dvojitý krok |
+| Stránkování | PageDown přešel na index `4`, offset `630`; PageUp přešel na viditelný index `3`, offset `0` |
+
+Úplná sada proti runtime změnám měla v průběhu jeden nestabilní koordinační výsledek `0 != 1`; izolovaný test i následný opakovaný úplný běh prošly. To se nepoužívá jako důkaz příčiny flakiness a test nebyl odstraněn ani oslaben. Úplný běh s doplněným file-boundary scénářem: `Ran 1249 tests`, `OK (skipped=3)`. Následné rozšíření XML kontraktu o More bylo ověřeno focused sadou `Ran 412 tests`, `OK`; jeho úplný běh před vydáním je zapsán v závěrečném výstupu práce.
+
+Diagnostika `NOCTURNE_TRACE` byla pouze dočasná v nainstalovaném profilu, obsahovala ID, indexy a offsety, nikoli účty, tokeny nebo dotazy. Před finalizací byla nahrazena neinstrumentovaným runtime souborem shodným se zdrojem a původní `advancedsettings.xml` bylo bajtově obnoveno ze zálohy. Neproběhly mutace Watchlistu, odebrání z fronty/historie ani mazání uživatelských dat. Běžné přehrání však může podle Kodi/provider logiky zapsat standardní playback historii.
+
+Zbývá neověřené: fyzický dálkový ovladač/TV, natural-end playback, obě druhé XML varianty v běhu, obousměrné wraparound hraniční cesty, Click/SELECT časování fyzického zařízení, destruktivní operace a většina retry/Settings detailů. Původní archiv se SHA-256 `a555923c…e6b64` už po těchto opravách neodpovídá finálnímu zdroji a je nahrazen nově vydaným archivem uvedeným v uzávěrce práce.
 
 ## Otevřený nativní TV checklist
 

@@ -16,7 +16,7 @@ from yawsp_app.netflix_grid_view import NativeGridRenderer
 from yawsp_app import nocturne_action_layout as action_layout
 from yawsp_app.nocturne_grid import (
     BLOCK_GAP, CARD_ROW_HEIGHT, FILE_ROW_HEIGHT, build_grid_document, clamp_scroll,
-    page_scroll, scroll_to_target, visible_blocks,
+    move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
 from yawsp_app.nocturne_actions import ActionReceipt, PrivatePlaybackHandoff, ResolvedPlayback
 from yawsp_app.runtime import PlaybackResult
@@ -1644,6 +1644,15 @@ def create_window(
             )
 
         def _route_remote_direction(self, action_id):
+            selected = (self.controller.section_index, self.controller.card_index)
+            at_first_boundary = (
+                action_id == 3 and self._grid_offset > 0
+                and move_grid_target(self._current_grid_document(), selected[0], selected[1], "up") == selected
+                and self._is_first_grid_target((selected[0], 0))
+            )
+            if at_first_boundary:
+                self._grid_offset = 0
+                self._render_rail_controls()
             state = self._presentation_route_state()
             command = self._remote_router.route_direction(action_id, state)
             direction = {1: "left", 2: "right", 3: "up", 4: "down"}.get(action_id)

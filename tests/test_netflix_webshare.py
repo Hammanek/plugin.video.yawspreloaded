@@ -1289,6 +1289,25 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.destination.list_item.path, "https://cdn.invalid/resolved.mkv")
         self.assertEqual(len(self.providers.searches), search_count)
 
+    def test_first_file_at_hidden_hero_boundary_reveals_cta_before_navigation(self):
+        self.providers.files = tuple(
+            file_card("file-{0}".format(index), "Film {0}.mkv".format(index))
+            for index in range(100)
+        )
+        self.open_file()
+        self.window._grid_offset = 320
+        self.window._render_rail_controls()
+        self.window.setFocusId(5800)
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 0))
+        self.assertGreater(self.window._grid_offset, 0)
+        self.assertFalse(self.window._cta_fully_visible(1005))
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 2005)
+
     def test_return_to_first_file_reveals_hero_and_up_reaches_navigation(self):
         self.providers.files = tuple(
             file_card("file-{0}".format(index), "Film {0}.mkv".format(index))
@@ -1468,6 +1487,58 @@ class NetflixWebshareTests(NativeWindowTests):
         self.assertEqual(self.window.getFocusId(), 1005)
         self.window.onAction(mock.Mock(getId=lambda: 3))
         self.assertIn(self.window.getFocusId(), range(2001, 2009))
+
+    def test_first_card_up_reveals_hidden_hero_before_navigation(self):
+        self.window.doModal()
+        self.window._grid_offset = 320
+        self.window._render_rail_controls()
+        self.window.setFocusId(5600)
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 0))
+        self.assertGreater(self.window._grid_offset, 0)
+        self.assertTrue(self.window._grid_slot_fully_visible(5600))
+        self.assertFalse(self.window._cta_fully_visible(1005))
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertTrue(self.window.getControl(1002).visible)
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 2001)
+
+    def test_second_card_up_reveals_hidden_hero_before_navigation(self):
+        self.window.doModal()
+        self.window._grid_offset = 320
+        self.window._render_rail_controls()
+        self.window.setFocusId(5600)
+        self.window.onAction(mock.Mock(getId=lambda: 2))
+        self.assertEqual((self.window.controller.section_index, self.window.controller.card_index), (0, 1))
+        self.assertGreater(self.window._grid_offset, 0)
+        self.assertFalse(self.window._cta_fully_visible(1005))
+
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+
+        self.assertEqual(self.window._grid_offset, 0)
+        self.assertTrue(self.window.getControl(1002).visible)
+        self.assertEqual(self.window.getFocusId(), 1005)
+        self.window.onAction(mock.Mock(getId=lambda: 3))
+        self.assertEqual(self.window.getFocusId(), 2001)
+
+    def test_navigation_and_cta_have_single_direction_owner_in_window_xml(self):
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            path = Path(__file__).parents[1] / "resources/skins/default/720p" / filename
+            root = ET.parse(str(path)).getroot()
+            directed = {
+                int(control.attrib["id"])
+                for control in root.iter("control")
+                if any(child.tag in ("onleft", "onright", "onup", "ondown") for child in control)
+            }
+            self.assertFalse(directed.intersection(
+                set(range(2001, 2009)) | set(range(1005, 1012)) | set(range(5301, 5307))
+            ))
 
     def test_movie_detail_cta_up_also_reaches_top_navigation(self):
         self.window.doModal()
