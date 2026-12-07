@@ -203,3 +203,17 @@ Následující body byly **OPEN před dodatečnou akceptací**. Jejich aktuáln�
 ## Release rozhodnutí
 
 Softwarová GUI akceptace má výsledky uvedené v závěrce, ale tato zpráva stále nepovoluje tvrdit „nativně ověřeno na TV“, běžný vzdálený provider playback ani úspěch všech timing variant. Fyzická TV/remote akceptace a destruktivní operace nejsou součástí provedeného rozsahu. Tagování, push, publikace a main-profile nasazení jsou oddělená pozdější rozhodnutí; nezávislé Task 5/whole-branch reviews teprve následují.
+
+## Obnova runtime, finální ZIP a instalace
+
+Po obou native bězích byl Kodi běžně uzavřen a celý nainstalovaný addon byl obnoven z `task1-installed-runtime-before-instrumentation.zip`, nikoli pouze z posledního diffu. Původní archiv: 101 members / 98 files, SHA-256 `46da661230387b0f669e886d15623d65f008dfb5ce125ace28b7fc1d413b76f1`. Všech 98 souborů se po obnově bajtově shodovalo se snapshotem a všech 42 Python souborů prošlo `compile()`. Manifest: `task5-pristine-restore-manifest.json`, SHA-256 `6528f38e5014da56750367bd1407b5513cd2d1d6fcf0a60bf4782b8945b88dd1`. Původní `advancedsettings.xml` má stále SHA-256 `1ee0fb225d625a37da28dc903817f16310ac43ca5bfc1961b28c6b013574bd45`. Z `kodi.log` a `kodi.old.log` bylo odstraněno pouze 232 + 378 řádků se schématy `NOCTURNE_`; ostatní logy, uživatelská data i evidence zůstaly zachované.
+
+Z dokumentačního closeout commitu `383183510475f9f762d49ae79297dc5f9ce366b0` vznikl přes `scripts.verify_release.verify_release` fresh archiv `plugin.video.yawspreloaded-2.3.3.zip`. Následný closeout commit doplňuje pouze tyto výsledky/plan a nemění 60 runtime bajtů. Finální vlastnosti archivu:
+
+- verze `2.3.3`, `plugin.video.yawspreloaded/` jako jediný addon root, **60 runtime members**;
+- **300852 bajtů**, SHA-256 **`836a8fc03faad94541e19efc5878056de9b47e1c5d4343549472aa8924982121`**;
+- CRC, unikátní safe regular-file members, vyloučení testů/docs/.superpowers/pyc/credentials a všech 60 bajtových shod proti HEAD: **PASS**;
+- první CRLF kandidát byl při nezávislé kontrole zamítnut a přesunut do externí zálohy. Runtime text byl pro build normalizován na přesné HEAD blob bajty bez produkčního diffu; finální archiv použitý níže již prošel úplnou kontrolou;
+- předchozí neznámý lokální ZIP (301311 bajtů, SHA-256 `6faa29a89c62f7197104fffa2db80f60c8d76a8a30c664e15237cf31a9233472`) nebyl smazán, ale přesunut do schválené externí zálohy.
+
+Přesný ověřený ZIP byl zkopírován s identickým SHA-256 do `C:\Users\jkrat\plugin.video.yawspreloaded-2.3.3.zip` a nainstalován běžným viditelným **Doplňky → Instalovat ze souboru zip** postupem; Kodi ve fresh PID `20148` oznámil aktualizaci doplňku. Nezávislé porovnání po instalaci našlo **60/60 přesně shodných runtime souborů** proti ZIP i HEAD, `normalized_text_line_endings_only=[]`, žádný diagnostic/fault/fixture marker a jen vyloučené generované `__pycache__` soubory navíc. Přesné manifesty a jejich SHA-256 jsou v externím `task5-archive-3831835.json` (`f3bbaf5b659555b03e9191cbc0ecc69a38024ea39ba81e339ee9dc7ac8a32e4b`) a `task5-installed-3831835.json` (`c161694c705b4d535f820d15ce66d07f9899dde86e270fed23a552de84fbaba6`). Kodi byl po instalaci/quiescence běžně uzavřen. Nebyl spuštěn merge, push, tag, PR ani publikace.
