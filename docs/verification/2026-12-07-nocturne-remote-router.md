@@ -2,7 +2,7 @@
 
 - **Datum:** 2026-12-07
 - **Připravovaná verze:** `2.3.3`
-- **Schválený produkční základ:** `8c90725dc8347734e6988069f9f7a5fd89a490bc`
+- **Schválený produkční základ:** `5ed56542850e5cf1e439d500283ca03a5c2c265f`; finální celkový source HEAD zahrnuje i oddělený dokumentační commit
 - **Rozsah:** centrální remote router, WindowXML prezentace, retry/Settings, playback/mutace a deterministická navigační matice
 
 ## Hranice důkazu
@@ -22,7 +22,7 @@ Hodnota `0.250` sekundy je laditelný počáteční implementační parametr SEL
 | Dlouhá cesta všemi obrazovkami | Reálné WindowXML/native-router cesty přes Home, Movies, Series, Watchlist, Search, Queue, History, detail, seasons, episodes a files. Seeded arrows, OK, Back, Page `5`/`6`, wheel `104`/`105` a notification `59999`; neúplná poslední řada s 19 soubory; bounded 400-input journey. Kontroly viditelného stabilního fokusu, shody grid target/selected/hero, unikátních bounded slotů, exact Back cest, absence duplicitních query/play/mutací a exact playback presentation snapshotu. | `test_seeded_full_navigation_and_terminal_action_matrix`: PASS |
 | Loading/error/empty/partial | Řízené pending reads pro files, Queue a History; SELECT během loading a sentinel drain bez duplicitní operace; error retry stejného Queue/History zdroje; prázdné Queue/History inertní a prázdné files s jedním **Nové hledání** bez dotazu; partial rails; bounded provider wait/join 2 s. | `test_loading_error_empty_and_partial_activation_matrix`: PASS |
 | SELECT absence/early/late | 21 případů: sedm top-level destinací × chybějící SELECT, early `0.249`, late `0.250`; skutečný `onClick` a injektované `RemoteRouter` hodiny. Absence/early nemění novou destinaci, late vykoná právě jednu zamýšlenou akci včetně query nebo resolved file playbacku. | `test_fake_clock_native_absence_early_and_late_select_matrix`: PASS |
-| Show More a duplicitní identita | Preferovaná `top_rated_movies` versus duplicitní `movie:42` v `popular_movies`; obě opačná pořadí dokončení, následně plain Click i Click → SELECT. Kontrola preferované řady, delivered replacement objektu/indexu, hero, slot labelu a viditelného grid/More fokusu po obou dokončeních. | Po opravách `test_show_more_duplicate_identity_survives_both_reverse_completion_orders`: PASS; čtyři kombinace plain/echo × completion order |
+| Show More a duplicitní identita | Preferovaná `top_rated_movies` versus duplicitní `movie:42` v `popular_movies`; obě opačná pořadí dokončení, následně plain Click i Click → SELECT. Ve všech čtyřech kombinacích následuje veřejný `onAction(9999)` se stabilním More fokusem; neznámá NOP akce nesmí změnit `_user_focus_revision`, fokus, preferovanou řadu ani původní kartu. Kontrola preferované řady, delivered replacement objektu/indexu, hero, slot labelu a viditelného grid/More fokusu po obou dokončeních. | Po opravách `test_show_more_duplicate_identity_survives_both_reverse_completion_orders`: PASS; čtyři kombinace plain/echo × completion order, každá s veřejným unmapped-action NOP vstupem |
 | Novější off-grid fokus | Single read přes veřejný `onFocus()` a grouped Watchlist read přes `onClick(2004)`; novější top-nav `2002`, CTA `1005`, Watchlist nav `2004` a CTA `1008`; uvolnění workera a skutečný double `setFocusId(59999)`. | `test_single_read_preserves_newer_off_grid_focus_after_notification` a `test_grouped_read_preserves_newer_off_grid_focus_after_notification`: PASS; čtyři destinace |
 
 ### Další smluvní pokrytí ve focused/full sadě
@@ -46,6 +46,8 @@ Task 8A commit `5c4df47` záměrně zachoval dva Show More RED výsledky místo 
 3. residuální potlačené Click → SELECT echo měnící vlastnictví fokusu a invalidující pending Show More restore.
 
 První koordinovaná oprava je v `8812b33`; residuální SELECT ownership oprava je v `8c90725`. Podle `production-review-decision.md` byly opravy **nezávisle znovu reviewovány**, všechny nálezy vyhodnoceny **ADDRESSED**, bez nového Critical/Important breakage a produkční HEAD `8c90725dc8347734e6988069f9f7a5fd89a490bc` byl schválen pro Task 8B. Tato zpráva nepřidává žádný další native verification claim.
+
+Finální whole-branch review doplnil čtvrtý, oddělený ownership nález: `RemoteRouter.route_action()` vrací NOP pro neobsloužené non-SELECT akce, ale veřejný `onAction()` navyšoval `_user_focus_revision`. NOP se stabilním More fokusem tak mohl označit neexistující novější off-grid navigaci a zrušit pending Show More restore. Oprava `5ed56542850e5cf1e439d500283ca03a5c2c265f` nově přičítá ownership jen pro skutečnou aktivaci, scroll, Back, efektivní směrové routování a pointer scroll; skutečný `onFocus()` zůstává nezávislý. SELECT potlačení a `route_action()` korelační rušení se nemění; router test nově obsahuje i neznámou akci `9999` a potvrzuje, že nezávislý SELECT po ní již není potlačen.
 
 ## Úplný souhrn příkazů a výstupů z předaných reportů
 
@@ -95,6 +97,26 @@ Počet `1245` je o jeden vyšší než finálních `1244` produkční evidence, 
 
 Lokální `plugin.video.yawspreloaded-2.3.3.zip` se vytvoří až po commitu reviewed runtime/docs zdrojů přes `scripts.verify_release.verify_release`. Samostatná kontrola CRC, unikátních members, verze, HEAD bajtů, vyloučeného obsahu, runtime git-clean stavu, velikosti a SHA-256 se zapisuje do Task 8B reportu. ZIP se necommituje a nevzniká tag, push ani GitHub release.
 
+## Finální NOP oprava a náhradní archiv
+
+Finální produkční/test commit je `5ed56542850e5cf1e439d500283ca03a5c2c265f` (`fix(nocturne): ignore unhandled action focus ownership`). Dokumentace je commitnuta odděleně; přesný finální source HEAD a oba commity jsou v `.superpowers/sdd/nocturne-remote-router/final-nop-fix-report.md`.
+
+| Příkaz nebo kontrola | Finální výsledek |
+| --- | --- |
+| Show More metoda s veřejným `onAction(9999)` proti původní produkční implementaci z `11788aa` | RED: `Ran 1 test`, `FAILED (failures=4)`; všechny čtyři plain/echo × completion-order kombinace zvýšily revision z `1` na `2` |
+| stejná Show More metoda po opravě | GREEN: všechny čtyři kombinace zachovaly revision, More fokus, preferovanou řadu a původní identitu v obou dokončeních |
+| Show More + obě off-grid focused metody | `Ran 3 tests` — `OK` |
+| `tests.test_nocturne_remote_router tests.test_netflix_webshare tests.test_netflix_window -q` | `Ran 408 tests` — `OK` |
+| `python -B -m unittest tests.test_documentation tests.test_metadata tests.test_release_verification -q` po dokumentační změně | `Ran 45 tests` — `OK` |
+| `python -B -m unittest discover -s tests -q` po dokumentační změně | `Ran 1245 tests` — `OK (skipped=3)`; existující úmyslné failure-path diagnostiky nejsou failures/errors |
+| `git diff --check` | diff clean |
+
+Náhradní `plugin.video.yawspreloaded-2.3.3.zip` vznikl přes `scripts.verify_release.verify_release` z commitnutého finálního runtime zdroje. Verze je nadále `2.3.3`, archiv má `60` unikátních runtime members a velikost `300212` bajtů. CRC kontrola prošla a nezávislé porovnání potvrdilo každý bajt všech `60` souborů proti finálnímu HEAD, verzi v archived `addon.xml`, jediný addons root a žádné extra, testovací, dokumentační ani privátní soubory.
+
+- **Nový SHA-256:** `a555923c1f00027a03c0400003bd7745159e0c5e156964c811d37c1fcc1e6b64`
+- **Předchozí build `11788aa`:** SHA-256 `2bd851269d3e305b3de1cb0fd2c5a363937989eb642e03713bd3cb77b5213110`, velikost `300198` bajtů; je nahrazen a nesmí být prezentován jako finální archiv.
+- Archiv zůstává lokálním necommitovaným artefaktem; nevznikl tag, push ani publikace. Nativní TV checklist zůstává otevřený.
+
 ## Otevřený nativní TV checklist
 
 Každý bod zůstává **OPEN**, dokud jej uživatel neověří v cílovém Kodi s reálným dálkovým ovládáním a daty. Žádná položka není předvyplněná unit testem.
@@ -108,7 +130,7 @@ Každý bod zůstává **OPEN**, dokud jej uživatel neověří v cílovém Kodi
 - [ ] **Settings — všechny ostatní obrazovky:** Home, Movies, Series, My List, Search, files, seasons a episodes obnoví právě pending/invalidated reads; nezávisle úspěšné řady se zbytečně nenačítají a staré odpovědi novou prezentaci nepřepíší.
 - [ ] **Queue label/action:** v Queue, po Settings i po playback restore odpovídá **Odebrat z fronty** skutečné dequeue operaci; pouhý fokus nic nemutuje.
 - [ ] **Reverse completion:** Films/Series/My List/Search s opačným dokončením rails ponechají novější top-nav/CTA fokus, viditelný selection a shodný hero; žádný stale completion fokus neukradne.
-- [ ] **Show More identity:** **zobrazit vše ›** vybere původní popular/top-rated/watchlist řadu a původní kartu v obou možných async pořadích, včetně plain Click i Click → SELECT.
+- [ ] **Show More identity:** **zobrazit vše ›** vybere původní popular/top-rated/watchlist řadu a původní kartu v obou možných async pořadích, včetně plain Click i Click → SELECT; neznámá NOP akce bez pohybu fokusu nesmí zrušit pending restore a nezávislé SELECT-correlation rušení musí fungovat i na reálném Kodi.
 - [ ] **Page/scroll-select:** PageUp/PageDown a wheel ukončí starou SELECT korelaci; následný Enter otevře aktuální sezónu/kartu jednou a viditelný posuvník nevrátí neplatný fokus.
 - [ ] **playback restore:** Stop i natural Ended po skutečném startu obnoví původní obrazovku, detail/kartu/file-row, slot, grid offset i CTA bez autoplay; chyba/silent start neprovedou nežádoucí restore.
 - [ ] **Back:** detail → sezóna → epizoda → files, Search → utility i další top-level cesty obnoví správné vrstvy a původní výběr bez cyklu Search ↔ utility nebo nového zbytečného query.
