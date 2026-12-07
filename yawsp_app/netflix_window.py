@@ -2573,7 +2573,8 @@ def create_window(
             )
             if action_id == 7 and command.kind == NOP:
                 return
-            self._user_focus_revision += 1
+            if command.kind != NOP:
+                self._user_focus_revision += 1
             if command.kind == ACTIVATE:
                 self._activate_control(command.target, correlate_click=False)
                 return
@@ -2587,6 +2588,7 @@ def create_window(
                 action_id in (100, 106)
                 and (self.getFocusId() == 5703 or action_id == 106 and self._grid_dragging)
             ):
+                self._user_focus_revision += 1
                 self._scroll_grid_pointer(self._pointer_y(action))
                 return
             if action_id in (5, 6, 104, 105):
@@ -2613,6 +2615,7 @@ def create_window(
                 return
             if action_id in (1, 2, 3, 4):
                 if self._route_remote_direction(action_id):
+                    self._user_focus_revision += 1
                     return
                 self._sync_focus(self.getFocusId())
 

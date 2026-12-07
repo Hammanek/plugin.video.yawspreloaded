@@ -83,8 +83,8 @@ class RemoteRouterTests(unittest.TestCase):
             RouteCommand("ACTIVATE", 5800),
         )
 
-    def test_direction_back_pointer_and_new_click_cancel_pending_echo(self):
-        for action_id in (1, 2, 3, 4, 9, 10, 92, 100, 106):
+    def test_independent_actions_and_new_click_cancel_pending_echo(self):
+        for action_id in (1, 2, 3, 4, 9, 10, 92, 100, 106, 9999):
             with self.subTest(action_id=action_id):
                 router = RemoteRouter(FakeClock())
                 router.note_click(5600, "movies", 2)

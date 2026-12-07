@@ -3121,26 +3121,24 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                     finally:
                         real._notification_focus_restore = None
 
-                if select_echo:
-                    original_reset = real._reset_rails
-                    original_begin = real._begin_nocturne_read
+                original_reset = real._reset_rails
+                original_begin = real._begin_nocturne_read
 
-                    def reset_with_stable_more(*args, **kwargs):
-                        result = original_reset(*args, **kwargs)
-                        restore_more_programmatically()
-                        return result
-
-                    def begin_read_with_stable_more(*args, **kwargs):
-                        began = original_begin(*args, **kwargs)
-                        if began:
-                            restore_more_programmatically()
-                        return began
-
-                    real._reset_rails = reset_with_stable_more
-                    real._begin_nocturne_read = begin_read_with_stable_more
-                real.onClick(more)
-                if select_echo:
+                def reset_with_stable_more(*args, **kwargs):
+                    result = original_reset(*args, **kwargs)
                     restore_more_programmatically()
+                    return result
+
+                def begin_read_with_stable_more(*args, **kwargs):
+                    began = original_begin(*args, **kwargs)
+                    if began:
+                        restore_more_programmatically()
+                    return began
+
+                real._reset_rails = reset_with_stable_more
+                real._begin_nocturne_read = begin_read_with_stable_more
+                real.onClick(more)
+                restore_more_programmatically()
                 sequences = {
                     source_roles[context["intent"].source_key[0]]: sequence
                     for sequence, context in real._nocturne_read_contexts.items()
@@ -3155,6 +3153,10 @@ class DeterministicRemoteMatrixTests(unittest.TestCase):
                 if select_echo:
                     self.assertEqual(real.getFocusId(), more)
                     real.onAction(self._native_action(7))
+                focus_revision = real._user_focus_revision
+                real.onAction(self._native_action(9999))
+                self.assertEqual(real.getFocusId(), more)
+                self.assertEqual(real._user_focus_revision, focus_revision)
                 expected = None
 
                 def assert_preferred():
