@@ -144,14 +144,16 @@ def create_window(
 
     @_registered_native_window_type
     class NativeNetflixWindow(xbmcgui.WindowXML):
-        def __init__(
-            self, xml_filename, script_path, default_skin, default_res,
-            addon, providers, labels, close_resources, operation_coordinator,
-            notification_dispatcher, nocturne_outcome_handler, presentation_snapshot,
-        ):
+        def __init__(self, xml_filename, script_path, default_skin, default_res):
             super(NativeNetflixWindow, self).__init__(
                 xml_filename, script_path, default_skin, default_res
             )
+
+        def _bind_window_context(
+            self, xml_filename, addon, providers, labels, close_resources,
+            operation_coordinator, notification_dispatcher,
+            nocturne_outcome_handler, presentation_snapshot,
+        ):
             self._addon = addon
             self.providers = providers
             self._labels = labels
@@ -2788,11 +2790,15 @@ def create_window(
                 self._select_in_progress = False
 
     try:
-        return NativeNetflixWindow(
-            layout_filename, addon.getAddonInfo("path"), "default", "720p",
-            addon, providers, labels, close_resources, operation_coordinator,
-            notification_dispatcher, nocturne_outcome_handler, presentation_snapshot,
+        window = NativeNetflixWindow(
+            layout_filename, addon.getAddonInfo("path"), "default", "720p"
         )
+        window._bind_window_context(
+            layout_filename, addon, providers, labels, close_resources,
+            operation_coordinator, notification_dispatcher,
+            nocturne_outcome_handler, presentation_snapshot,
+        )
+        return window
     except Exception:
         if close_resources is not None:
             close_resources()

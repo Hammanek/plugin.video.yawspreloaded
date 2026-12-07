@@ -543,8 +543,11 @@ class PlaybackResumeTests(ActivationFenceTests):
             init_owners = []
             modal_count = 0
 
-            def __init__(self, *args):
-                super().__init__(*args)
+            def __new__(cls, xml_filename, script_path, default_skin, default_res):
+                return super().__new__(cls)
+
+            def __init__(self, xml_filename, script_path, default_skin, default_res):
+                super().__init__(xml_filename, script_path, default_skin, default_res)
                 type(self).bindings[type(self)] = self
                 type(self).instances.append(self)
 
@@ -577,11 +580,14 @@ class PlaybackResumeTests(ActivationFenceTests):
             "yawsp_app.netflix_bootstrap.build_netflix_environment",
             side_effect=build_environment,
         ), mock.patch.dict("sys.modules", {"xbmc": self.builtin, "xbmcgui": gui}):
-            result = netflix_home.run(
-                addon=NativeAddon(), properties=self.properties, window_factory=None,
-                activation_id="a", lock_factory=self.lock,
-                fontset_scope=self.scope, playback_waiter=waiter,
-            )
+            try:
+                result = netflix_home.run(
+                    addon=NativeAddon(), properties=self.properties, window_factory=None,
+                    activation_id="a", lock_factory=self.lock,
+                    fontset_scope=self.scope, playback_waiter=waiter,
+                )
+            except TypeError as error:
+                self.fail("native WindowXML construction rejected the owner candidate: {0}".format(error))
 
         self.assertEqual(result, destination)
         original, restored = NativeOwnerRegistry.instances
