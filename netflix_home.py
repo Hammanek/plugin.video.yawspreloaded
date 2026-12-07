@@ -66,7 +66,7 @@ def _accepts_layout_filename(factory):
     return _accepts_keyword(factory, "layout_filename")
 
 
-def _create_window(factory, addon, scope, default_factory, snapshot=None):
+def _create_window(factory, addon, scope, default_factory, snapshot=None, retained_window=None):
     kwargs = {}
     if default_factory or _accepts_layout_filename(factory):
         kwargs["layout_filename"] = scope.layout_filename
@@ -74,6 +74,8 @@ def _create_window(factory, addon, scope, default_factory, snapshot=None):
         default_factory or _accepts_keyword(factory, "presentation_snapshot")
     ):
         kwargs["presentation_snapshot"] = snapshot
+    if default_factory and retained_window is not None:
+        kwargs["retained_window"] = retained_window
     return factory(addon, **kwargs)
 
 
@@ -152,6 +154,7 @@ def run(
         scope = fontset_scope if fontset_scope is not None else NocturneFontScope(addon)
         resume_factory = default_factory or _accepts_keyword(window_factory, "presentation_snapshot")
         resume_snapshot = None
+        retained_window = None
         last_destination = None
         while True:
             window = None
@@ -160,6 +163,7 @@ def run(
                 try:
                     window = _create_window(
                         window_factory, addon, scope, default_factory, resume_snapshot,
+                        retained_window,
                     )
                     window.doModal()
                     destination = getattr(window, "destination", None)
@@ -189,6 +193,8 @@ def run(
                 outcome = playback_waiter(destination, start_playback)
                 if outcome == "restore":
                     resume_snapshot = snapshot
+                    if default_factory:
+                        retained_window = window
                     continue
             else:
                 if owned_play:

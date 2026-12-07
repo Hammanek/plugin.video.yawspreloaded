@@ -3325,6 +3325,177 @@ class RestoredSnapshotWindowTests(unittest.TestCase):
                 self.assertIsNone(restored.destination)
 
 
+class RetainedWindowLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.addon = Addon()
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.first_providers = Providers()
+        self.second_providers = Providers()
+        self.first_close = mock.Mock()
+        self.second_close = mock.Mock()
+        self.environments = mock.patch(
+            "yawsp_app.netflix_bootstrap.build_netflix_environment",
+            side_effect=[
+                (self.first_providers, self.first_close),
+                (self.second_providers, self.second_close),
+            ],
+        )
+
+    def assert_both_environments_closed_once(self, original):
+        self.first_close.assert_called_once_with()
+        self.second_close.assert_called_once_with()
+        self.assertTrue(original.closed)
+        self.assertIs(original.providers, self.first_providers)
+        self.assertIs(original._close_provider_resources, self.first_close)
+
+    def test_successful_retained_binding_uses_current_labels_and_dispatcher(self):
+        current_addon = Addon()
+        original_label = current_addon.getLocalizedString
+        current_addon.getLocalizedString = lambda string_id: (
+            "Current search" if string_id == 30205 else original_label(string_id)
+        )
+        first_dispatcher = mock.Mock()
+        current_dispatcher = mock.Mock()
+        snapshot = object()
+        with self.environments:
+            original = create_native_window(
+                self.addon, gui=self.xbmcgui, notification_dispatcher=first_dispatcher,
+            )
+            first_coordinator = original._operation_coordinator
+            original.close_resources()
+            restored = create_native_window(
+                current_addon, gui=self.xbmcgui,
+                notification_dispatcher=current_dispatcher,
+                presentation_snapshot=snapshot, retained_window=original,
+            )
+
+        self.assertIs(restored, original)
+        self.assertIsNot(restored._operation_coordinator, first_coordinator)
+        self.assertIs(restored._presentation_snapshot, snapshot)
+        self.assertEqual(restored._placeholder_for_rail(
+            Rail("files", "Files", status="content"),
+        ), "Current search")
+        with mock.patch.object(restored._operation_coordinator, "has_inbound", return_value=True):
+            restored._operation_coordinator._wakeup()
+        current_dispatcher.assert_called_once_with("Control.SetFocus(59999)")
+        first_dispatcher.assert_not_called()
+
+        restored.close_resources()
+        self.first_close.assert_called_once_with()
+        self.second_close.assert_called_once_with()
+
+    def test_retained_window_requires_exact_original_layout(self):
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            with self.assertRaisesRegex(ValueError, "layout"):
+                create_native_window(
+                    self.addon, gui=self.xbmcgui,
+                    layout_filename="NetflixFontsetHome.xml", retained_window=original,
+                )
+        self.assert_both_environments_closed_once(original)
+
+    def test_retained_window_requires_same_native_base(self):
+        class OtherWindowXML(WindowXML):
+            pass
+
+        other_gui = mock.Mock(WindowXML=OtherWindowXML, ListItem=ListItem)
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            with self.assertRaisesRegex(TypeError, "base"):
+                create_native_window(
+                    self.addon, gui=other_gui, retained_window=original,
+                )
+        self.assert_both_environments_closed_once(original)
+
+    def test_failed_retained_binding_closes_only_the_current_new_environment(self):
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            with mock.patch.object(
+                original, "_bind_window_context", side_effect=RuntimeError("bind failed"),
+            ), self.assertRaisesRegex(RuntimeError, "bind failed"):
+                create_native_window(
+                    self.addon, gui=self.xbmcgui, retained_window=original,
+                )
+        self.assert_both_environments_closed_once(original)
+
+    def assert_failed_owner_stays_fenced(self, original, partial_coordinator=None):
+        original._show_home = mock.Mock()
+        original._remote_router = mock.Mock()
+        original._remote_router.route_action.return_value.kind = "other"
+        original.onInit()
+        original.onAction(mock.Mock(getId=lambda: 7))
+        self.assertTrue(original.closed)
+        self.assertFalse(original.initialized)
+        original._show_home.assert_not_called()
+        original._remote_router.route_action.assert_not_called()
+        original.close_resources()
+        self.first_close.assert_called_once_with()
+        self.second_close.assert_called_once_with()
+        if partial_coordinator is not None:
+            partial_coordinator.close.assert_called_once_with()
+            partial_coordinator._lifecycle.close.assert_called_once_with()
+
+    def test_label_failure_after_reopen_leaves_retained_owner_fenced(self):
+        current_addon = Addon()
+
+        def fail_current_label(string_id):
+            if string_id == 30440:
+                raise RuntimeError("current label failed")
+            return self.addon.getLocalizedString(string_id)
+
+        current_addon.getLocalizedString = fail_current_label
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            with self.assertRaisesRegex(RuntimeError, "current label failed"):
+                create_native_window(
+                    current_addon, gui=self.xbmcgui, retained_window=original,
+                )
+        self.assert_failed_owner_stays_fenced(original)
+
+    def test_coordinator_constructor_failure_closes_partial_read_lifecycle(self):
+        lifecycle = mock.Mock()
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            with mock.patch(
+                "yawsp_app.netflix_window._WindowReadLifecycle", return_value=lifecycle,
+            ), mock.patch(
+                "yawsp_app.netflix_window.NocturneOperationCoordinator",
+                side_effect=RuntimeError("coordinator init failed"),
+            ), self.assertRaisesRegex(RuntimeError, "coordinator init failed"):
+                create_native_window(
+                    self.addon, gui=self.xbmcgui, retained_window=original,
+                )
+        self.assert_failed_owner_stays_fenced(original)
+        lifecycle.close.assert_called_once_with()
+
+    def test_partial_coordinator_close_failure_preserves_bind_error_and_fences_owner(self):
+        from yawsp_app.nocturne_operation_coordinator import NocturneOperationCoordinator
+
+        with self.environments:
+            original = create_native_window(self.addon, gui=self.xbmcgui)
+            original.close_resources()
+            partial = NocturneOperationCoordinator(owner=object(), lifecycle=mock.Mock())
+            real_close = partial.close
+
+            def close_then_fail():
+                real_close()
+                raise RuntimeError("coordinator close failed")
+
+            partial.close = mock.Mock(side_effect=close_then_fail)
+            partial.set_wakeup = mock.Mock(side_effect=ValueError("wakeup binding failed"))
+            with self.assertRaisesRegex(ValueError, "wakeup binding failed"):
+                create_native_window(
+                    self.addon, gui=self.xbmcgui,
+                    operation_coordinator=partial, retained_window=original,
+                )
+        self.assert_failed_owner_stays_fenced(original, partial)
+
+
 class PresentationInvalidationTests(unittest.TestCase):
     def setUp(self):
         self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)

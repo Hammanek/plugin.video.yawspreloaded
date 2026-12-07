@@ -281,6 +281,7 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.snapshots = snapshots
         self.windows = []
         self.factory_snapshots = []
+        self.factory_retained_windows = []
 
         outer = self
 
@@ -305,6 +306,7 @@ class PlaybackResumeTests(ActivationFenceTests):
         def factory(addon, **kwargs):
             index = len(self.windows)
             self.factory_snapshots.append(kwargs.get("presentation_snapshot"))
+            self.factory_retained_windows.append("retained_window" in kwargs)
             outer.events.append("factory-{0}".format(index))
             window = Window(index)
             self.windows.append(window)
@@ -338,6 +340,7 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.assertIs(self.windows[1].destination, None)
         self.assertIsNone(self.factory_snapshots[0])
         self.assertIs(self.factory_snapshots[1], self.snapshots[0])
+        self.assertEqual(self.factory_retained_windows, [False, False])
         self.builtin.Player.return_value.play.assert_called_once_with(self.destination)
         self.assertEqual(self.properties.value, "exited")
         self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
@@ -541,6 +544,7 @@ class PlaybackResumeTests(ActivationFenceTests):
             bindings = {}
             instances = []
             init_owners = []
+            coordinators = []
             modal_count = 0
 
             def __new__(cls, xml_filename, script_path, default_skin, default_res):
@@ -554,6 +558,7 @@ class PlaybackResumeTests(ActivationFenceTests):
             def doModal(self):
                 type(self).modal_count += 1
                 owner = next(iter(type(self).bindings.values()))
+                type(self).coordinators.append(owner._operation_coordinator)
                 owner.onFocus(59999)
                 owner.onInit()
                 type(self).init_owners.append(owner)
@@ -590,15 +595,14 @@ class PlaybackResumeTests(ActivationFenceTests):
                 self.fail("native WindowXML construction rejected the owner candidate: {0}".format(error))
 
         self.assertEqual(result, destination)
-        original, restored = NativeOwnerRegistry.instances
-        self.assertIs(NativeOwnerRegistry.init_owners[0], original)
-        self.assertIs(NativeOwnerRegistry.init_owners[1], restored)
-        self.assertIs(type(original), type(restored))
+        self.assertEqual(len(NativeOwnerRegistry.instances), 1)
+        original = restored = NativeOwnerRegistry.instances[0]
+        self.assertEqual(NativeOwnerRegistry.init_owners, [original, original])
+        self.assertIsNot(NativeOwnerRegistry.coordinators[0], NativeOwnerRegistry.coordinators[1])
         self.assertTrue(restored.initialized)
         self.assertEqual(restored.screen, "files")
         self.assertEqual(restored.controller.hero.media_id, 24)
         self.assertIs(restored.providers, environments[1])
-        self.assertIsNot(restored._operation_coordinator, original._operation_coordinator)
         self.assertEqual(resource_closes, environments)
 
     def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):

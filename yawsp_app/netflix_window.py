@@ -127,9 +127,9 @@ class _WindowReadLifecycle:
 def create_window(
     addon, providers=None, gui=None, layout_filename="NetflixHome.xml",
     operation_coordinator=None, notification_dispatcher=None,
-    nocturne_outcome_handler=None, presentation_snapshot=None,
+    nocturne_outcome_handler=None, presentation_snapshot=None, retained_window=None,
 ):
-    """Create one native window; dependency-built resources are closed separately."""
+    """Create or rebind one native window; built resources are closed separately."""
     if gui is None:
         import xbmcgui
     else:
@@ -148,12 +148,16 @@ def create_window(
             super(NativeNetflixWindow, self).__init__(
                 xml_filename, script_path, default_skin, default_res
             )
+            self._native_layout_filename = xml_filename
 
         def _bind_window_context(
             self, xml_filename, addon, providers, labels, close_resources,
             operation_coordinator, notification_dispatcher,
             nocturne_outcome_handler, presentation_snapshot,
         ):
+            self._binding_failed = False
+            self._binding_coordinator = None
+            self._binding_read_lifecycle = None
             self._addon = addon
             self.providers = providers
             self._labels = labels
@@ -473,12 +477,16 @@ def create_window(
             }
             coordinator = operation_coordinator
             if coordinator is None:
+                read_lifecycle = _WindowReadLifecycle(client)
+                self._binding_read_lifecycle = read_lifecycle
                 coordinator = NocturneOperationCoordinator(
                     owner=self._nocturne_lifetime,
                     operations=operations,
-                    lifecycle=_WindowReadLifecycle(client),
+                    lifecycle=read_lifecycle,
                     gui_thread=threading.current_thread(),
                 )
+                self._binding_read_lifecycle = None
+            self._binding_coordinator = coordinator
 
             def wake_operations(coordinator=coordinator, dispatcher=notification_dispatcher):
                 if not coordinator.has_inbound():
@@ -490,7 +498,38 @@ def create_window(
 
             coordinator.set_wakeup(wake_operations)
             self._operation_coordinator = coordinator
+            self._binding_coordinator = None
             self._nocturne_outcome_handler = nocturne_outcome_handler
+
+        def _fence_failed_binding(self):
+            # Queued native callbacks and later cleanup must never reuse partial state.
+            self._binding_failed = True
+            self.closed = True
+            self.initialized = False
+            self._resources_closed = True
+            coordinator = self._binding_coordinator
+            self._binding_coordinator = None
+            read_lifecycle = self._binding_read_lifecycle
+            self._binding_read_lifecycle = None
+            try:
+                if coordinator is not None:
+                    coordinator.close()
+            except Exception:
+                pass
+            finally:
+                if read_lifecycle is not None:
+                    try:
+                        read_lifecycle.close()
+                    except Exception:
+                        pass
+                private_playbacks = getattr(self, "_private_playbacks", None)
+                if private_playbacks is not None:
+                    try:
+                        private_playbacks.close()
+                    except Exception:
+                        pass
+                self.closed = True
+                self.initialized = False
 
         @property
         def hero(self):
@@ -2498,6 +2537,10 @@ def create_window(
 
         def close(self):
             # Fence presentation and local work before Kodi tears down controls.
+            if getattr(self, "_binding_failed", False):
+                self.closed = True
+                self.initialized = False
+                return None
             self.closed = True
             self._invalidate_nocturne_reads()
             self._close_nocturne_operations()
@@ -2510,6 +2553,10 @@ def create_window(
             self.close()
 
         def close_resources(self):
+            if getattr(self, "_binding_failed", False):
+                self.closed = True
+                self.initialized = False
+                return
             self.closed = True
             self._invalidate_nocturne_reads()
             self._close_nocturne_operations()
@@ -2789,10 +2836,18 @@ def create_window(
                     self._remote_router.note_click(controlId, self.screen, self._grid_presentation)
                 self._select_in_progress = False
 
+    window = None
     try:
-        window = NativeNetflixWindow(
-            layout_filename, addon.getAddonInfo("path"), "default", "720p"
-        )
+        if retained_window is None:
+            window = NativeNetflixWindow(
+                layout_filename, addon.getAddonInfo("path"), "default", "720p"
+            )
+        else:
+            if type(retained_window) is not NativeNetflixWindow:
+                raise TypeError("retained window must use the same native base")
+            if retained_window._native_layout_filename != layout_filename:
+                raise ValueError("retained window must keep its exact original layout")
+            window = retained_window
         window._bind_window_context(
             layout_filename, addon, providers, labels, close_resources,
             operation_coordinator, notification_dispatcher,
@@ -2800,6 +2855,11 @@ def create_window(
         )
         return window
     except Exception:
+        if window is not None:
+            window._fence_failed_binding()
         if close_resources is not None:
-            close_resources()
+            try:
+                close_resources()
+            except Exception:
+                pass
         raise
