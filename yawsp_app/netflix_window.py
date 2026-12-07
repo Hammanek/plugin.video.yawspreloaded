@@ -56,6 +56,12 @@ _NAVIGATION = {
     2006: "queue",
     2007: "history",
 }
+_NATIVE_WINDOW_TYPES = {}
+
+
+def _registered_native_window_type(window_type):
+    """Reuse Kodi's callback type identity for each native WindowXML base."""
+    return _NATIVE_WINDOW_TYPES.setdefault(window_type.__base__, window_type)
 
 
 def _card_item(xbmcgui, card):
@@ -136,12 +142,21 @@ def create_window(
         providers, close_resources = build_netflix_environment(addon)
     labels = _Labels(addon)
 
+    @_registered_native_window_type
     class NativeNetflixWindow(xbmcgui.WindowXML):
-        def __init__(self, xml_filename, script_path, default_skin, default_res):
+        def __init__(
+            self, xml_filename, script_path, default_skin, default_res,
+            addon, providers, labels, close_resources, operation_coordinator,
+            notification_dispatcher, nocturne_outcome_handler, presentation_snapshot,
+        ):
             super(NativeNetflixWindow, self).__init__(
                 xml_filename, script_path, default_skin, default_res
             )
+            self._addon = addon
             self.providers = providers
+            self._labels = labels
+            self._close_provider_resources = close_resources
+            self._presentation_snapshot = presentation_snapshot
             self.controller = NetflixController(provider=providers)
             self.initialized = False
             self.closed = False
@@ -216,7 +231,7 @@ def create_window(
             self._playback_snapshot = None
             self._private_playbacks = PrivatePlaybackHandoff()
 
-            client = getattr(providers, "background", None)
+            client = getattr(self.providers, "background", None)
 
             def service_read(request, cancel, handles):
                 if client is None or not all(callable(getattr(client, name, None)) for name in (
@@ -278,26 +293,26 @@ def create_window(
                         return Rail(key, title, status="error"), "unsupported"
 
                 def discovery(source, retry=0):
-                    reader = getattr(providers, "nocturne_discovery", None)
+                    reader = getattr(self.providers, "nocturne_discovery", None)
                     if reader is not None:
                         return reader(source, retry, service)
-                    return providers.load_discovery(source, retry)
+                    return self.providers.load_discovery(source, retry)
 
                 def open_watchlist(category, manual=False):
-                    reader = getattr(providers, "nocturne_open_watchlist", None)
+                    reader = getattr(self.providers, "nocturne_open_watchlist", None)
                     if reader is not None:
                         return reader(category, manual, service)
-                    return providers.open_watchlist(category, manual)
+                    return self.providers.open_watchlist(category, manual)
 
                 source = intent.source_key
                 try:
                     if intent.kind == "previews":
                         movie_title, show_title, popular_title = source[-3:]
-                        shared_reader = getattr(providers, "read_watchlist_previews", None)
+                        shared_reader = getattr(self.providers, "read_watchlist_previews", None)
                         shared = shared_reader() if shared_reader is not None else None
                         if shared is None:
                             def preview_read(category):
-                                rail = providers.read_watchlist_preview(category)
+                                rail = self.providers.read_watchlist_preview(category)
                                 return Rail(
                                     rail.key,
                                     movie_title if category == "movies" else show_title,
@@ -339,14 +354,14 @@ def create_window(
                     if intent.kind == "watchlist" and source[0] == "preview":
                         category = source[1]
                         rail = guarded(
-                            lambda: providers.read_watchlist_preview(category),
+                            lambda: self.providers.read_watchlist_preview(category),
                             "watchlist_" + category, source[2],
                         )
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "watchlist" and source[0] == "media":
                         category = source[1]
                         preview = guarded(
-                            lambda: providers.read_watchlist_preview(category),
+                            lambda: self.providers.read_watchlist_preview(category),
                             "watchlist_" + category, source[2],
                         )
                         popular_rail = guarded(
@@ -356,7 +371,7 @@ def create_window(
                         return Outcome(intent, (preview, popular_rail), tuple(handles))
                     if intent.kind in ("watchlist_open", "watchlist_open_manual"):
                         manual = intent.kind == "watchlist_open_manual"
-                        shared_reader = getattr(providers, "open_watchlists", None)
+                        shared_reader = getattr(self.providers, "open_watchlists", None)
                         shared = shared_reader(manual) if shared_reader is not None else None
                         if shared is None:
                             rails = tuple(
@@ -383,8 +398,8 @@ def create_window(
                         rail = guarded(lambda: discovery(source[0], source[1]), source[0], source[2])
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "seasons":
-                        reader = getattr(providers, "nocturne_open_seasons", None)
-                        read = lambda: reader(source[0], service) if reader is not None else providers.open_seasons(source[0])
+                        reader = getattr(self.providers, "nocturne_open_seasons", None)
+                        read = lambda: reader(source[0], service) if reader is not None else self.providers.open_seasons(source[0])
                         rail, failure = guarded_detail(read, "seasons", source[1])
                         if failure:
                             payload = (rail, failure)
@@ -392,8 +407,8 @@ def create_window(
                             payload = (Rail("seasons", source[1], rail), failure)
                         return Outcome(intent, payload, tuple(handles))
                     if intent.kind == "episodes":
-                        reader = getattr(providers, "nocturne_open_episodes", None)
-                        read = lambda: reader(source[0], source[1], source[2], service) if reader is not None else providers.open_episodes(source[0], source[1], source[2])
+                        reader = getattr(self.providers, "nocturne_open_episodes", None)
+                        read = lambda: reader(source[0], source[1], source[2], service) if reader is not None else self.providers.open_episodes(source[0], source[1], source[2])
                         rail, failure = guarded_detail(read, "episodes", source[2])
                         if failure:
                             payload = (rail, failure)
@@ -401,12 +416,12 @@ def create_window(
                             payload = (Rail("episodes", source[2], rail), failure)
                         return Outcome(intent, payload, tuple(handles))
                     if intent.kind == "webshare_search" and source[0] == "search_menu":
-                        rail = guarded(providers.search_menu, "search", source[1])
+                        rail = guarded(self.providers.search_menu, "search", source[1])
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "webshare_search":
                         query, offset, category, sort, title = source
                         try:
-                            result = providers.webshare_search(query, offset, category, sort)
+                            result = self.providers.webshare_search(query, offset, category, sort)
                             rail = Rail(
                                 "files", title, result.files, status="content",
                                 error="" if result.files else source_empty[0],
@@ -417,22 +432,22 @@ def create_window(
                         return Outcome(intent, payload, tuple(handles))
                     if intent.kind == "webshare_collection":
                         name, unused_epoch, title = source
-                        rail = guarded(lambda: providers.webshare_collection(name), name, title)
+                        rail = guarded(lambda: self.providers.webshare_collection(name), name, title)
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "webshare_action_play":
-                        status, playback = providers.resolve_webshare_action(
+                        status, playback = self.providers.resolve_webshare_action(
                             "play", source[0], source[1],
                         )
                         if status == "success":
                             self._private_playbacks.store(intent.sequence, playback)
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
                     if intent.kind == "webshare_action_mutate":
-                        status, unused_playback = providers.resolve_webshare_action(
+                        status, unused_playback = self.providers.resolve_webshare_action(
                             source[0], source[1],
                         )
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
                     if intent.kind == "tmdb_action_watched":
-                        providers.mark_watched(source[0], source[1])
+                        self.providers.mark_watched(source[0], source[1])
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))
                 except Exception as error:
                     if intent.kind in (
@@ -445,7 +460,7 @@ def create_window(
                 return Outcome(intent, "unsupported", tuple(handles))
 
             # GUI values needed by pure workers are captured in immutable intents.
-            source_empty = [labels.text(30440)]
+            source_empty = [self._labels.text(30440)]
             operations = {
                 kind: read_operation for kind in (
                     "previews", "watchlist", "watchlist_open",
@@ -482,8 +497,8 @@ def create_window(
         def _make_rail(self, source, status="cold", error=""):
             if source.startswith("watchlist_"):
                 category = source.rsplit("_", 1)[1]
-                return Rail(source, labels.text(WATCHLIST_LABEL_IDS[category]), status=status, error=error)
-            return Rail(source, labels.source(source), status=status, error=error)
+                return Rail(source, self._labels.text(WATCHLIST_LABEL_IDS[category]), status=status, error=error)
+            return Rail(source, self._labels.source(source), status=status, error=error)
 
         def _selected_rail(self):
             target = self._grid_renderer.slot_target(self._active_rail_control)
@@ -498,18 +513,18 @@ def create_window(
             if rail.cards or rail.status == "cold":
                 return ""
             if rail.status == "loading":
-                return labels.text(30466)
+                return self._labels.text(30466)
             if rail.status == "error":
-                return labels.text(30476)
+                return self._labels.text(30476)
             if rail.status == "configuration":
-                return rail.error or labels.text(30402)
+                return rail.error or self._labels.text(30402)
             if rail.key == "queue":
-                return labels.text(30473)
+                return self._labels.text(30473)
             if rail.key == "history":
-                return labels.text(30474)
+                return self._labels.text(30474)
             if rail.key == "files" and rail.status == "content":
-                return labels.text(30205)
-            return rail.error or labels.text(30440)
+                return self._labels.text(30205)
+            return rail.error or self._labels.text(30440)
 
         def _grid_control_for_target(self, section, card=None):
             if not 0 <= section < len(self.controller.rails):
@@ -550,14 +565,14 @@ def create_window(
             if rail is None or rail.cards or rail.status == "cold":
                 return None
             if rail.status == "loading":
-                return labels.text(30466)
+                return self._labels.text(30466)
             if rail.status in ("error", "configuration"):
-                return rail.error or labels.text(30402)
+                return rail.error or self._labels.text(30402)
             if rail.key == "queue":
-                return labels.text(30473)
+                return self._labels.text(30473)
             if rail.key == "history":
-                return labels.text(30474)
-            return rail.error or labels.text(30440)
+                return self._labels.text(30474)
+            return rail.error or self._labels.text(30440)
 
         def _rail_has_action(self, index):
             if not 0 <= index < len(self.controller.rails):
@@ -571,7 +586,7 @@ def create_window(
             try:
                 return method(*args)
             except (TMDBError, WebshareError, OSError, TypeError, ValueError):
-                logger = getattr(providers, "runtime", None)
+                logger = getattr(self.providers, "runtime", None)
                 if logger is not None and getattr(logger, "logger", None) is not None:
                     logger.logger.exception("Netflix media rail failed")
                 raise
@@ -639,7 +654,7 @@ def create_window(
             if category_restore is not None and not restore_previous:
                 self._category_restore = None
             if rail.status in ("error", "configuration") and not rail.error:
-                rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=labels.text(30402))
+                rail = Rail(rail.key, rail.title, rail.cards, status=rail.status, error=self._labels.text(30402))
             self.controller.replace_rail(rail)
             if restore_preferred and rail.key != preferred_key and preferred_section is not None:
                 self.controller.section_index = preferred_section
@@ -791,7 +806,7 @@ def create_window(
                 previous_rail = self.controller.rails[index]
                 self._present_rail(
                     index,
-                    Rail(previous_rail.key, previous_rail.title, status="error", error=labels.text(30402)),
+                    Rail(previous_rail.key, previous_rail.title, status="error", error=self._labels.text(30402)),
                     previous_focus, context["preserve_slots"].get(index, False),
                 )
             return False
@@ -913,7 +928,7 @@ def create_window(
 
             source_key = (
                 "home", "watchlist_movies", "watchlist_shows", "popular_movies",
-                labels.text(WATCHLIST_LABEL_IDS["movies"]), labels.text(WATCHLIST_LABEL_IDS["shows"]), labels.text(30464),
+                self._labels.text(WATCHLIST_LABEL_IDS["movies"]), self._labels.text(WATCHLIST_LABEL_IDS["shows"]), self._labels.text(30464),
             )
             self._begin_nocturne_read("previews", source_key, (0, 1, 2), previous=previous)
 
@@ -941,7 +956,7 @@ def create_window(
             )
             self._reset_rails(rails, previous=previous, preferred_rail_key=preferred_rail_key)
             source_key = (
-                source, self._discovery_retries.get(source, 0), labels.source(source),
+                source, self._discovery_retries.get(source, 0), self._labels.source(source),
             )
             self._begin_nocturne_read("discovery", source_key, (0,), previous=previous)
 
@@ -965,7 +980,7 @@ def create_window(
             kind = "watchlist_open_manual" if manual_refresh else "watchlist_open"
             self._begin_nocturne_read(
                 kind,
-                ("watchlist", epoch, labels.text(WATCHLIST_LABEL_IDS["movies"]), labels.text(WATCHLIST_LABEL_IDS["shows"])),
+                ("watchlist", epoch, self._labels.text(WATCHLIST_LABEL_IDS["movies"]), self._labels.text(WATCHLIST_LABEL_IDS["shows"])),
                 (0, 1), previous=previous, original_focus=original_focus,
             )
 
@@ -981,7 +996,7 @@ def create_window(
                 self._clear_history()
                 original_focus = self.getFocusId()
                 self.screen = name
-                title = labels.text(30201)
+                title = self._labels.text(30201)
                 self._reset_rails([Rail("search", title, status="loading")])
                 self._begin_nocturne_read(
                     "webshare_search", ("search_menu", title), (0,),
@@ -996,7 +1011,7 @@ def create_window(
             self.detail_card = None
             if not preserve_history:
                 self._clear_history()
-            title = labels.text(30202 if name == "queue" else 30203)
+            title = self._labels.text(30202 if name == "queue" else 30203)
             self._reset_rails([Rail(name, title, status="loading")])
             epoch = self._queue_epoch
             self._begin_nocturne_read(
@@ -1087,7 +1102,7 @@ def create_window(
 
         def _open_settings(self):
             if self._settings_open:
-                addon.openSettings()
+                self._addon.openSettings()
                 return
             self._settings_open = True
             self._settings_invalidated_reads = self._invalidated_screen_read_descriptors()
@@ -1095,7 +1110,7 @@ def create_window(
                 self._invalidate_nocturne_reads()
                 self._queue_epoch += 1
                 self._queue_membership = None
-                addon.openSettings()
+                self._addon.openSettings()
                 if not self.closed:
                     self._restart_invalidated_screen_reads()
             finally:
@@ -1103,10 +1118,10 @@ def create_window(
                 self._settings_open = False
 
         def _ask_search(self):
-            value = providers.runtime.ask("", labels.text(30205))
+            value = self.providers.runtime.ask("", self._labels.text(30205))
             if value is None:
                 return
-            providers.remember_query(value)
+            self.providers.remember_query(value)
             self.search_category = None
             self.search_sort = None
             self._show_webshare_results(value)
@@ -1125,9 +1140,9 @@ def create_window(
             self.screen = "files"
             self.detail_card = None
             if self.search_query == BROWSING_SENTINEL:
-                title = labels.text(30209 if self.search_sort == "largest" else 30208)
+                title = self._labels.text(30209 if self.search_sort == "largest" else 30208)
             else:
-                title = self.search_query or labels.text(30201)
+                title = self.search_query or self._labels.text(30201)
             self._reset_rails([Rail("files", title, status="loading")])
             self._begin_nocturne_read(
                 "webshare_search",
@@ -1246,7 +1261,7 @@ def create_window(
                     or rail.key in self._grid_requested_sources
                 ):
                     continue
-                source_key = (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key))
+                source_key = (rail.key, self._discovery_retries.get(rail.key, 0), self._labels.source(rail.key))
                 active = self._nocturne_active_intents.get(presentation_domain("discovery", source_key))
                 context = self._nocturne_read_contexts.get(active.sequence) if active is not None else None
                 if (
@@ -1481,11 +1496,11 @@ def create_window(
             for control_id in range(2001, 2009):
                 self.getControl(control_id).setVisible(True)
             localized = [
-                (control_id, labels.text(label_id))
+                (control_id, self._labels.text(label_id))
                 for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463))
             ]
             utilities = [
-                (control_id, labels.text(label_id))
+                (control_id, self._labels.text(label_id))
                 for control_id, label_id in ((2006, 30202), (2007, 30203), (2008, 30204))
             ]
             y = action_layout.NAVIGATION_Y[self._action_layout_family]
@@ -1549,9 +1564,9 @@ def create_window(
             is_file = media == "file"
             tmdb_retry = self._tmdb_matches(card)
             origin = self._effective_origin()
-            primary_label = labels.text(30476) if tmdb_retry else labels.text(30458) if is_file else labels.text(30465) if media == "tvshow" else labels.text(30475) if media == "season" else labels.text(30205) if media == "new_query" else labels.text(30452)
+            primary_label = self._labels.text(30476) if tmdb_retry else self._labels.text(30458) if is_file else self._labels.text(30465) if media == "tvshow" else self._labels.text(30475) if media == "season" else self._labels.text(30205) if media == "new_query" else self._labels.text(30452)
             if self.screen == "detail" and card is not None and card.media == "season":
-                primary_label = labels.text(30410).format(card.season)
+                primary_label = self._labels.text(30410).format(card.season)
             show_secondary = not tmdb_retry and (is_file or media in ("query", "movie") or self.screen == "detail" and media == "tvshow")
             show_download = not tmdb_retry and (is_file or media == "movie" or self.screen == "detail" and media == "tvshow")
             show_refresh = is_file or self.screen == "watchlist"
@@ -1559,12 +1574,12 @@ def create_window(
             show_remove = origin == "history" and is_file and not tmdb_retry
             labels_by_id = {
                 1005: primary_label,
-                1006: labels.text(30211) if is_file else labels.text(30213) if media == "query" else labels.text(30414),
-                1007: labels.text(30212) if is_file else labels.text(30416),
-                1008: labels.text(30484) if is_file and self._file_queue_operation(card) == "dequeue" else labels.text(30483) if is_file else labels.text(30438),
-                1009: labels.text(30213) if show_remove else labels.text(30462),
-                1010: labels.text(30207),
-                1011: labels.text(30206),
+                1006: self._labels.text(30211) if is_file else self._labels.text(30213) if media == "query" else self._labels.text(30414),
+                1007: self._labels.text(30212) if is_file else self._labels.text(30416),
+                1008: self._labels.text(30484) if is_file and self._file_queue_operation(card) == "dequeue" else self._labels.text(30483) if is_file else self._labels.text(30438),
+                1009: self._labels.text(30213) if show_remove else self._labels.text(30462),
+                1010: self._labels.text(30207),
+                1011: self._labels.text(30206),
             }
             visibility = {
                 1005: has_primary and not utility_card,
@@ -1669,20 +1684,20 @@ def create_window(
         def _card_metadata(self, card):
             metadata = []
             if card.media == "episode" and card.season > 0 and card.episode > 0:
-                metadata.append(labels.text(30467).format(card.season, card.episode))
+                metadata.append(self._labels.text(30467).format(card.season, card.episode))
             if card.year:
                 metadata.append(str(card.year))
             if card.rating > 0:
                 rating = "{0:.1f}".format(card.rating)
-                if getattr(providers, "language", lambda: "en-US")().lower().startswith(("cs", "sk")):
+                if getattr(self.providers, "language", lambda: "en-US")().lower().startswith(("cs", "sk")):
                     rating = rating.replace(".", ",")
                 metadata.append(rating)
             if card.media == "season" and card.episode > 0:
                 string_id = 30469 if card.episode == 1 else 30470 if 2 <= card.episode <= 4 else 30471
-                metadata.append(labels.text(string_id).format(card.episode))
+                metadata.append(self._labels.text(string_id).format(card.episode))
             if type(card.duration) in (int, float) and 0 < card.duration < float("inf"):
                 minutes = (int(card.duration) + 30) // 60
-                metadata.append(labels.text(30468).format(minutes))
+                metadata.append(self._labels.text(30468).format(minutes))
             if card.media != "episode":
                 metadata.append(" / ".join(card.genres))
             return [value for value in metadata if value]
@@ -1699,8 +1714,8 @@ def create_window(
                 image = ""
             else:
                 title = card.title
-                metadata = labels.text(30402) if tmdb_retry else "  •  ".join(self._card_metadata(card))
-                plot = labels.text(30477) if tmdb_retry else card.plot
+                metadata = self._labels.text(30402) if tmdb_retry else "  •  ".join(self._card_metadata(card))
+                plot = self._labels.text(30477) if tmdb_retry else card.plot
                 image = card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "")
             signature = (title, bool(title), metadata, plot, image)
             self._herofocus = card
@@ -1740,7 +1755,7 @@ def create_window(
             if rail.key in _SOURCES:
                 return (
                     "discovery",
-                    (rail.key, self._discovery_retries.get(rail.key, 0), labels.source(rail.key)),
+                    (rail.key, self._discovery_retries.get(rail.key, 0), self._labels.source(rail.key)),
                     indices,
                 )
             if rail.key.startswith("watchlist_"):
@@ -2021,20 +2036,20 @@ def create_window(
             self._update_hero()
             if self._visible_actions:
                 self.setFocusId(self._visible_actions[0])
-                providers.runtime.execute_builtin("SetFocus({0})".format(self._visible_actions[0]))
+                self.providers.runtime.execute_builtin("SetFocus({0})".format(self._visible_actions[0]))
 
         def _plugin_url(self, action, card):
             params = {"action": action, "ident": card.media_id}
             if action == "play":
                 params["name"] = card.original_title
-            return "{0}?{1}".format(providers.runtime.base_url, urlencode(params))
+            return "{0}?{1}".format(self.providers.runtime.base_url, urlencode(params))
 
         def _run_plugin(self, url):
             if self._plugin_in_progress or not url:
                 return
             self._plugin_in_progress = True
             try:
-                providers.runtime.execute_builtin("RunPlugin({0})".format(url))
+                self.providers.runtime.execute_builtin("RunPlugin({0})".format(url))
             finally:
                 self._plugin_in_progress = False
 
@@ -2070,7 +2085,7 @@ def create_window(
                 self._nocturne_read_contexts.pop(intent.sequence, None)
                 self._nocturne_active_intents.pop(registration, None)
                 self._pending_action = None
-                providers.runtime.notify(labels.text(30107))
+                self.providers.runtime.notify(self._labels.text(30107))
                 return False
             self._pending_action = context
             return True
@@ -2095,18 +2110,18 @@ def create_window(
                 self._private_playbacks.discard(intent.sequence)
                 return False
             if receipt.status == "missing_token":
-                providers.runtime.notify(labels.text(30101))
+                self.providers.runtime.notify(self._labels.text(30101))
             elif receipt.status in ("rejected", "service_error", "link_failure"):
-                providers.runtime.notify(labels.text(30107))
+                self.providers.runtime.notify(self._labels.text(30107))
             if intent.kind == "webshare_action_play":
                 if receipt.status != "success":
                     self._private_playbacks.discard(intent.sequence)
                     return True
                 resolved = self._private_playbacks.take(intent.sequence)
                 if type(resolved) is not ResolvedPlayback:
-                    providers.runtime.notify(labels.text(30107))
+                    self.providers.runtime.notify(self._labels.text(30107))
                     return True
-                item = providers.runtime.list_item(label=resolved.name, path=resolved.path)
+                item = self.providers.runtime.list_item(label=resolved.name, path=resolved.path)
                 item.setProperty("mimetype", "application/octet-stream")
                 self._playback_snapshot = context["invocation_snapshot"]
                 self.destination = PlaybackResult(True, item)
@@ -2123,7 +2138,7 @@ def create_window(
                 context["invoked_control"], context["origin"],
             )
             notify_id = {"remove_history": 30104, "dequeue": 30479, "queue": 30478}[operation]
-            providers.runtime.notify(labels.text(notify_id))
+            self.providers.runtime.notify(self._labels.text(notify_id))
             if self._queue_membership is None:
                 self._queue_membership = set()
             if operation == "dequeue":
@@ -2211,11 +2226,11 @@ def create_window(
             )
 
         def _read_error_rail(self, key, title):
-            return Rail(key, title, status="error", error=labels.text(30402))
+            return Rail(key, title, status="error", error=self._labels.text(30402))
 
         def _search_utility_rail(self, title):
             utilities = [Card(
-                media=utility, media_id=0, title=labels.text(label_id),
+                media=utility, media_id=0, title=self._labels.text(label_id),
                 original_title="", year=0, genres=(), rating=0.0, plot="", art={}, action="",
             ) for utility, label_id in (("queue", 30202), ("history", 30203), ("settings", 30204))]
             return Rail("search_utilities", title, tuple(utilities), status="content")
@@ -2345,13 +2360,13 @@ def create_window(
                         self._tmdb_operation = None
                         self._tmdb_operation_failed = False
                         self._update_hero()
-                        runtime = getattr(providers, "runtime", None)
+                        runtime = getattr(self.providers, "runtime", None)
                         logger = getattr(runtime, "logger", None)
                         if logger is not None:
                             logger.error("Netflix action failed (%s)", failure)
                         notify = getattr(runtime, "notify", None)
                         if notify is not None:
-                            notify(labels.text(30107))
+                            notify(self._labels.text(30107))
                         self._focus_after_actions(self.getFocusId())
                 else:
                     self._tmdb_operation = None
@@ -2401,7 +2416,7 @@ def create_window(
                     focused_card=context["focused_card"],
                 )
                 if rail.status == "content" and not self.controller.hero:
-                    self.getControl(1004).setText(labels.text(30440))
+                    self.getControl(1004).setText(self._labels.text(30440))
                 self._update_action_buttons()
                 if self._has_empty_webshare():
                     self.setFocusId(1005)
@@ -2507,8 +2522,8 @@ def create_window(
             self._grid_document = None
             self._grid_document_signature = None
             self._grid_renderer.reset()
-            if close_resources is not None:
-                close_resources()
+            if self._close_provider_resources is not None:
+                self._close_provider_resources()
 
         def onInit(self):
             if self.initialized or self.closed:
@@ -2517,8 +2532,8 @@ def create_window(
             self._controls_initialized = True
             self.getControl(1012).setLabel("")
             self.getControl(1012).setVisible(False)
-            if presentation_snapshot is not None:
-                self._restore_presentation_snapshot(presentation_snapshot)
+            if self._presentation_snapshot is not None:
+                self._restore_presentation_snapshot(self._presentation_snapshot)
                 return
             self._show_home()
             initial_focus = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
@@ -2699,7 +2714,7 @@ def create_window(
             if controlId == 1005:
                 self._primary(card)
             elif controlId == 1006 and card.media == "query":
-                providers.remove_query(card.original_title)
+                self.providers.remove_query(card.original_title)
                 self._show_utility("search")
             elif controlId == 1006 and card.media == "file":
                 self._run_plugin(card.original_action)
@@ -2726,7 +2741,7 @@ def create_window(
             elif controlId == 1009 and self._effective_origin() == "history" and card.media == "file":
                 self._mutate_file("remove_history", card, controlId)
             elif controlId == 1009 and card.media in ("movie", "tvshow"):
-                self._run_plugin(providers.trailer_action(card))
+                self._run_plugin(self.providers.trailer_action(card))
 
         def onClick(self, controlId):
             return self._activate_control(controlId, correlate_click=True)
@@ -2759,13 +2774,13 @@ def create_window(
                     self._focus_after_actions(self.getFocusId())
                 return None
             except (WebshareError, OSError, TypeError, ValueError):
-                runtime = getattr(providers, "runtime", None)
+                runtime = getattr(self.providers, "runtime", None)
                 logger = getattr(runtime, "logger", None)
                 if logger is not None:
                     logger.exception("Netflix action failed")
                 notify = getattr(runtime, "notify", None)
                 if notify is not None:
-                    notify(labels.text(30107))
+                    notify(self._labels.text(30107))
                 return None
             finally:
                 if correlate_click:
@@ -2774,7 +2789,9 @@ def create_window(
 
     try:
         return NativeNetflixWindow(
-            layout_filename, addon.getAddonInfo("path"), "default", "720p"
+            layout_filename, addon.getAddonInfo("path"), "default", "720p",
+            addon, providers, labels, close_resources, operation_coordinator,
+            notification_dispatcher, nocturne_outcome_handler, presentation_snapshot,
         )
     except Exception:
         if close_resources is not None:

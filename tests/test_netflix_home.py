@@ -527,6 +527,74 @@ class PlaybackResumeTests(ActivationFenceTests):
                 self.assertIsNone(restored.destination)
                 self.builtin.Player.return_value.play.assert_called_once_with(selected.action)
 
+    def test_default_factory_rebinds_native_restore_owner_and_fresh_context(self):
+        from tests.test_netflix_window import (
+            Addon as NativeAddon, ListItem, Providers, WindowXML, media_card,
+        )
+        from yawsp_app.netflix_data import Rail
+
+        destination = self.destination
+        environments = []
+        resource_closes = []
+
+        class NativeOwnerRegistry(WindowXML):
+            bindings = {}
+            instances = []
+            init_owners = []
+            modal_count = 0
+
+            def __init__(self, *args):
+                super().__init__(*args)
+                type(self).bindings[type(self)] = self
+                type(self).instances.append(self)
+
+            def doModal(self):
+                type(self).modal_count += 1
+                owner = next(iter(type(self).bindings.values()))
+                owner.onFocus(59999)
+                owner.onInit()
+                type(self).init_owners.append(owner)
+                if type(self).modal_count == 1:
+                    owner._reset_rails([Rail(
+                        "files", "Files", (media_card(24, "Played file", "file", destination),),
+                        status="content",
+                    )])
+                    owner.screen = "files"
+                    owner.destination = destination
+                    owner._close_once()
+
+        def build_environment(addon):
+            providers = Providers()
+            environments.append(providers)
+            return providers, lambda providers=providers: resource_closes.append(providers)
+
+        def waiter(target, start_playback):
+            start_playback(target)
+            return "restore"
+
+        gui = mock.Mock(WindowXML=NativeOwnerRegistry, ListItem=ListItem)
+        with mock.patch(
+            "yawsp_app.netflix_bootstrap.build_netflix_environment",
+            side_effect=build_environment,
+        ), mock.patch.dict("sys.modules", {"xbmc": self.builtin, "xbmcgui": gui}):
+            result = netflix_home.run(
+                addon=NativeAddon(), properties=self.properties, window_factory=None,
+                activation_id="a", lock_factory=self.lock,
+                fontset_scope=self.scope, playback_waiter=waiter,
+            )
+
+        self.assertEqual(result, destination)
+        original, restored = NativeOwnerRegistry.instances
+        self.assertIs(NativeOwnerRegistry.init_owners[0], original)
+        self.assertIs(NativeOwnerRegistry.init_owners[1], restored)
+        self.assertIs(type(original), type(restored))
+        self.assertTrue(restored.initialized)
+        self.assertEqual(restored.screen, "files")
+        self.assertEqual(restored.controller.hero.media_id, 24)
+        self.assertIs(restored.providers, environments[1])
+        self.assertIsNot(restored._operation_coordinator, original._operation_coordinator)
+        self.assertEqual(resource_closes, environments)
+
     def test_font_scope_is_reentered_per_window_not_playback_and_latest_snapshot_wins(self):
         result = self.run_windows(
             [self.destination, self.destination, None], ["restore", "restore"],
