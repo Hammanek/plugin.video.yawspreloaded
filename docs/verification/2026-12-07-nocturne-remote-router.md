@@ -2,7 +2,8 @@
 
 - **Datum:** 2026-12-07
 - **Připravovaná verze:** `2.3.3`
-- **Schválený produkční základ:** `5ed56542850e5cf1e439d500283ca03a5c2c265f`; finální celkový source HEAD zahrnuje i oddělený dokumentační commit
+- **Schválený produkční základ nativní akceptace:** `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78`; finální celkový source HEAD zahrnuje i oddělený dokumentační closeout commit
+- **Historický router základ:** `5ed56542850e5cf1e439d500283ca03a5c2c265f`; starší výsledky níže zůstávají jako historie oprav, nikoli poslední native/runtime stav
 - **Rozsah:** centrální remote router, WindowXML prezentace, retry/Settings, playback/mutace a deterministická navigační matice
 
 ## Hranice důkazu
@@ -141,9 +142,47 @@ Diagnostika `NOCTURNE_TRACE` byla pouze dočasná v nainstalovaném profilu, obs
 
 Zbývá neověřené: fyzický dálkový ovladač/TV, natural-end playback, obě druhé XML varianty v běhu, obousměrné wraparound hraniční cesty, Click/SELECT časování fyzického zařízení, destruktivní operace a většina retry/Settings detailů. Původní archiv se SHA-256 `a555923c…e6b64` už po těchto opravách neodpovídá finálnímu zdroji a je nahrazen nově vydaným archivem uvedeným v uzávěrce práce.
 
-## Otevřený nativní TV checklist
+## Finální softwarová GUI akceptace 2026-12-07 —Tasks 1–5
 
-Každý bod zůstává **OPEN**, dokud jej uživatel neověří v cílovém Kodi s reálným dálkovým ovládáním a daty. Žádná položka není předvyplněná unit testem.
+Tato závěrka nahrazuje dřívější otevřený stav softwarové GUI akceptace; historické checklisty a výsledky výše zůstávají zachované jako průběh oprav. Produkční zdroj nativních běhů je `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78` a nebyl během Task 5 změněn. Vstupy šly pouze viditelnou softwarovou myší/klávesnicí do reálného Kodi 21.2 Microsoft Store. Nešlo o fyzický dálkový ovladač, univerzální měření Kodi ani test chráněného skin/font nastavení.
+
+| Oblast | Aktuální výsledek a přesná mez |
+| --- | --- |
+| Navigace, Search, utility, Page/wheel, Show More, layout | **PASS v evidenci Tasks 1–3.** Prošly všechny horní destinace, CTA/More fokus, Search a utility bez zbytečného dotazu, retry se dvěma stejnými čteními, dlouhé názvy, velikost vpravo, šest sloupců a partial row. Scrollbar prokázal návrat fokusu, nikoli plný poziční scroll. Stabilní prázdná Home řada nebyla dostupná; pouze skutečná cold/loading inertní řada. |
+| Detail → sezóna → epizoda → soubory a Back | **PASS.** Zachovaly se přesné původní objekty, control/index/offset/history a následný vstup. Jeden Down po Stop bez nativní události zůstal INCONCLUSIVE, nebyl opakován ani označen jako produkční defect. |
+| Persistent original-owner playback | **PASS pro akceptované LOCAL_MEDIA_FIXTURE případy.** Ordinální řádky 5800/5801 a current-slot 5802 po skutečném video startu/Stop obnovily stejný původní modal, řádek i vstup. Natural Ended byl přijat z AVStarted/fullscreen/progress/Ended a následného vstupu; jeho vlastní fullscreen PNG zůstává NOT VERIFIABLE. Resolver/starter/read fault a inert no-start byly odděleně označené SIMULATED/INERT případy, nikoli selhání ani spolehlivost poskytovatele. |
+| Settings a async focus | **PASS pro povinnou matici.** 10 pending + 10 settled případů; Queue `12→13`, History `14→15`, žádné zbytečné settled čtení. Devět pre-PRESENT top-nav cílů bylo dosaženo, osm má úplný retention důkaz; Home přišel po PRESENT a Movies je neúplný. Požadavek top-nav-nebo-CTA je splněn; samostatné CTA pokusy zůstávají INCONCLUSIVE a nejsou rozšiřovány na PASS. |
+| Poskytovatel a fyzické prostředí | **NEPROKÁZÁNO / VYLOUČENO.** Běžný vzdálený provider stream playback a uptime nejsou prokázány lokálním fixture. Fyzický dálkový ovladač/TV a destruktivní akce byly vyloučeny. Žádný účet, Watchlist, watched stav, Queue/History položka, download ani nastavení nebyly záměrně mutovány; běžné přehrání může zapsat standardní historii. |
+
+### Nativní Click/SELECT měření — Task 5
+
+Běh použil fresh Kodi PID `10856`, owner instance `1`, layout `NetflixHome.xml`. `NOCTURNE_T5` obsahoval pouze monotonické časové hodnoty, action/control/focus/screen/epoch, router NOP/ACTIVATE a počty aktivací. `TOKEN` je čas až po dokončení click-handlingu, ne fyzický mouse-down. Uvedené časy UTC jsou čtena z oddělených evidence souborů; počet aktivací je globální čítač téhož ownera a každá operace má vlastní log offset. Nebyly sloučeny opakované pokusy.
+
+| Operace | Naměřený výsledek | Verdikt |
+| --- | --- | --- |
+| `T01` 17:26:42Z, skutečná myš na 2002 | Click aktivace `0→1`, token screen/epoch `movies/2`; následovala action `100` s NOP a age `0 ms`, která token zrušila. Žádná action `7`. | **PASS click-only.** Nešlo o ztracený SELECT ani produkční FAIL. |
+| `T02` 17:27:16Z, nativní Enter na 2002 | `onClick` aktivace `1→2`, token `movies/3`; skutečná následná action `7` měla age `0 ms` v rozlišení nativních hodin a router **NOP**, aktivace zůstala `2`. | **PASS Click → SELECT.** Druhotné echo neprovedlo druhou aktivaci. |
+| `T04` 17:28:25Z, keypad Enter na 2003 | Pokus o action-only variantu opět vytvořil `onClick` aktivaci `2→3`, token `shows/4` a skutečný action-7 echo NOP v `16 ms`; aktivace zůstala `3`. | **PASS jako druhé samostatné měření Click → SELECT; INCONCLUSIVE pro action-only.** Neoznačeno jako defect. |
+| `T05` 17:28:55Z a pasivní pozorování | Samostatná myš provedla aktivaci `3→4`, token `shows/5`, action `100` NOP zrušila token v `0 ms`, žádná action `7`. | **PASS click-only / missing SELECT bez živého tokenu.** Neprokazuje expiraci živého tokenu. |
+| `T06` 17:29:14Z, nový Enter po delší prodlevě | Na vstupu `token=0`, `onClick` zvýšil aktivace `4→5` právě jednou; vlastní následný echo v `0 ms` skončil NOP. | **PASS nový Enter bez použitelného tokenu.** Byl to Click-origin Enter, nikoli action-only SELECT. |
+
+**Nevygenerované varianty:** ve všech naturally dostupných raw-mouse click-only sekvencích action `100` zrušila token okamžitě. Nepodařilo se tedy viditelnou akcí vytvořit chybějící echo s **stále použitelným tokenem až za hranici `0.250`**, ani následný fresh action-only SELECT. Hlavní i keypad Enter na použitelných button controls začaly `onClick`. Tyto dvě varianty jsou **INCONCLUSIVE**, nikoli PASS ani bug. Nebyl přímo volán privátní `onAction`, vložen umělý delay ani smyšlené echo. Brzký nový Enter během platného tokenu je záměrně ambiguitní a potlačení se nehodnotí jako trvale ztracený vstup. Pozorované nativní hodiny měly v záznamech milisekundové kvantizace; `0.250` sekundy zůstává implementační parametr `elapsed < window`, nikoli měřená univerzální prodleva Kodi nebo chování fyzické dálky.
+
+### Alternativní XML — normální blocker a oddělený FORCED_STRUCTURAL_XML
+
+Normální produkční výběr `NetflixFontsetHome.xml` je na této Microsoft Store instalaci **BLOCKED**: `WindowsApps`/protected Estuary brání požadované spravované Font.xml aktivaci. Nebyl změněn protected skin, Kodi font setting ani profile backup.
+
+Jediná vykonaná alternativa byla oddělená fresh-activation **FORCED_STRUCTURAL_XML** no-op scope přes existující `run(fontset_scope=...)` seam. Běžný four-argument constructor, router a playback-starter kontrakt zůstaly nedotčené; nepoužil se retained classic owner ani mid-activation přepnutí. Fresh Kodi PID `23108`, instance `1` zaznamenala `FORCED_SCOPE`, `NATIVE_CONSTRUCT layout=NetflixFontsetHome.xml`, `BIND_LAYOUT family=nocturne`, přirozené `onInit`, běžnou read-only navigaci Home → Movies a dva Back až `run_exit`.
+
+Výsledek je **PASS pouze pro strukturální XML runtime kompatibilitu**. Bez registrovaných Nocturne aliasů to není důkaz produkční typografie, běžného selektoru ani alternativního font nastavení.
+
+### Závěrečná sada a nezávislý review
+
+Finální `python -B -m unittest discover -s tests -q` na source/docs vypsal `Ran 1266 tests`, `OK (skipped=3)`; `git diff --check` skončil bez výstupu. Předchozí Tasks 1–4 mají vlastní zaznamenané review verdikty. **Nezávislý review Task 5 a finální whole-branch review se konají až po tomto reportu a zde nejsou prohlašovány za provedené ani úspěšné.**
+
+## Historický otevřený softwarový checklist před Tasks 1–5
+
+Následující body byly **OPEN před dodatečnou akceptací**. Jejich aktuální výsledek je uveden v závěrce výše; zaškrtávací pole zůstávají jako historický bod od větvení, nikoli aktuální přehled nehotových softwarových úkolů. Pro fyzický TV/remote checklist nadále platí, že jej může ověřit pouze uživatel s cílovým zařízením.
 
 - [ ] **Queue/History single-open:** jedno OK otevře právě požadovanou obrazovku bez SELECT echo aktivace prvního souboru a bez autoplay.
 - [ ] **První file Enter:** po Movie → files a také Queue/History → files první nový Enter na zvoleném file-row spustí právě jedno resolved přehrání, bez opakovaného hledání.
@@ -163,4 +202,4 @@ Každý bod zůstává **OPEN**, dokud jej uživatel neověří v cílovém Kodi
 
 ## Release rozhodnutí
 
-Tato zpráva nepovoluje tvrdit „nativně ověřeno“ ani „perfektní na TV“. Dokončení release závisí na uživatelském projítí checklistu výše a záznamu skutečných Kodi/TV výsledků. Tagování, push, publikace a main-profile nasazení jsou oddělená pozdější rozhodnutí.
+Softwarová GUI akceptace má výsledky uvedené v závěrce, ale tato zpráva stále nepovoluje tvrdit „nativně ověřeno na TV“, běžný vzdálený provider playback ani úspěch všech timing variant. Fyzická TV/remote akceptace a destruktivní operace nejsou součástí provedeného rozsahu. Tagování, push, publikace a main-profile nasazení jsou oddělená pozdější rozhodnutí; nezávislé Task 5/whole-branch reviews teprve následují.
