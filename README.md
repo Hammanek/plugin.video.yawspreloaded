@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.3.2-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.3.3-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -47,6 +47,8 @@ Ne všechno je přepracované od začátku. Pro vyhledávání, přihlášení, 
 - **Fronta a historie:** dostupné z akcí v detailu a navigačních prvků, včetně přidání či odebrání položky.
 - **Mřížka a seznam:** katalogové kategorie mají jednu nebo více řad v šesti sloupcích. Osmičková horní navigace zahrnuje Domů, Filmy, Seriály, Můj seznam, Hledat, Frontu, Historii a Nastavení; vše je dostupné šipkami. Šipky, kolečko myši, PageUp/PageDown a viditelný posuvník ovládají společný obsah i seznam souborů. Fokus zůstává plně viditelný, včetně akce **Zkusit znovu**.
 - **Ovládání dálkou i klávesnicí:** všechny viditelné prvky jsou dostupné šipkami — horní navigace, karty a souborové řádky, **zobrazit vše ›**, **Najít**, stránkování a CTA. Šipka nahoru na první položce obnoví hero a další krok vede do horního menu. Výrazný fokus, kompaktní primární tlačítka s kompletními lokalizovanými popisky, návrat na předchozí výběr a možnost opakovat načtení po chybě. Omezený textbox popisu nemění fokus ani nespouští časované přepočty rozložení ovládacích prvků. Hero a bloky pod ním jsou posunuté nahoru pro volný prostor pod nimi a rámeček sleduje identitu vybrané karty i při posouvání celou mřížkou.
+- **Jednotný router dálkového ovládání:** nativní události sdílejí jedna pravidla pro šipky, Enter, Back, PageUp/PageDown a kolečko. Druhotné **Click → SELECT** echo se spotřebuje jednou a neaktivuje cílovou obrazovku; samostatný první Enter na file-row nadále spustí právě jedno přehrání. Korelace používá laditelných **250 ms** s monotonickými hodinami, bez nového časovače. Jakýkoli nezávislý vstup ji okamžitě ukončí.
+- **Stabilní fokus a mezistavy:** dokončení čtení zachová novější horní navigaci nebo CTA, obnoví kartu podle identity a při **zobrazit vše ›** drží původní řadu i při opačném dokončení. Loading je inertní. **Zkusit znovu** načte pouze chybnou řadu s původním dotazem, stránkováním, kategorií, řazením či kolekcí. Návrat z **Nastavení** obnoví pouze nedokončená nebo zneplatněná čtení aktuální obrazovky, nikoli nezávisle úspěšné řady. Search ponechá utility dostupné a Back obnoví původní hledání. Ve Frontě souhlasí popisek **Odebrat z fronty** se skutečnou operací a Fronta či Historie se jedním OK nezačnou přehrávat.
 - **Návrat po přehrání:** po skončení nebo zastavení přehrávání se znovu otevře původní obrazovka a obnoví detail, karta nebo řádek souboru, fokus i svislá pozice. Médium se samo znovu nespustí. Stav se drží pouze v paměti běžícího vstupního skriptu, ne v nastavení ani logu.
 
 Při práci na pozadí se obrazovka nesnaží čekat na celý vzdálený katalog. **Přehrát**, změny fronty/historie a označení zhlédnutého se v Nocturne vyřizují přes omezené operace mimo GUI; duplicitní konfliktní akce se nezasílají podruhé a pozdní výsledek nemůže přehrát jiný výběr ani obnovit již zavřené okno. Pokud poskytovatel odpověď nedodá, doplněk zachová použitelný stav a nabídne opakování.
@@ -65,17 +67,19 @@ Ostatní verze Kodi, skiny, platformy a síťová úložiště nejsou v README p
 
 ### Stabilní vydání
 
-Aktuální stabilní vydání je **[release v2.3.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.3.2)**.
+Aktuální stabilní vydání je **[release v2.3.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.3.3)**.
 
-1. Stáhněte **[instalační ZIP verze 2.3.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.3.2/plugin.video.yawspreloaded-2.3.2.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
+1. Stáhněte **[instalační ZIP verze 2.3.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.3.3/plugin.video.yawspreloaded-2.3.3.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest).
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
 5. Pro filmové informace a Watchlist doplňte také TMDB API klíč.
 
-**Obsah vydání:** instalační ZIP `v2.3.2` obsahuje dokončený režim Nocturne s vertikální mřížkou, přímou aktivací filmů a uložených dotazů, jednořádkovými výsledky Webshare a návratem na původní prezentaci po přehrání. Zachovává kolekce **Moje filmy** a **Moje seriály**, **zobrazit vše ›**, opětovné spuštění Nocturne po zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Nově opravuje první příčinu natural-end restore a Kodi abort, spouští soubor rovnou z jeho řádku a zpřístupňuje horní menu, hero i zobrazit vše dálkovými šipkami. Přehrávání a mutace účtu přesouvá mimo GUI, vykonává pouze změněné nativní zápisy a omezuje kopírování, historii, zastaralá čtení i notifikace. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+Pro lokální offline test bez publikace použijte archiv `plugin.video.yawspreloaded-2.3.3.zip` stejným postupem **Instalovat ze souboru zip**. Verifikační zpráva uvádí kontrolu archivu a otevřenou TV akceptaci; samotný ZIP není důkazem nativního úspěchu.
 
-**Hranice ověření:** automatické testy pokrývají navigaci, omezené pooly GUI prvků, shodu karet a souborů s fokusem, paměťovou obnovu prezentace a playback stavový automat. Nativní akceptace přímých akcí, kompaktních CTA, posouvání dlouhého názvu souboru při fokusu, pravé velikosti, kolečka, mřížky, detail Back i skutečného zastavení a přirozeného konce videa v Kodi čeká na uživatelské ověření; samotné testy ji nevydávají za splněnou.
+**Obsah vydání:** instalační ZIP `v2.3.3` obsahuje dokončený režim Nocturne s vertikální mřížkou, přímou aktivací filmů a uložených dotazů, jednořádkovými výsledky Webshare a návratem na původní prezentaci po přehrání. Zachovává kolekce **Moje filmy** a **Moje seriály**, **zobrazit vše ›**, opětovné spuštění Nocturne po zavření a delší popisy třířádkovým textboxem s nativním posouváním textu a staticky bezpečnými pozicemi ovládání. Router nově sjednocuje nativní vstupy, potlačuje SELECT echo bez blokování prvního nového Enter na souboru a drží viditelný fokus, CTA, původní Show More řadu i novější uživatelskou navigaci při dokončení čtení. Loading je inertní, retry obnovuje jen chybný zdroj, Nastavení restartuje pouze potřebná čtení, Search zachovává utility a Back kontext a Fronta má popisek shodný s operací. Zachované jsou opravy natural-end restore a Kodi abort, přehrávání a mutace účtu mimo GUI, zápisy jen změněných nativních slotů, omezená retence a kooperativní ukončení zastaralých čtení. Logování chyb TMDB obsahuje bezpečný typ příčiny bez citlivých údajů. Starší instalační ZIP `v2.1.0` funkce Nocturne neobsahoval.
+
+**Hranice ověření:** automatické testy pokrývají navigaci, omezené pooly GUI prvků, shodu karet a souborů s fokusem, paměťovou obnovu prezentace a playback stavový automat. Pro router verze 2.3.3 jde o unit/mock výsledky s řízenými providery a injektovanými hodinami, nikoli o měření nativního načasování Kodi; podrobnosti a otevřený checklist obsahuje [ověřovací zpráva routeru](docs/verification/2026-12-07-nocturne-remote-router.md). Nativní akceptace přímých akcí, SELECT echa, kompaktních CTA, posouvání dlouhého názvu souboru při fokusu, pravé velikosti, kolečka, mřížky, retry, návratu z Nastavení, detail Back i skutečného zastavení a přirozeného konce videa v Kodi čeká na uživatelské ověření; samotné testy ji nevydávají za splněnou.
 
 ### Připojení TMDB Watchlistu
 

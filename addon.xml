@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.2" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.3" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.3.2 má v Nocturne přímé otevření Webshare filmem či uloženým dotazem a jednořádkové soubory s posouvaným názvem a velikostí vpravo. Vertikální mřížka má šesti sloupců, popis v rozsahu tří řádků, posun 17 pixelů, Moje filmy a Moje seriály, zobrazit vše a created_at.desc; vybraná karta přežije async změny a obnova po stop/ended zůstává v paměti bez replay. Opravuje první ended příčinu, Kodi abort, file/CTA fokus a ukončení Nocturne. Přehrávání a mutace fronty/historie běží na pozadí mimo GUI. Render sdružuje změny a používá jen změněné sloty. Retence čtecích operací a historie je omezená a kooperativně ukončuje stale reads; chyby hlásí bezpečný typ příčiny. Jedna nativní služba má 32 background rezervací a jednu interaktivní. Šipky projdou horní menu, zobrazit vše a CTA; první položka odhalí hero a Enter na soubor spustí přehrání. Zachován je watchlist.</news>
+        <news>Verze 2.3.3 sjednocuje ovládání Nocturne routerem: potlačí echo Click → SELECT, první nový Enter na soubor spustí jedno přehrání a loading je inertní. Retry načte pouze chybnou řadu se stejnými parametry; Nastavení obnoví jen potřebná čtení. Šipky projdou menu, CTA, zobrazit vše a původní řady. Vybraná karta, fokus a hero přežijí async změny a opačné dokončení. Search zachová utility i Back kontext; Fronta a Historie se otevřou bez autoplay a Fronta má shodný popisek/akci Odebrat z fronty. Zachované je přímé Webshare hledání filmem či uloženým dotazem, jednořádkové soubory s posouvaným názvem a velikostí vpravo a obnova po stop/ended bez replay. Mřížka má šesti sloupců, popis tří řádků, posun 17 pixelů, Moje filmy, Moje seriály, watchlist a created_at.desc. Opravuje Kodi abort a ukončení Nocturne. Přehrávání a mutace fronty/historie běží mimo GUI; nativní služba má 32 background rezervací a jednu interaktivní. Chyby hlásí bezpečný typ příčiny.</news>
     </extension>
 </addon>

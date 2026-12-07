@@ -10,6 +10,9 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 README_PATH = ROOT / "README.md"
 TECHNICAL_PATH = ROOT / "TECHNICAL.md"
+REMOTE_VERIFICATION_PATH = (
+    ROOT / "docs" / "verification" / "2026-12-07-nocturne-remote-router.md"
+)
 EVIDENCE_DIR = ROOT / ".superpowers" / "sdd" / "2026-11-25-performance-remediation"
 COVERAGE_PATH = EVIDENCE_DIR / "performance-coverage.json"
 PERFORMANCE_IDS = {"PERF-{0:02d}".format(number) for number in range(1, 10)}
@@ -262,7 +265,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
     def test_user_readme_marks_current_release_as_nocturne(self):
-        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.2`.*obsahuje dokončený režim Nocturne")
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.3`.*obsahuje dokončený režim Nocturne")
         self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
@@ -329,10 +332,10 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.3.2")
-        self.assertIn("verze-2.3.2-blue.svg", self.readme)
-        self.assertIn("releases/download/v2.3.2/plugin.video.yawspreloaded-2.3.2.zip", self.readme)
-        self.assertIn("release v2.3.2", self.readme)
+        self.assertEqual(addon_version, "2.3.3")
+        self.assertIn("verze-2.3.3-blue.svg", self.readme)
+        self.assertIn("releases/download/v2.3.3/plugin.video.yawspreloaded-2.3.3.zip", self.readme)
+        self.assertIn("release v2.3.3", self.readme)
         self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
@@ -418,16 +421,17 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_2_3_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.3.2")
+        self.assertEqual(addon.get("version"), "2.3.3")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.3.2", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
+            "2.3.3", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
-            "watchlist", "front", "histori", "Kodi",
+            "watchlist", "front", "histori", "Kodi", "router", "SELECT",
+            "loading", "Nastavení", "původní řady",
         ):
             with self.subTest(phrase=phrase):
                 self.assertRegex(normalized, "(?i)" + re.escape(phrase))
@@ -471,6 +475,57 @@ class DocumentationContractTests(unittest.TestCase):
         for phrase in ("přím", "uložen", "jednořádkov", "velikost"):
             with self.subTest(phrase=phrase):
                 self.assertRegex(normalized, "(?i)" + re.escape(phrase))
+
+    def test_remote_router_release_and_verification_keep_native_limits_explicit(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        evidence = REMOTE_VERIFICATION_PATH.read_text(encoding="utf-8")
+        for phrase in (
+            "Jednotný router",
+            "Click → SELECT",
+            "250 ms",
+            "pouze chybnou řadu",
+            "Nastavení",
+            "Odebrat z fronty",
+            "docs/verification/2026-12-07-nocturne-remote-router.md",
+        ):
+            with self.subTest(document="README", phrase=phrase):
+                self.assertIn(phrase, user)
+        for phrase in (
+            "`yawsp_app/nocturne_remote_router.py`",
+            "`RemoteRouter`",
+            "`0.250`",
+            "Click → SELECT",
+            "59999",
+            "pouze nezdařenou řadu",
+            "pending/invalidated",
+            "docs/verification/2026-12-07-nocturne-remote-router.md",
+        ):
+            with self.subTest(document="TECHNICAL", phrase=phrase):
+                self.assertIn(phrase, self.readme)
+        for phrase in (
+            "8c90725dc8347734e6988069f9f7a5fd89a490bc",
+            "408",
+            "1244",
+            "0.249",
+            "0.250",
+            "59999",
+            "python -B -m unittest discover -s tests -q",
+            "git diff --check",
+            "Queue/History",
+            "Show More",
+            "Page/scroll",
+            "playback restore",
+            "unit/mock",
+            "Nebyl spuštěn žádný reálný Kodi",
+        ):
+            with self.subTest(document="verification", phrase=phrase):
+                self.assertIn(phrase, evidence)
+        self.assertGreaterEqual(evidence.count("- [ ]"), 11)
+        self.assertRegex(
+            evidence,
+            r"(?i)0\.250.{0,180}(?:není|nejsou|nejde).{0,100}(?:měřen|Kodi)|"
+            r"(?:není|nejsou|nejde).{0,100}(?:měřen|Kodi).{0,180}0\.250",
+        )
 
     def test_readme_documents_native_metadata_and_manual_watchlist_refresh(self):
         for phrase in (
