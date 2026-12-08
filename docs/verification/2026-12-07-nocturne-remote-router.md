@@ -2,9 +2,26 @@
 
 - **Datum:** 2026-12-07
 - **Připravovaná verze:** `2.3.3`
-- **Schválený produkční základ nativní akceptace:** `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78`; finální celkový source HEAD zahrnuje i oddělený dokumentační closeout commit
+- **Historický produkční základ předchozí nativní akceptace:** `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78`; nepopisuje samostatně novou comprehensive matici
+- **Základ comprehensive plánu:** `1be8d18f41bb1f38c9b3dd204a4ec3a9b0fb3732`; reviewed kandidát Tasks 3/8 k němu přidává pouze pointer konverzi/action-100 cache, jejich regrese a upřesněný plán
+- **Reviewed pointer zdroj/test před phase-1 commitem:** `yawsp_app/netflix_window.py` SHA-256 `930a1305bd74a303d9c3b76b258a2696fdf9bf5a16a0f23cad0e786737f3c35f`; `tests/test_netflix_window.py` SHA-256 `7eda62e58f49901895d88b75bc7ef141df93a8d72749a851eeb3aa3ef81602b9`
 - **Historický router základ:** `5ed56542850e5cf1e439d500283ca03a5c2c265f`; starší výsledky níže zůstávají jako historie oprav, nikoli poslední native/runtime stav
+- **Aktuální authoritative souhrn:** [comprehensive evidence](2026-12-07-comprehensive-nocturne-evidence.md); následující aktuální tabulka má přednost před přechodovými texty v historických sekcích
 - **Rozsah:** centrální remote router, WindowXML prezentace, retry/Settings, playback/mutace a deterministická navigační matice
+
+## Aktuální verdikt po reviewed Tasks 1–7 (2026-12-08)
+
+| Task | Aktuální dispečink, bez slučování scénářů |
+| --- | --- |
+| 1 — reálný provider, playback a Stop | **BLOCKED/INCONCLUSIVE před AVStarted; žádné skutečné video ani viditelný Stop PASS.** Resolver a starter proběhly jednou, ale `AVStarted=0`, pozitivní progress/fullscreen/frames nebyly doloženy a `visible_stop_count=0`. Pozdější spontánní `Stopped` není uživatelský Stop ani obnova původního řádku. |
+| 2 — reálný provider natural Ended | **BLOCKED prerequisite; native Ended/seek/restore NOT_EXECUTED.** Chybí povinná skutečná přehrávaná media z Task 1. Offline validator má po dvou opravách `44/44`; není to důkaz Ended. |
+| 3 — CTA, pointer, rendering a empty-inert | Wheel/PageUp/PageDown a current-object aktivace **bounded PASS**; amount2 drag konverze na Kodi 21.2/1920×1080 **bounded PASS**; partial/long/fallback rendering **PASS**. **První trough click po obou reviewed opravách stále FAIL a není vyřešen.** Home/Movies/cold-entry a supporting CTA jsou **INCONCLUSIVE**; empty-inert Up/Down je **INCONCLUSIVE AUTOMATION_ARROW_DELIVERY**. Celkový scrollbar požadavek je **FAIL**. |
+| 4 — izolovaný Click/SELECT | **Overall INCONCLUSIVE.** Pouze click-only má supporting **PASS**. `Input.ExecuteAction` i samostatné `Input.Select` jsou **BLOCKED před spuštěním služby/jakýmkoli callem** kvůli nedoložitelnému loopback-only bindu. Matching echo, expired/missing token a independent cancel zůstávají **INCONCLUSIVE**; opravený offline missing-token oracle `25/25` nativní verdikt nemění. |
+| 5 — fonty a obrazovky | Skutečný produkční `NocturneFontScope`, **11 aliasů**, `NetflixFontsetHome.xml`, Home a media grid mají **bounded PASS v ISOLATED_ENVIRONMENT/SYNTHETIC_FIXTURE**; restorace a quiescence **PASS**. Hero-specifický media-grid fallback, detail, Search/files jsou **INCONCLUSIVE/NOT_REACHED** po `TRACE_TIMEOUT`; overall **INCONCLUSIVE**. |
+| 6 — alternativní prostředí | Kodi **21.3/Estuary 4.0.0** i Kodi **21.2/Confluence 5.0.9** jsou **INCONCLUSIVE**: nula WindowXML callbacků a screenshotů, žádné F12 ani dodaný vstup. Offline opravený derivation summary `10/10` nezakládá compatibility PASS ani produktový FAIL. |
+| 7 — kontrolované mutace | Pouze `focus_navigation_no_mutation` Home→Movies→Home je native **PASS**. Enqueue, dequeue/mapping, history removal, watched success/error/retry/empty-inert, held stale-epoch, Settings return, synthetic playback return a browse-no-watched jsou všechny **INCONCLUSIVE/NOT_REACHED**. Offline oracle `18/18` nezakládá native synthetic-mutation ani live-account acceptance. |
+
+Podrobné scénáře, primární evidence, pointer RED→GREEN historie a všechny deferred Minor poznámky jsou v [samostatném comprehensive indexu](2026-12-07-comprehensive-nocturne-evidence.md). [Fyzický TV/remote checklist](2026-12-07-nocturne-manual-tv-checklist.md) zůstává celý nezaškrtnutý a čeká na uživatele. Původní lokální ZIP (`300852` bajtů, SHA-256 `836a8fc03faad94541e19efc5878056de9b47e1c5d4343549472aa8924982121`) zůstal v phase 1 bajtově nedotčený; **neobsahuje reviewed pointer diff z Task 3 a není fresh archivem phase-1 kandidáta**. Žádný tag, push, merge, publikace, ZIP rebuild ani nová instalace nebyly v phase 1 provedeny.
 
 ## Hranice důkazu
 
@@ -142,9 +159,9 @@ Diagnostika `NOCTURNE_TRACE` byla pouze dočasná v nainstalovaném profilu, obs
 
 Zbývá neověřené: fyzický dálkový ovladač/TV, natural-end playback, obě druhé XML varianty v běhu, obousměrné wraparound hraniční cesty, Click/SELECT časování fyzického zařízení, destruktivní operace a většina retry/Settings detailů. Původní archiv se SHA-256 `a555923c…e6b64` už po těchto opravách neodpovídá finálnímu zdroji a je nahrazen nově vydaným archivem uvedeným v uzávěrce práce.
 
-## Finální softwarová GUI akceptace 2026-12-07 —Tasks 1–5
+## Předchozí softwarová GUI uzávěrka 2026-12-07 — historické Tasks 1–5 před comprehensive plánem
 
-Tato závěrka nahrazuje dřívější otevřený stav softwarové GUI akceptace; historické checklisty a výsledky výše zůstávají zachované jako průběh oprav. Produkční zdroj nativních běhů je `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78` a nebyl během Task 5 změněn. Vstupy šly pouze viditelnou softwarovou myší/klávesnicí do reálného Kodi 21.2 Microsoft Store. Nešlo o fyzický dálkový ovladač, univerzální měření Kodi ani test chráněného skin/font nastavení.
+Tato závěrka nahrazovala dřívější otevřený stav softwarové GUI akceptace před novým comprehensive plánem; historické checklisty a výsledky výše zůstávají zachované jako průběh oprav. Nové reviewed Tasks 1–7 mají jiné a od sebe oddělené scénáře, proto aktuální výsledky určuje tabulka na začátku a comprehensive index, nikoli tento starší souhrn. Produkční zdroj nativních běhů je `4d57d4adc2ae95b9ee58d7f2caadb680315f4b78` a nebyl během Task 5 změněn. Vstupy šly pouze viditelnou softwarovou myší/klávesnicí do reálného Kodi 21.2 Microsoft Store. Nešlo o fyzický dálkový ovladač, univerzální měření Kodi ani test chráněného skin/font nastavení.
 
 | Oblast | Aktuální výsledek a přesná mez |
 | --- | --- |
@@ -178,7 +195,7 @@ Výsledek je **PASS pouze pro strukturální XML runtime kompatibilitu**. Bez re
 
 ### Závěrečná sada a nezávislý review
 
-Původní průběžné textové hodnoty `Ran 45 tests in 10.947s`, `Ran 1266 tests in 112.876s` a `Ran 1266 tests in 98.406s` byly operator-reported mezivýsledky bez dochovaného úplného stdout/stderr/exit-code transcriptu; nejsou používány jako primární důkaz finální dokumentační provenance. Pro nový docs HEAD s touto opravou jsou povinné svěží příkazy a jejich nezkrácené kombinované stdout/stderr dochovány v externím `C:\Users\jkrat\AppData\Local\Temp\opencode\kodi-live\task5-fix1-primary-evidence\`: `focused-tests.txt`, `full-tests.txt`, `git-diff-check.txt`, `tasklist.txt` a `metadata.json`. Metadata obsahují přesné příkazy, HEAD, start/end časy, exit codes, kontroly návratového kódu runneru a SHA-256 artefaktů. Aktuální naměřené souhrny a jejich primární evidence jsou zapsány v následné fix-round zprávě; tato dokumentační změna sama o sobě není nové tvrzení o průchodu testů. Předchozí Tasks 1–4 mají vlastní zaznamenané review verdikty. **Nezávislý scoped re-review Task 5 a finální whole-branch review se konají až po tomto reportu a zde nejsou prohlašovány za provedené ani úspěšné.**
+Původní průběžné textové hodnoty `Ran 45 tests in 10.947s`, `Ran 1266 tests in 112.876s` a `Ran 1266 tests in 98.406s` byly operator-reported mezivýsledky bez dochovaného úplného stdout/stderr/exit-code transcriptu; nejsou používány jako primární důkaz finální dokumentační provenance. Pro ten historický docs HEAD byly povinné svěží příkazy a jejich nezkrácené kombinované stdout/stderr dochovány v externím `C:\Users\jkrat\AppData\Local\Temp\opencode\kodi-live\task5-fix1-primary-evidence\`: `focused-tests.txt`, `full-tests.txt`, `git-diff-check.txt`, `tasklist.txt` a `metadata.json`. Metadata obsahují přesné příkazy, HEAD, start/end časy, exit codes, kontroly návratového kódu runneru a SHA-256 artefaktů. **Historický scoped review Task 5 byl následně dokončen a nový comprehensive Task 5 má vlastní completed review; whole-branch review aktuálního phase-1 kandidáta teprve následuje a není zde prohlašován za provedený.**
 
 ## Historický otevřený softwarový checklist před Tasks 1–5
 
@@ -202,9 +219,11 @@ Následující body byly **OPEN před dodatečnou akceptací**. Jejich aktuáln�
 
 ## Release rozhodnutí
 
-Softwarová GUI akceptace má výsledky uvedené v závěrce, ale tato zpráva stále nepovoluje tvrdit „nativně ověřeno na TV“, běžný vzdálený provider playback ani úspěch všech timing variant. Fyzická TV/remote akceptace a destruktivní operace nejsou součástí provedeného rozsahu. Tagování, push, publikace a main-profile nasazení jsou oddělená pozdější rozhodnutí; nezávislé Task 5/whole-branch reviews teprve následují.
+Softwarová GUI akceptace má výsledky uvedené v závěrce, ale tato zpráva stále nepovoluje tvrdit „nativně ověřeno na TV“, běžný vzdálený provider playback ani úspěch všech timing variant. Fyzická TV/remote akceptace a destruktivní operace nejsou součástí provedeného rozsahu. Tagování, push, publikace a main-profile nasazení jsou oddělená pozdější rozhodnutí; scoped reviews Tasks 1–7 jsou dokončené s výsledky v aktuální tabulce, whole-branch review phase-1 kandidáta teprve následuje.
 
-## Obnova runtime, finální ZIP a instalace
+## Historická obnova runtime, předchozí finální ZIP a instalace před comprehensive plánem
+
+Následující ověřené archivy a instalace patří předchozím commitům. Nedokazují bajtovou shodu reviewed pointer kandidáta Tasks 3/8 a v phase 1 se neopakují.
 
 Po obou native bězích byl Kodi běžně uzavřen a celý nainstalovaný addon byl obnoven z `task1-installed-runtime-before-instrumentation.zip`, nikoli pouze z posledního diffu. Původní archiv: 101 members / 98 files, SHA-256 `46da661230387b0f669e886d15623d65f008dfb5ce125ace28b7fc1d413b76f1`. Všech 98 souborů se po obnově bajtově shodovalo se snapshotem a všech 42 Python souborů prošlo `compile()`. Manifest: `task5-pristine-restore-manifest.json`, SHA-256 `6528f38e5014da56750367bd1407b5513cd2d1d6fcf0a60bf4782b8945b88dd1`. Původní `advancedsettings.xml` má stále SHA-256 `1ee0fb225d625a37da28dc903817f16310ac43ca5bfc1961b28c6b013574bd45`. Z `kodi.log` a `kodi.old.log` bylo odstraněno pouze 232 + 378 řádků se schématy `NOCTURNE_`; ostatní logy, uživatelská data i evidence zůstaly zachované.
 

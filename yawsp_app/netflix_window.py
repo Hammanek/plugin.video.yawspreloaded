@@ -1510,18 +1510,33 @@ def create_window(
                 self._reconcile_grid_focus(0)
 
         def _pointer_y(self, action):
-            get_y = getattr(action, "getPosY", None)
-            value = get_y() if callable(get_y) else None
-            if type(value) in (int, float) and math.isfinite(value):
-                self._grid_pointer_y = value
-            elif self._grid_pointer_y is None:
+            get_amount_y = getattr(action, "getAmount2", None)
+            amount_y = get_amount_y() if callable(get_amount_y) else None
+            value = None
+            if type(amount_y) in (int, float) and math.isfinite(amount_y):
                 import xbmc
                 try:
-                    value = float(xbmc.getInfoLabel("System.Pointer(y)"))
+                    window_height = float(self.getHeight())
+                    screen_height = float(xbmc.getInfoLabel("System.ScreenHeight"))
+                    if math.isfinite(window_height) and screen_height > 0 and math.isfinite(screen_height):
+                        value = amount_y * window_height / screen_height
                 except (TypeError, ValueError, OverflowError):
                     value = None
-                if value is not None and math.isfinite(value):
-                    self._grid_pointer_y = int(value)
+            if type(value) in (int, float) and math.isfinite(value):
+                self._grid_pointer_y = value
+            else:
+                get_y = getattr(action, "getPosY", None)
+                value = get_y() if callable(get_y) else None
+                if type(value) in (int, float) and math.isfinite(value):
+                    self._grid_pointer_y = value
+                elif self._grid_pointer_y is None:
+                    import xbmc
+                    try:
+                        value = float(xbmc.getInfoLabel("System.Pointer(y)"))
+                    except (TypeError, ValueError, OverflowError):
+                        value = None
+                    if value is not None and math.isfinite(value):
+                        self._grid_pointer_y = int(value)
             return self._grid_pointer_y
 
         def _update_focus_frame(self, control_id):
@@ -2666,7 +2681,7 @@ def create_window(
                 return
             if action_id == 7:
                 return
-            if action_id == 107:
+            if action_id in (100, 107):
                 self._pointer_y(action)
             if action_id == 101:
                 self._grid_dragging = False
@@ -2675,7 +2690,8 @@ def create_window(
                 and (self.getFocusId() == 5703 or action_id == 106 and self._grid_dragging)
             ):
                 self._user_focus_revision += 1
-                self._scroll_grid_pointer(self._pointer_y(action))
+                pointer_y = self._pointer_y(action) if action_id == 106 else self._grid_pointer_y
+                self._scroll_grid_pointer(pointer_y)
                 return
             if action_id in (5, 6, 104, 105):
                 if action_id in (104, 105):

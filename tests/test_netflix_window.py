@@ -2193,6 +2193,130 @@ class NativeWindowTests(unittest.TestCase):
         primary.assert_not_called()
         self.assertEqual(self.window.screen, "home")
 
+    def test_amount2_render_y_scrolls_logical_grid_without_media_activation(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        self.window.getHeight = mock.Mock(return_value=720)
+        xbmc = mock.Mock()
+        xbmc.getInfoLabel.side_effect = lambda label: "1080" if label == "System.ScreenHeight" else "unsupported"
+
+        # Render-pixel conversion: 429/579/990 * 720/1080 = logical 286/386/660.
+        cases = (
+            (106, 429.0, 88, (0, 0)),
+            (106, 579.0, 269, (0, 0)),
+            (100, 990.0, 519, (0, 12)),
+        )
+        for action_id, amount2, expected_offset, expected_target in cases:
+            with self.subTest(amount2=amount2):
+                self.window.setFocusId(5703)
+                action = mock.Mock(
+                    spec=("getId", "getAmount1", "getAmount2"),
+                    getId=lambda: action_id, getAmount1=lambda: 2835.0,
+                    getAmount2=lambda: amount2,
+                )
+                with mock.patch.dict("sys.modules", {"xbmc": xbmc}):
+                    self.window.onAction(action)
+
+                self.assertEqual(self.window._grid_offset, expected_offset)
+                self.assertEqual(
+                    (self.window.controller.section_index, self.window.controller.card_index),
+                    expected_target,
+                )
+                expected_card = self.window.controller.rails[expected_target[0]].cards[expected_target[1]]
+                self.assertIs(self.window.hero, expected_card)
+                self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), expected_target)
+                self.assertEqual(self.window.screen, "home")
+        primary.assert_not_called()
+
+    def test_amount2_scroll_ignores_unusable_screen_height_and_restores_fallback(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(5600)
+        selected = self.window.hero
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        self.window.getHeight = mock.Mock(return_value=720)
+        for screen_height in ("0", "-1080", "not-a-number", "NaN", "Infinity"):
+            with self.subTest(screen_height=screen_height):
+                self.window.setFocusId(5703)
+                action = mock.Mock(
+                    spec=("getId", "getAmount1", "getAmount2"),
+                    getId=lambda: 100, getAmount1=lambda: 2835.0,
+                    getAmount2=lambda: 429.0,
+                )
+                xbmc = mock.Mock()
+                xbmc.getInfoLabel.side_effect = (
+                    lambda label: screen_height if label == "System.ScreenHeight" else "381"
+                )
+                with mock.patch.dict("sys.modules", {"xbmc": xbmc}):
+                    self.window.onAction(action)
+
+                self.assertEqual(self.window._grid_offset, 260)
+                self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (0, 0))
+                self.assertIs(self.window.hero, selected)
+                self.assertEqual(self.window.screen, "home")
+        primary.assert_not_called()
+
+    def test_amount2_trough_click_refreshes_cache_after_drag_focus_reconciles(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        for unused_step in range(3):
+            self.window.onAction(mock.Mock(getId=lambda: 4))
+        selected = self.window.hero
+        self.assertEqual(
+            (self.window.controller.section_index, self.window.controller.card_index),
+            (0, 18),
+        )
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        self.window.getHeight = mock.Mock(return_value=720)
+        xbmc = mock.Mock()
+        xbmc.getInfoLabel.side_effect = lambda label: "1080" if label == "System.ScreenHeight" else "unsupported"
+
+        def pointer(action_id, amount2):
+            return mock.Mock(
+                spec=("getId", "getAmount1", "getAmount2"),
+                getId=lambda: action_id, getAmount1=lambda: 2835.0,
+                getAmount2=lambda: amount2,
+            )
+
+        with mock.patch.dict("sys.modules", {"xbmc": xbmc}):
+            self.window.setFocusId(5703)
+            self.window.onAction(pointer(106, 579.0))
+            self.assertEqual(self.window._grid_pointer_y, 386.0)
+            self.assertEqual(self.window._grid_offset, 269)
+            self.assertIsNotNone(self.window._grid_renderer.slot_target(self.window.getFocusId()))
+
+            # A trough action refreshes coordinates only; its real click performs the scroll.
+            drag_offset = self.window._grid_offset
+            self.window.onAction(pointer(100, 990.0))
+            self.assertEqual(self.window._grid_offset, drag_offset)
+            self.window.onClick(5703)
+
+        self.assertEqual(self.window._grid_offset, 519)
+        self.assertEqual(self.window._grid_pointer_y, 660.0)
+        self.assertEqual(
+            (self.window.controller.section_index, self.window.controller.card_index),
+            (0, 18),
+        )
+        self.assertIs(self.window.hero, selected)
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), (0, 18))
+        primary.assert_not_called()
+        self.assertEqual(self.window.screen, "home")
+
     def test_scrollbar_click_and_drag_clamp_offset_without_media_activation(self):
         self.window.initialized = True
         self.window._reset_rails([Rail(
