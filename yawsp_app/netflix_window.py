@@ -193,7 +193,15 @@ def create_window(
             self._notification_focus_restore = None
             self._route_focus_apply = None
             self._grid_pointer_y = None
+            self._grid_pointer_revision = 0
             self._grid_dragging = False
+            self._trough_input_serial = 0
+            self._trough_receipt_serial = 0
+            self._trough_scroll_serial = 0
+            self._trough_pointer_serial = 0
+            self._trough_scroll_identity = None
+            self._trough_pointer_identity = None
+            self._trough_receipt = None
             self._grid_renderer = NativeGridRenderer(
                 self.getControl, self._action_layout_family,
                 status_label=self._placeholder_for_rail,
@@ -1524,11 +1532,13 @@ def create_window(
                     value = None
             if type(value) in (int, float) and math.isfinite(value):
                 self._grid_pointer_y = value
+                self._grid_pointer_revision += 1
             else:
                 get_y = getattr(action, "getPosY", None)
                 value = get_y() if callable(get_y) else None
                 if type(value) in (int, float) and math.isfinite(value):
                     self._grid_pointer_y = value
+                    self._grid_pointer_revision += 1
                 elif self._grid_pointer_y is None:
                     import xbmc
                     try:
@@ -1537,7 +1547,27 @@ def create_window(
                         value = None
                     if value is not None and math.isfinite(value):
                         self._grid_pointer_y = int(value)
+                        self._grid_pointer_revision += 1
             return self._grid_pointer_y
+
+        def _trough_interaction_identity(self):
+            return (
+                self._grid_document_signature,
+                self._grid_structure_signature(),
+                self._grid_presentation,
+                self._nocturne_sequence,
+                self._nocturne_generation,
+                self._presentation_focus_revision,
+                self._user_focus_revision,
+                self.getFocusId(),
+                self.controller.section_index,
+                self.controller.card_index,
+            )
+
+        def _cancel_trough_interaction(self):
+            self._trough_receipt = None
+            self._trough_scroll_identity = None
+            self._trough_pointer_identity = None
 
         def _update_focus_frame(self, control_id):
             self._render_rail_controls()
@@ -2555,6 +2585,7 @@ def create_window(
             return outcomes
 
         def _close_nocturne_operations(self):
+            self._cancel_trough_interaction()
             self._nocturne_lifecycle_state = self._operation_coordinator.close()
             self._pending_action = None
             self._private_playbacks.close()
@@ -2667,8 +2698,15 @@ def create_window(
 
         def onAction(self, action):
             if self.closed:
+                self._cancel_trough_interaction()
                 return
             action_id = action.getId()
+            self._trough_input_serial += 1
+            if action_id != 100:
+                self._cancel_trough_interaction()
+            else:
+                self._trough_scroll_identity = None
+                self._trough_pointer_identity = None
             command = self._remote_router.route_action(
                 action_id, self.getFocusId(), self.screen, self._grid_presentation,
             )
@@ -2681,10 +2719,25 @@ def create_window(
                 return
             if action_id == 7:
                 return
+            pointer_fresh = False
             if action_id in (100, 107):
+                pointer_revision = self._grid_pointer_revision
                 self._pointer_y(action)
+                pointer_fresh = pointer_revision != self._grid_pointer_revision
+                if action_id == 100 and pointer_fresh:
+                    self._trough_pointer_serial = self._trough_input_serial
+                    self._trough_pointer_identity = self._trough_interaction_identity()
             if action_id == 101:
                 self._grid_dragging = False
+            if action_id == 100 and self._trough_receipt is not None:
+                receipt, self._trough_receipt = self._trough_receipt, None
+                if not pointer_fresh or receipt["identity"] != self._trough_interaction_identity():
+                    self._trough_pointer_identity = None
+                    return
+                self._scroll_grid_pointer(self._grid_pointer_y)
+                self._trough_scroll_serial = self._trough_input_serial
+                self._trough_scroll_identity = self._trough_interaction_identity()
+                return
             if (
                 action_id in (100, 106)
                 and (self.getFocusId() == 5703 or action_id == 106 and self._grid_dragging)
@@ -2692,6 +2745,9 @@ def create_window(
                 self._user_focus_revision += 1
                 pointer_y = self._pointer_y(action) if action_id == 106 else self._grid_pointer_y
                 self._scroll_grid_pointer(pointer_y)
+                if action_id == 100:
+                    self._trough_scroll_serial = self._trough_input_serial
+                    self._trough_scroll_identity = self._trough_interaction_identity()
                 return
             if action_id in (5, 6, 104, 105):
                 if action_id in (104, 105):
@@ -2721,12 +2777,45 @@ def create_window(
                     return
                 self._sync_focus(self.getFocusId())
 
-        def _handle_click(self, controlId):
+        def _handle_click(self, controlId, correlate_click=False):
             if self.closed:
+                self._cancel_trough_interaction()
                 return
-            if controlId == 5703:
+            if not correlate_click and controlId == 5703:
                 self._scroll_grid_pointer(self._grid_pointer_y)
                 return True
+            if correlate_click:
+                previous_input_serial = self._trough_input_serial
+                self._trough_input_serial += 1
+                if controlId != 5703:
+                    self._cancel_trough_interaction()
+                else:
+                    identity = self._trough_interaction_identity()
+                    linked_scroll = (
+                        self._trough_scroll_serial == previous_input_serial
+                        and self._trough_scroll_identity is not None
+                    )
+                    linked_pointer = (
+                        self._trough_pointer_serial == previous_input_serial
+                        and self._trough_pointer_identity is not None
+                    )
+                    use_current_pointer = linked_pointer and self._trough_pointer_identity == identity
+                    self._cancel_trough_interaction()
+                    if linked_scroll:
+                        return True
+                    if linked_pointer:
+                        if use_current_pointer:
+                            self._scroll_grid_pointer(self._grid_pointer_y)
+                            self._trough_scroll_serial = self._trough_input_serial
+                            self._trough_scroll_identity = self._trough_interaction_identity()
+                        return True
+                    self._trough_receipt_serial += 1
+                    self._trough_receipt = {
+                        "input_serial": self._trough_input_serial,
+                        "receipt_serial": self._trough_receipt_serial,
+                        "identity": identity,
+                    }
+                    return True
             if controlId in _NAVIGATION:
                 target = _NAVIGATION[controlId]
                 self._season_show_card = None
@@ -2831,7 +2920,7 @@ def create_window(
             self._select_in_progress = True
             try:
                 previous_focus = self.getFocusId()
-                result = self._handle_click(controlId)
+                result = self._handle_click(controlId, correlate_click)
                 preserve_file_detail_focus = (
                     self.screen == "detail"
                     and self.detail_card is not None and self.detail_card.media == "file"

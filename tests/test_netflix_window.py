@@ -2266,6 +2266,356 @@ class NativeWindowTests(unittest.TestCase):
                 self.assertEqual(self.window.screen, "home")
         primary.assert_not_called()
 
+    def _prepare_trough_receipt_test(self):
+        self.window.initialized = True
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index, "Card {0}".format(index)) for index in range(36)), status="content",
+        )])
+        self.window.setFocusId(self.window._grid_control_for_target(0, 0))
+        for unused_step in range(3):
+            self.window.onAction(mock.Mock(getId=lambda: 4))
+        self.assertEqual(
+            (self.window.controller.section_index, self.window.controller.card_index),
+            (0, 18),
+        )
+        primary = mock.Mock(wraps=self.window._primary)
+        self.window._primary = primary
+        self.window.getHeight = mock.Mock(return_value=720)
+        xbmc = mock.Mock()
+        xbmc.getInfoLabel.side_effect = (
+            lambda label: "1080" if label == "System.ScreenHeight" else "unsupported"
+        )
+        patcher = mock.patch.dict("sys.modules", {"xbmc": xbmc})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.assertEqual(
+            (
+                self.window._grid_renderer.viewport_top,
+                self.window._grid_renderer.viewport_height,
+                self.window.getControl(5702).getHeight(),
+                self.window._grid_renderer.max_offset,
+            ),
+            (60, 642, 355, 519),
+        )
+        # (386 - 60 - 355 / 2) / (642 - 355) * 519 = 268.55 -> 269.
+        # (660 - 60 - 355 / 2) / (642 - 355) > 1, so Y=660 clamps to 519.
+        return primary
+
+    @staticmethod
+    def _trough_pointer(action_id, amount2=None, pos_y=None):
+        return mock.Mock(
+            spec=("getId", "getAmount1", "getAmount2", "getPosY"),
+            getId=lambda: action_id, getAmount1=lambda: 2835.0,
+            getAmount2=lambda: amount2, getPosY=lambda: pos_y,
+        )
+
+    def _drag_trough_to_cached_386(self):
+        self.window.setFocusId(5703)
+        self.window.onAction(self._trough_pointer(106, 579.0))
+        self.assertEqual(self.window._grid_pointer_y, 386.0)
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNotNone(self.window._grid_renderer.slot_target(self.window.getFocusId()))
+
+    def _assert_trough_card_identity(self, primary):
+        target = (self.window.controller.section_index, self.window.controller.card_index)
+        self.assertEqual(target, (0, 18))
+        self.assertIs(self.window.hero, self.window.controller.rails[0].cards[18])
+        self.assertEqual(self.window._grid_renderer.slot_target(self.window.getFocusId()), target)
+        self.assertEqual(self.window.screen, "home")
+        primary.assert_not_called()
+
+    def _assert_trough_idle(self):
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self.assertIsNone(getattr(self.window, "_trough_scroll_identity", None))
+        self.assertIsNone(getattr(self.window, "_trough_pointer_identity", None))
+
+    def test_trough_receipt_click_before_action_uses_current_pointer_once(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+
+        self.window.onClick(5703)
+        self.assertEqual(self.window._grid_offset, 269, "the click must not consume stale cached Y=386")
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_pointer_y, 660.0)
+        self.assertEqual(self.window._grid_offset, 519)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_inverse_action_click_ack_does_not_scroll_twice(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self.window.setFocusId(5703)
+
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(self.window._grid_offset, 519)
+        self.window.onClick(5703)
+
+        self.assertEqual(scroll.call_count, 1, "the linked click must only acknowledge the action scroll")
+        self.assertEqual(self.window._grid_offset, 519)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_two_cycles_do_not_replay_a_previous_interaction(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+
+        for cycle in range(2):
+            with self.subTest(cycle=cycle):
+                self._drag_trough_to_cached_386()
+                self.window.onClick(5703)
+                self.assertEqual(self.window._grid_offset, 269)
+                self.window.onAction(self._trough_pointer(100, 990.0))
+                self.assertEqual(self.window._grid_offset, 519)
+                self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+
+        self.assertEqual(scroll.call_count, 4, "each drag and current action owns exactly one scroll")
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_unrelated_click_cancels_without_pointer_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window.onClick(5702)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_unrelated_action_cancels_without_pointer_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window.onAction(self._trough_pointer(107, 429.0))
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_changed_focus_cancels_without_stale_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        changed_focus = next(
+            control_id for control_id in range(5600, 5636)
+            if control_id != self.window.getFocusId()
+            and self.window._grid_renderer.slot_target(control_id) is not None
+        )
+        self.window.setFocusId(changed_focus)
+        self.assertEqual(self.window._grid_offset, 269)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self.assertEqual(self.window.getFocusId(), changed_focus)
+        primary.assert_not_called()
+
+    def test_trough_receipt_changed_document_cancels_without_stale_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index + 100, "Replacement {0}".format(index)) for index in range(36)),
+            status="content",
+        )])
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_trough_receipt_changed_read_generation_cancels_without_stale_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window._invalidate_nocturne_reads()
+        self.window.onAction(self._trough_pointer(100, 990.0))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_invalid_pointer_cancels_without_cached_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window.onAction(self._trough_pointer(100, float("nan"), None))
+
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self._assert_trough_card_identity(primary)
+
+    def test_trough_receipt_keyboard_select_cancels_without_mouse_replay(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self._drag_trough_to_cached_386()
+        with mock.patch.object(self.window._remote_router, "_clock", side_effect=(0.0, 1.0)):
+            self.window.onClick(5703)
+            self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+            self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        self.assertEqual(scroll.call_count, 1)
+        self.assertEqual(self.window.screen, "files")
+        primary.assert_not_called()
+
+    def test_trough_receipt_keyboard_scrollbar_activation_creates_no_mouse_receipt(self):
+        primary = self._prepare_trough_receipt_test()
+        self.window.setFocusId(5703)
+
+        self.window.onAction(mock.Mock(getId=lambda: 7))
+
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_trough_receipt_close_action_cancels_without_stale_scroll(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+
+        self.assertTrue(self.window.closed)
+        self.assertEqual(self.window._grid_offset, 269)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_stale_inverse_scroll_focus_change_cancels_click_without_new_receipt(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self.window.setFocusId(5703)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(self.window._grid_offset, 519)
+        changed_focus = next(
+            control_id for control_id in range(5600, 5636)
+            if control_id != self.window.getFocusId()
+            and self.window._grid_renderer.slot_target(control_id) is not None
+        )
+        self.window.setFocusId(changed_focus)
+
+        self.window.onClick(5703)
+
+        self._assert_trough_idle()
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(scroll.call_count, 1, "the stale linked click and later action must not replay scrolling")
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_stale_inverse_scroll_read_change_cancels_click_without_new_receipt(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self.window.setFocusId(5703)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.window._invalidate_nocturne_reads()
+
+        self.window.onClick(5703)
+
+        self._assert_trough_idle()
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(scroll.call_count, 1)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_stale_inverse_scroll_document_change_cancels_click_without_new_receipt(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self.window.setFocusId(5703)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.window._reset_rails([Rail(
+            "popular_movies", "Movies",
+            tuple(media_card(index + 100, "Replacement {0}".format(index)) for index in range(36)),
+            status="content",
+        )])
+
+        self.window.onClick(5703)
+
+        self._assert_trough_idle()
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(scroll.call_count, 1)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_stale_inverse_current_pointer_focus_change_cancels_without_receipt(self):
+        primary = self._prepare_trough_receipt_test()
+        scroll = mock.Mock(wraps=self.window._scroll_grid_pointer)
+        self.window._scroll_grid_pointer = scroll
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(scroll.call_count, 0)
+        changed_focus = next(
+            control_id for control_id in range(5600, 5636)
+            if control_id != self.window.getFocusId()
+            and self.window._grid_renderer.slot_target(control_id) is not None
+        )
+        self.window.setFocusId(changed_focus)
+
+        self.window.onClick(5703)
+
+        self._assert_trough_idle()
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self.assertEqual(scroll.call_count, 0)
+        self.assertIsNone(getattr(self.window, "_trough_receipt", None))
+        primary.assert_not_called()
+
+    def test_trough_receipt_direct_close_clears_pending_and_inverse_links(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+
+        self.window.close()
+
+        self.assertTrue(self.window.closed)
+        self._assert_trough_idle()
+        self.window.onClick(5703)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self._assert_trough_idle()
+        primary.assert_not_called()
+
+    def test_trough_receipt_close_resources_is_idempotent_and_clears_interaction(self):
+        primary = self._prepare_trough_receipt_test()
+        self._drag_trough_to_cached_386()
+        self.window.onClick(5703)
+        self.assertIsNotNone(getattr(self.window, "_trough_receipt", None))
+        released = []
+        self.window._close_provider_resources = lambda: released.append("closed")
+
+        self.window.close_resources()
+        self.window.close_resources()
+
+        self.assertTrue(self.window.closed)
+        self.assertTrue(self.window._resources_closed)
+        self.assertEqual(released, ["closed"])
+        self._assert_trough_idle()
+        self.window.onClick(5703)
+        self.window.onAction(self._trough_pointer(100, 990.0))
+        self._assert_trough_idle()
+        primary.assert_not_called()
+
     def test_amount2_trough_click_refreshes_cache_after_drag_focus_reconciles(self):
         self.window.initialized = True
         self.window._reset_rails([Rail(
