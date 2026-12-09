@@ -1,6 +1,6 @@
 # Resolve Remaining Nocturne — aktuální verifikační zpráva
 
-Datum: 2026-12-09. Tato zpráva je autoritativním souhrnem Tasks 1–8, dokončené fáze A a právě připravované build-only části fáze B. Po nezávislém CLEAN whole-branch review probíhá DOC_PREP před jediným archive buildem; **native GUI je v této části pending a nesmí být spuštěno bez samostatné fyzické review autorizace**. Starší reporty zůstávají historickými primárními záznamy; jejich FAIL, BLOCKED a INCONCLUSIVE výsledky se nepřepisují ani nepřevádějí na nové důkazy.
+Datum: 2026-12-09. Tato zpráva je autoritativním souhrnem Tasks 1–8, dokončené fáze A a build-only fáze B. Nezávislý CLEAN whole-branch review schválil archive/packaging, nikoli native GUI. Jeden nový archiv je skutečně sestaven a nezávisle ověřen; **native GUI nadále čeká na samostatnou fyzickou review autorizaci a nebylo spuštěno**. Starší reporty zůstávají historickými primárními záznamy; jejich FAIL, BLOCKED a INCONCLUSIVE výsledky se nepřepisují ani nepřevádějí na nové důkazy.
 
 ## Identita a rozsah
 
@@ -70,11 +70,23 @@ Task 8 použil pouze veřejnou historical ordinal section 0 / index 1 / control 
 
 Původní reálný provider playback skončil blocked/unsupported demuxem bez prokázaného videa; aktuální práce jej neopakovala a neprokazuje playback úspěch. Případný budoucí nový row by vyžadoval novou nezávislou reviewed akci, ne retroaktivní PASS.
 
-## DOC_PREP a balení — oddělené identity
+## Ověřený lokální archiv a pre-GUI příprava — oddělené identity
 
 Fresh focused a complete unit test stdout/stderr, interpreter, přesné příkazy, return codes, elapsed time, skips a SHA-256 artefaktů se pro lokální kandidátský commit ukládají do `release-evidence/resolve-remaining/` a shrnují v interním Task 9 reportu. Tyto testy jsou offline regression kontroly a nemění žádný native verdikt výše.
 
-Package/source provenance pro budoucí balíček vychází z **`6ceddf…`** a následných reviewed dokumentačních commitů. DOC_PREP drží pouze metadata a read-only přípravu; ještě v něm neexistuje nový build. Skutečný package/source HEAD, final doc HEAD, název, velikost, počet members a SHA-256 nového archivu se do této části doplní až po skutečném jediném buildu spolu s CRC/60-runtime-byte kontrolou. Samostatná physical review gate teprve rozhodne o možné jediné ordinary Store GUI instalaci. **Dokud není tato autorizace, platí `NATIVE_GUI_PENDING_NOT_RUN`, `attempts=0`; žádná instalace ani její úspěch se nepředjímají.** Starý `e517…` zůstává historickým checkpointem a jeho hash se nepřepisuje na nový obsah.
+**DOC_PREP / PACKAGE_SOURCE_HEAD:** `d7c2d42f3ce7d8e079a6c28752bfcdcd0973f969`. Před buildem na něm kompletní discovery vrátil **1329 tests, OK (skipped=3), exit 0**. Plný prepackage log má SHA-256 `484fe4d3f2800eeeb945bec075142c1b7a842f237a55d56e38f1ee980643a90a`; metadata, wall time a návaznosti HEADů jsou v `release-evidence/resolve-remaining/`.
+
+Původní checkpoint `e517…` / 301013 B / 60 members byl před změnou kořenového souboru bajtově zachován v `C:\Users\jkrat\AppData\Local\Temp\opencode\resolve-remaining\release\previous-v2.3.3-checkpoint\`, včetně manifestu zdroje/cíle a shodného hash. Potom právě jedno volání `scripts.verify_release.verify_release(source_root=current_ROOT, archive_directory=fresh_external_build_directory)` vytvořilo nový kořenový archiv z commitnutého zdroje, nikoli ze starého ZIP. Dvě kontroly `validate_archive`, nezávislé read/decompress porovnání proti `git show PACKAGE_SOURCE_HEAD:<path>`, CRC `None`, bezpečné unikátní members a druhá re-read kontrola potvrdily **60/60 bajtovou shodu**.
+
+**Nový lokální archiv:** `plugin.video.yawspreloaded-2.3.3.zip`, verze **2.3.3**, **301608 B**, **60 members**, SHA-256 **`6ab0127289e2816d15cad6512fe4456a7c35a2e4a23292ed75f127a264b39e90`**. Kořenový soubor i veřejná staging kopie `C:\Users\jkrat\AppData\Local\Temp\opencode\resolve-remaining\release\public-staging\plugin.video.yawspreloaded-2.3.3.zip` mají stejný hash. Neobsahují testy, docs, credentials, fixture, diagnostic, cache, traversal, duplicity, symlinky ani private payload. Jde o lokální build, nikoli publikovaný release/tag. Podrobné machine evidence jsou `final-archive.json`, `final-source-manifest.json`, `final-archive-build.txt` a manifest externí zálohy.
+
+Pre-GUI příprava provedla pouze read-only inspekci a soukromou zálohu runtime bajtů: Store má **60** zazálohovaných runtime souborů a žádné extra cesty, **58/60** se shoduje s novým balíčkem. Očekávaně se liší jen starší `addon.xml` news a `yawsp_app/netflix_window.py`; instalace se neprováděla. Externí záloha v `pre-gui-store-backup` obsahuje jen public runtime 60 a oddělený privátní `advancedsettings.xml`. Ten má nadále **41 B**, původní mtime a SHA-256 `1ee0fb225d625a37da28dc903817f16310ac43ca5bfc1961b28c6b013574bd45`. Bookmarks/watchlist/history se nečetly ani nekopírovaly; raw log obsah není v public evidence.
+
+Oficiální Store `Kodi.exe` je na disku, **21.2 / AMD64**, package 21.2.500.0, očekávaný exe hash. Aktuální počet Kodi procesů je **0**. `pywin32` import prošel, avšak bývalý `kodi-live` interpreter není dostupný a aktuální Python 3.12 vrací `ModuleNotFoundError: No module named 'pywinauto'`. **Bez nového downloadu/prostředí zůstává future GUI prerequisite BLOCKED_PYWINAUTO_MODULE_NOT_FOUND.**
+
+`gui_install_verdict=NOT_RUN`, `gui_attempts=0`, `gui_handoffs=0`, Kodi Popen/focus/input/dialog = **0**. Samostatná physical candidate review je **PENDING_REQUIRED_BEFORE_ANY_GUI**. Tato build-only fáze končí ve stavu **`NATIVE_GUI_PENDING_NOT_RUN`**; `final-install-verification.json` je proto výslovně pouze pre-GUI záznam, ne důkaz instalace. Po případném samostatném povolení by se teprve připravila jediná GUI operace podle původních bezpečnostních pravidel; žádné instalované byte comparison ani instalovaný native PASS nyní nevznikl.
+
+Finální dokumentační commit není package/source HEAD; je to **FINAL_DOC_HEAD** pouze pro text. Runtime60 mezi DOC_PREP a tímto dokumentačním commitem zůstává beze změny. Přesný FINAL_DOC_HEAD a výsledek nového closeout discovery na něm zaznamenává interní Task 9 report a `final-closeout-full-suite.*` po skutečném běhu, bez prohlašování budoucího běhu za důkaz předem.
 
 ## Pozorovací soukromí a důvěryhodnost
 
