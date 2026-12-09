@@ -1,6 +1,6 @@
 # Resolve Remaining Nocturne — aktuální verifikační zpráva
 
-Datum: 2026-12-09. Tato zpráva je autoritativním souhrnem Tasks 1–8 a fáze A Task 9 pro aktuální zdrojového kandidáta. Starší reporty zůstávají historickými primárními záznamy; jejich FAIL, BLOCKED a INCONCLUSIVE výsledky se nepřepisují ani nepřevádějí na nové důkazy.
+Datum: 2026-12-09. Tato zpráva je autoritativním souhrnem Tasks 1–8, dokončené fáze A a právě připravované build-only části fáze B. Po nezávislém CLEAN whole-branch review probíhá DOC_PREP před jediným archive buildem; **native GUI je v této části pending a nesmí být spuštěno bez samostatné fyzické review autorizace**. Starší reporty zůstávají historickými primárními záznamy; jejich FAIL, BLOCKED a INCONCLUSIVE výsledky se nepřepisují ani nepřevádějí na nové důkazy.
 
 ## Identita a rozsah
 
@@ -70,11 +70,11 @@ Task 8 použil pouze veřejnou historical ordinal section 0 / index 1 / control 
 
 Původní reálný provider playback skončil blocked/unsupported demuxem bez prokázaného videa; aktuální práce jej neopakovala a neprokazuje playback úspěch. Případný budoucí nový row by vyžadoval novou nezávislou reviewed akci, ne retroaktivní PASS.
 
-## Ověření fáze A a balení — oddělené identity
+## DOC_PREP a balení — oddělené identity
 
 Fresh focused a complete unit test stdout/stderr, interpreter, přesné příkazy, return codes, elapsed time, skips a SHA-256 artefaktů se pro lokální kandidátský commit ukládají do `release-evidence/resolve-remaining/` a shrnují v interním Task 9 reportu. Tyto testy jsou offline regression kontroly a nemění žádný native verdikt výše.
 
-Package/source provenance pro budoucí balíček vychází z **`6ceddf…`** a následných reviewed dokumentačních commitů. Skutečný reviewed candidate HEAD, package/source HEAD, final doc HEAD, název, velikost, počet members a SHA-256 nového archivu se do této části doplní až podle skutečné package fáze spolu s CRC/60-runtime-byte a jedinou ordinary Store GUI instalací. **Před těmito měřeními není nový ZIP vytvořen, označen za FINAL ani publikován.** Starý `e517…` zůstává historickým checkpointem a jeho hash se nepřepisuje na nový obsah.
+Package/source provenance pro budoucí balíček vychází z **`6ceddf…`** a následných reviewed dokumentačních commitů. DOC_PREP drží pouze metadata a read-only přípravu; ještě v něm neexistuje nový build. Skutečný package/source HEAD, final doc HEAD, název, velikost, počet members a SHA-256 nového archivu se do této části doplní až po skutečném jediném buildu spolu s CRC/60-runtime-byte kontrolou. Samostatná physical review gate teprve rozhodne o možné jediné ordinary Store GUI instalaci. **Dokud není tato autorizace, platí `NATIVE_GUI_PENDING_NOT_RUN`, `attempts=0`; žádná instalace ani její úspěch se nepředjímají.** Starý `e517…` zůstává historickým checkpointem a jeho hash se nepřepisuje na nový obsah.
 
 ## Pozorovací soukromí a důvěryhodnost
 
@@ -82,7 +82,7 @@ V aktuálních veřejných reportech nejsou soukromé názvy, dotazy, URL, token
 
 ## Podrobné primární záznamy
 
-Následující interní odkazy nejsou součástí instalačního ZIP. Zachovávají přesné RED/GREEN, native eventy, původní nezdařené pokusy, offline oracle strategie a review kontext:
+Následujících osm odkazů vede do **lokální, ignorované evidence; nejde o trvalé veřejné odkazy**. Cíle `.superpowers/sdd` nejsou součástí public commit source ani instalačního ZIP a bez lokálního pracovního prostoru nejsou webově dostupné. Nemigrujeme je ani externí userdata, raw logy či private frames do veřejných dokumentů jen proto, abychom odkazy zveřejnili; veřejné metadata zde stačí a odkazy slouží pouze lokální kontrole. Zachovávají přesné RED/GREEN, native eventy, původní nezdařené pokusy, offline oracle strategie a review kontext:
 
 1. [Task 1 — source receipt review a commit](../../.superpowers/sdd/2026-12-08-resolve-remaining-nocturne/task-1-report.md)
 2. [Task 2 — original FAIL history i corrected bounded native run](../../.superpowers/sdd/2026-12-08-resolve-remaining-nocturne/task-2-report.md)
