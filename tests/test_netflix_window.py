@@ -376,15 +376,15 @@ class OwnerDrainedWindow:
         coordinator = window._operation_coordinator
         joined = set()
         for unused_round in range(20):
-            workers = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
+            workers = tuple(worker for worker in coordinator.workers if worker not in joined)
             for worker in workers:
                 worker.join(2)
                 if worker.is_alive():
                     raise AssertionError("read worker did not finish within the test budget")
-                joined.add(worker.ident)
+                joined.add(worker)
             window.initialized = True  # programmatic operator tests use the same native owner gate
             window.setFocusId(59999)
-            remaining = tuple(worker for worker in coordinator.workers if worker.ident not in joined)
+            remaining = tuple(worker for worker in coordinator.workers if worker not in joined)
             if not remaining and not coordinator.has_inbound():
                 return
         raise AssertionError("operator outcomes did not reach a quiescent state")
