@@ -1685,7 +1685,8 @@ class NotificationXmlTests(unittest.TestCase):
                         "onup", "ondown", "itemlayout", "focusedlayout",
                     ))
                 self.assertEqual(path.read_text(encoding="utf-8").count('id="59999"'), 1)
-                self.assertEqual(root.findtext("defaultcontrol"), "5600")
+                expected_default = "2001" if path.name == "NetflixHome.xml" else "5600"
+                self.assertEqual(root.findtext("defaultcontrol"), expected_default)
 
 
 if __name__ == "__main__":

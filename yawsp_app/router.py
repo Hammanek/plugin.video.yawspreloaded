@@ -103,13 +103,10 @@ class _PluginAdapter:
         return self.xbmc.executebuiltin(command)
 
     def notification(self, heading, message, icon=None, time=None, sound=None):
-        text = str(message).strip() if message is not None else ""
-        if not text:
-            return None
         dialog = self.xbmcgui.Dialog()
         icon = self.xbmcgui.NOTIFICATION_INFO if icon is None else icon
         time = 3000 if time is None else time
-        return dialog.notification(heading, text, icon, time, sound=bool(sound))
+        return dialog.notification(heading, message, icon, time, sound=bool(sound))
 
 
 class _ProductionOwner:

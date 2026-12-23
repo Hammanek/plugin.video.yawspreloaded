@@ -1412,7 +1412,7 @@ def create_window(
             display_indices = self._display_rail_indices()
             if direction is not None and target[0] in display_indices:
                 self._synchronize_rail_slots(start=display_indices.index(target[0]))
-            if (direction is None or direction == "up") and self._is_first_grid_target(target):
+            if direction == "up" and self._is_first_grid_target(target):
                 self._grid_offset = 0
             else:
                 self._grid_offset = scroll_to_target(
@@ -2643,6 +2643,8 @@ def create_window(
                 self._restore_presentation_snapshot(self._presentation_snapshot)
                 return
             self._show_home()
+            self._grid_offset = 0
+            self._render_rail_controls()
             initial_focus = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
             if initial_focus is None and self._grid_document is not None:
                 self._grid_offset = scroll_to_target(
