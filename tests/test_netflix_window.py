@@ -1407,7 +1407,7 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.providers.calls, calls)
         self.assertEqual((cta.label, cta.getWidth(), cta.position, cta.visible), before)
         self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
-        self.assertEqual(self.window.getControl(2005).focusedcolor, "FFF6F6F7")
+        self.assertEqual(self.window.getControl(2005).focusedcolor, "FF101014")
         self.window.onClick(2005)
         self.assertEqual(self.window.screen, "search")
 
@@ -1436,7 +1436,7 @@ class NativeWindowTests(unittest.TestCase):
         self.window.doModal()
         self.assertEqual(self.window.getControl(2001).textcolor, "FFF6F6F7")
         self.assertEqual(self.window.getControl(2002).textcolor, "FF9D9D9D")
-        self.assertEqual(self.window.getControl(2002).focusedcolor, "FFF6F6F7")
+        self.assertEqual(self.window.getControl(2002).focusedcolor, "FF101014")
         for control_id, expected in ((2002, 2002), (2003, 2003), (2004, 2004), (2005, 2005), (2006, 2006), (2007, 2007)):
             with self.subTest(control_id=control_id):
                 self.window.onClick(control_id)
@@ -3875,7 +3875,7 @@ class RestoredSnapshotWindowTests(unittest.TestCase):
         self.assertTrue(restored.getControl(1009).visible)
         self.assertEqual((restored.controller.section_index, restored.controller.card_index), (1, 1))
         self.assertEqual(restored._grid_renderer.slot_target(restored._active_rail_control), (1, 1))
-        self.assertTrue(all(restored.getControl(part).visible for part in range(5401, 5405)))
+        self.assertFalse(any(restored.getControl(part).visible for part in range(5401, 5405)))
         restored._show_home.assert_not_called()
         restored._primary.assert_not_called()
         self.assertEqual(self.providers.calls, [])

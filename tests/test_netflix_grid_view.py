@@ -41,6 +41,20 @@ class NativeGridRendererTests(unittest.TestCase):
         for identifier in range(5401, 5405):
             self.assertTrue(self.controls[identifier].visible)
 
+    def test_renderer_hides_card_focus_frame_when_focus_is_on_nav_or_cta(self):
+        rails = (Rail("movies", "Movies", tuple(card(index) for index in range(8))),)
+        document = build_grid_document(rails, hero_bottom=391)
+
+        for non_card_focus in (2001, 1005, 1009):
+            with self.subTest(focus_id=non_card_focus):
+                self.renderer.render(document, rails, 0, (0, 2), non_card_focus)
+                for identifier in range(5401, 5405):
+                    self.assertFalse(self.controls[identifier].visible)
+
+        self.renderer.render(document, rails, 0, (0, 2), 5602)
+        for identifier in range(5401, 5405):
+            self.assertTrue(self.controls[identifier].visible)
+
     def test_sparse_grid_hides_and_clears_every_unused_slot(self):
         rails = (Rail("movies", "Movies", tuple(card(index) for index in range(8))),)
         self.renderer.render(build_grid_document(rails, 391), rails, 0, (0, 0), 5600)

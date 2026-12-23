@@ -237,7 +237,7 @@ class NativeGridRenderer:
                 self._slot_targets[button_id] = (block.section, card_index)
                 self._slot_heights[button_id] = block.height
                 card_slots.append(button_id)
-                if selected == (block.section, card_index) and placement.height == 120:
+                if focus_id == button_id and placement.height == 120:
                     self._frame(x, placement.top)
         self._card_slots = tuple(card_slots)
         self.set_scroll(offset, self.max_offset)

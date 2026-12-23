@@ -1412,7 +1412,11 @@ def create_window(
             display_indices = self._display_rail_indices()
             if direction is not None and target[0] in display_indices:
                 self._synchronize_rail_slots(start=display_indices.index(target[0]))
-            if direction == "up" and self._is_first_grid_target(target):
+            if self._is_first_grid_target(target) and (
+                direction == "up" or (direction is None and self.screen == "home" and self._user_focus_revision == 0)
+            ):
+                self._grid_offset = 0
+            elif direction is None and self.screen == "home" and self._grid_offset == 0:
                 self._grid_offset = 0
             else:
                 self._grid_offset = scroll_to_target(
@@ -1605,7 +1609,7 @@ def create_window(
             for control_id, text in localized + utilities:
                 control = self.getControl(control_id)
                 color = "FFF6F6F7" if control_id == active else "FF9D9D9D"
-                control.setLabel(text, textColor=color, focusedColor="FFF6F6F7")
+                control.setLabel(text, textColor=color, focusedColor="FF101014")
                 if control_id in widths:
                     # Native auto-button widths stay stale after setLabel on the
                     # current Kodi host; calibrated finite widths keep the complete
@@ -2661,7 +2665,11 @@ def create_window(
                 ), None)
             if initial_focus is None:
                 initial_focus = self._visible_actions[0] if self._visible_actions else 2001
-            self.setFocusId(initial_focus)
+            self._route_focus_apply = initial_focus
+            try:
+                self.setFocusId(initial_focus)
+            finally:
+                self._route_focus_apply = None
             self._focus_after_actions(initial_focus)
             self._update_hero()
 

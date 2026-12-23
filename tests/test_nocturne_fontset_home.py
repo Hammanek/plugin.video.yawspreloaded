@@ -132,9 +132,9 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
                 for identifier in range(2001, 2009):
                     control = root.find(".//control[@id='{0}']".format(identifier))
-                    self.assertTrue(control.findtext("texturefocus").endswith("/nav-idle.png"))
-                    self.assertTrue(control.findtext("texturefocus").endswith(control.findtext("texturenofocus").rsplit("/", 1)[-1]))
-                    self.assertEqual(control.findtext("focusedcolor"), "FFF6F6F7")
+                    self.assertTrue(control.findtext("texturefocus").endswith("/primary-action.png"))
+                    self.assertTrue(control.findtext("texturenofocus").endswith("/nav-idle.png"))
+                    self.assertEqual(control.findtext("focusedcolor"), "FF101014")
 
     def test_hero_block_has_requested_gap_above_grid(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
