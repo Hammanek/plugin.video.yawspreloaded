@@ -11,3 +11,7 @@
 5. After publishing, verify that the release targets the intended commit and that the installation archive is attached.
 
 A release is incomplete while README version information, features, setup instructions, or installation instructions are stale.
+
+## Live Kodi testing
+
+For automated testing in a live Windows Microsoft Store Kodi 21.2 instance (EventServer remote control, `PrintWindow` screenshots, and `kodi.log` parsing), use `scripts/kodi_live_harness.py` and follow `docs/verification/live-kodi-testing.md`.
