@@ -2644,7 +2644,6 @@ def create_window(
                 return
             self._show_home()
             self._grid_offset = 0
-            self._render_rail_controls()
             initial_focus = self._grid_control_for_target(self.controller.section_index, self.controller.card_index)
             if initial_focus is None and self._grid_document is not None:
                 self._grid_offset = scroll_to_target(
