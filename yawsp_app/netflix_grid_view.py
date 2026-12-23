@@ -9,6 +9,7 @@ CARD_SLOT_COUNT = MAX_VISIBLE_ROWS * CARD_COLUMNS
 FILE_SLOT_COUNT = 12
 _CARD_X = (32, 236, 441, 645, 849, 1054)
 _EMPTY_POSTER = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/poster-empty.png"
+_TOP_CARD_SHADE = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/card-shade-top.png"
 
 
 class _DesiredControl:
@@ -223,9 +224,10 @@ class NativeGridRenderer:
                 image.setImage(card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "") or _EMPTY_POSTER)
                 image.setVisible(True)
                 shade = self._get_control(5550 + slot)
-                shade.setPosition(x, placement.top + 80)
-                shade.setHeight(min(40, max(0, placement.height - 80)))
-                shade.setVisible(placement.height > 80)
+                shade.setImage(_TOP_CARD_SHADE)
+                shade.setPosition(x, placement.top)
+                shade.setHeight(min(44, max(0, placement.height)))
+                shade.setVisible(placement.height > 16)
                 button = self._get_control(5600 + slot)
                 button.setPosition(x, placement.top)
                 button.setHeight(placement.height)

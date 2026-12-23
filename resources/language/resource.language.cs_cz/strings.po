@@ -167,11 +167,11 @@ msgstr "Nové hledání"
 
 msgctxt "#30206"
 msgid "previous page"
-msgstr "předchozí stránka"
+msgstr "Předchozí stránka"
 
 msgctxt "#30207"
 msgid "next page"
-msgstr "následující stránka"
+msgstr "Následující stránka"
 
 msgctxt "#30208"
 msgid "Most recent on Webshare"

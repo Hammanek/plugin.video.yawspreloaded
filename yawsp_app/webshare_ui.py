@@ -603,7 +603,11 @@ def build_webshare_handlers(
         token = token_or_notify()
         if not token:
             return ActionResult(handled=False)
-        xml = client.get_info(params["ident"], token)
+        try:
+            xml = client.get_info(params["ident"], token)
+        except WebshareError:
+            runtime.notify(runtime.localized(30107))
+            return ActionResult(handled=False)
         runtime.show_text(runtime.addon_info("name"), _info_text(_to_dict(xml)))
         return ActionResult()
 
@@ -611,8 +615,13 @@ def build_webshare_handlers(
         token = token_or_notify()
         if not token:
             return PlaybackResult(False, runtime.list_item(label=params.get("name", "")))
-        link = client.get_link(params["ident"], token)
-        if not link:
+        try:
+            link = client.get_link(params["ident"], token)
+        except WebshareError:
+            runtime.notify(runtime.localized(30107))
+            return PlaybackResult(False, runtime.list_item(label=params.get("name", "")))
+        if not link or "?error=" in link:
+            runtime.notify(runtime.localized(30107))
             return PlaybackResult(False, runtime.list_item(label=params.get("name", "")))
         headers = dict(getattr(runtime.session, "headers", {}))
         headers.update({"Cookie": "wst={0}".format(token)})

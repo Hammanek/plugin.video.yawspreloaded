@@ -1412,7 +1412,7 @@ def create_window(
             display_indices = self._display_rail_indices()
             if direction is not None and target[0] in display_indices:
                 self._synchronize_rail_slots(start=display_indices.index(target[0]))
-            if direction == "up" and self._is_first_grid_target(target):
+            if (direction is None or direction == "up") and self._is_first_grid_target(target):
                 self._grid_offset = 0
             else:
                 self._grid_offset = scroll_to_target(
@@ -1812,10 +1812,12 @@ def create_window(
             self._render_title_text(title)
             self.getControl(1003).setLabel(metadata)
             self.getControl(1004).setText(plot)
-            if card is None:
+            if not image:
                 self.getControl(1001).setImage("")
+                self.getControl(1001).setVisible(False)
             else:
                 self.getControl(1001).setImage(image, False)
+                self.getControl(1001).setVisible(True)
             self._hero_signature = signature
 
         def _sync_focus(self, control_id):

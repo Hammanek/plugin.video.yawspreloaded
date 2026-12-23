@@ -56,8 +56,10 @@ NATIVE_TEXT_EXTENTS = {
         "Zobrazit sez\xf3ny": 88, "Zobrazi\u0165 epiz\xf3dy": 93,
         "Zobrazi\u0165 s\xe9rie": 76, "nasleduj\xfaca str\xe1nka": 108,
         "next page": 54, "n\xe1sleduj\xedc\xed str\xe1nka": 101,
+        "N\xe1sleduj\xedc\xed str\xe1nka": 104,
         "predch\xe1dzaj\xfaca str\xe1nka": 127, "previous page": 78,
         "p\u0159edchoz\xed str\xe1nka": 96,
+        "P\u0159edchoz\xed str\xe1nka": 99,
     }),
     "default": _immutable({
         "Add to queue": 83, "Download file": 84, "File information": 98,
@@ -84,8 +86,10 @@ NATIVE_TEXT_EXTENTS = {
         "Zobrazit sez\xf3ny": 97, "Zobrazi\u0165 epiz\xf3dy": 102,
         "Zobrazi\u0165 s\xe9rie": 84, "nasleduj\xfaca str\xe1nka": 125,
         "next page": 61, "n\xe1sleduj\xedc\xed str\xe1nka": 118,
+        "N\xe1sleduj\xedc\xed str\xe1nka": 121,
         "predch\xe1dzaj\xfaca str\xe1nka": 148, "previous page": 87,
         "p\u0159edchoz\xed str\xe1nka": 111,
+        "P\u0159edchoz\xed str\xe1nka": 114,
     }),
 }
 
@@ -144,9 +148,9 @@ def measure_action(layout_family, label, legacy_width, primary=False, play_icon=
     extent = lookup[layout_family].get(label)
     offset = PRIMARY_TEXT_OFFSET_X if primary else 0
     left = PRIMARY_TEXT_OFFSET_X if primary else ACTION_HORIZONTAL_PADDING
-    # The primary left origin reserves its native text/icon region. Its right
-    # side uses the standard action padding instead of duplicating that reserve.
-    right = ACTION_HORIZONTAL_PADDING
+    # Kodi CGUIButtonControl reserves textoffsetx on BOTH left and right edges
+    # when clipping a left-aligned button label (width - 2 * textoffsetx).
+    right = PRIMARY_TEXT_OFFSET_X if primary else ACTION_HORIZONTAL_PADDING
     # Native auto-width calibration (native-auto-20261128-007) independently
     # measured 161/174 for Nocturne/Default Webshare: one boundary unit above
     # ink+2*origin. This is measured renderer boundary slack, not a glyph guess.
