@@ -898,8 +898,6 @@ def create_window(
             if self._grid_screen != self.screen:
                 self._grid_offset = 0
                 self._grid_requested_sources.clear()
-            for control_id in (2006, 2007, 2008):
-                self.getControl(control_id).setVisible(False)
             previous_card, previous_section, previous_index = previous or (
                 self.controller.hero or self.detail_card,
                 self.controller.section_index,
@@ -2691,6 +2689,10 @@ def create_window(
                 if self._grid_offset != 0:
                     self._grid_offset = 0
                     self._render_rail_controls()
+                else:
+                    self._grid_renderer.hide_focus_frame()
+            elif 2001 <= controlId <= 2008:
+                self._grid_renderer.hide_focus_frame()
             elif controlId == 5703:
                 self._grid_dragging = True
                 self._update_focus_frame(controlId)

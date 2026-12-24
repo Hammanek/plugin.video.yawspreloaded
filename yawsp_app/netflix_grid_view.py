@@ -113,6 +113,10 @@ class NativeGridRenderer:
         for control_id in range(5401, 5405):
             self._get_control(control_id).setVisible(False)
 
+    def hide_focus_frame(self):
+        for control_id in range(5401, 5405):
+            self._get_control(control_id).setVisible(False)
+
     def _frame(self, x, top, card_width=194, card_height=120):
         for control_id, (dx, dy, width, height) in {
             5401: (2, 0, card_width - 4, 2),
@@ -207,7 +211,7 @@ class NativeGridRenderer:
                 self._slot_targets[button_id] = (block.section, card_index)
                 self._slot_heights[button_id] = block.height
                 file_slots.append(button_id)
-                if selected == (block.section, card_index) and placement.height == block.height:
+                if focus_id == button_id and placement.height == block.height:
                     self._frame(32, placement.top, 1216, block.height)
                 continue
             if block.kind != "cards":

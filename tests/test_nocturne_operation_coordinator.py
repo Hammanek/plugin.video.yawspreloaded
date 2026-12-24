@@ -743,6 +743,7 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(attempted, list(range(1, 7)))
         valid = self.intent(sequence=7)
         self.assertTrue(coordinator.start(valid))
+        self.assertTrue(self.wakeup.wait(1), "valid worker outcome was not ready within the test budget")
         for worker in coordinator.workers:
             worker.join(1)
             self.assertFalse(worker.is_alive())

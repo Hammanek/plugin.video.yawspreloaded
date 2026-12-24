@@ -225,6 +225,18 @@ class ReleaseVerificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseVerificationError, "README|badge|setup|release"):
                     verify_release(fixture.root)
 
+    def test_technical_badge_and_versioned_setup_links_must_match_manifest_when_present(self):
+        fixture = self.make_fixture()
+        fixture.write("TECHNICAL.md", fixture_readme(FIXTURE_VERSION))
+        fixture.commit("TECHNICAL.md")
+        fixture.write(
+            "TECHNICAL.md",
+            (fixture.root / "TECHNICAL.md").read_text(encoding="utf-8").replace("1.2.3", "9.9.9"),
+        )
+
+        with self.assertRaisesRegex(ReleaseVerificationError, "TECHNICAL|badge|setup|release"):
+            verify_release(fixture.root)
+
     def test_missing_tracked_metadata_is_an_error_not_a_glob_omission(self):
         fixture = self.make_fixture()
         (fixture.root / "yawsp_app" / "metadata.py").rename(

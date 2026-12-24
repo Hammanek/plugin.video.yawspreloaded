@@ -248,6 +248,14 @@ def _verify_readme(root, version):
     for description, expected in required.items():
         if expected not in readme:
             raise ReleaseVerificationError(description + " is missing or does not match addon.xml")
+    technical_path = root / "TECHNICAL.md"
+    if technical_path.is_file():
+        technical = _decode_utf8(_read_source_file(root, "TECHNICAL.md"), "TECHNICAL.md")
+        for description, expected in required.items():
+            if expected not in technical:
+                raise ReleaseVerificationError(
+                    description.replace("README", "TECHNICAL") + " is missing or does not match addon.xml"
+                )
 
 
 def _archive_member_name(name):

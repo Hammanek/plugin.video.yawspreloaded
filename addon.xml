@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.3" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.4" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.3.3 sjednocuje Nocturne router: potlačí echo Click → SELECT, první Enter na soubor spustí jedno přehrání a loading je inertní. Retry načte jen chybnou řadu; Nastavení obnoví jen potřebná čtení. Šipky projdou menu, CTA, zobrazit vše a původní řady. Vybraná karta, fokus a hero přežijí async změny. Search zachová utility i Back kontext; Fronta a Historie se otevřou bez autoplay a Fronta má popisek Odebrat z fronty. Zachované jsou přímé Webshare hledání filmem či uloženým dotazem, jednořádkové soubory s posouvaným názvem a velikostí vpravo, obnova po stop/ended bez replay, Moje filmy, Moje seriály a watchlist s created_at.desc. Mřížka má šesti sloupců, popis tří řádků, posun 17 pixelů a trough klik po dragu použije aktuální Y jednou bez duplicity; změna kontextu či zavření interakci zneplatní. Opravuje Kodi abort a ukončení Nocturne. Přehrávání a mutace fronty/historie běží mimo GUI; nativní služba má 32 background rezervací a jednu interaktivní. Chyby hlásí bezpečný typ příčiny.</news>
+        <news>Verze 2.3.4 pro Nocturne v Kodi schovává rámeček karet i souborových řad při fokusu horní navigace a CTA, zabraňuje dočasnému skrytí utility navigace při resetu a zachovává Back fokus. Přímá aktivace filmu či uloženého dotazu zachovává jednořádkové seznamy souborů s velikostí vpravo. Zachovává tří řádků popisu, mřížku šesti sloupců s posunem 17 pixelů, původní řady bez autoplay, loading inertní, router s potlačením Click → SELECT a první Enter jednoho přehrání, retry chybné řady a Nastavení s obnovením potřebných čtení. Moje filmy, Moje seriály a watchlist používají created_at.desc; fronta a historie zachovávají operace mimo GUI. Katalogové kolekce mají zobrazit vše, vybraný stav a ukončení Nocturne bez replay. Nativní služba má 32 background rezervací; chyby hlásí bezpečný typ příčiny.</news>
     </extension>
 </addon>

@@ -265,7 +265,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
     def test_user_readme_marks_current_release_as_nocturne(self):
-        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.3`.*obsahuje dokončený režim Nocturne")
+        self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.4`.*obsahuje dokončený režim Nocturne")
         self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
@@ -332,10 +332,10 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.3.3")
-        self.assertIn("verze-2.3.3-blue.svg", self.readme)
-        self.assertIn("releases/download/v2.3.3/plugin.video.yawspreloaded-2.3.3.zip", self.readme)
-        self.assertIn("release v2.3.3", self.readme)
+        self.assertEqual(addon_version, "2.3.4")
+        self.assertIn("verze-2.3.4-blue.svg", self.readme)
+        self.assertIn("releases/download/v2.3.4/plugin.video.yawspreloaded-2.3.4.zip", self.readme)
+        self.assertIn("release v2.3.4", self.readme)
         self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
@@ -421,14 +421,14 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_2_3_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.3.3")
+        self.assertEqual(addon.get("version"), "2.3.4")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.3.3", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
+            "2.3.4", "rámeček", "utility navigac", "Back fokus", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
             "watchlist", "front", "histori", "Kodi", "router", "SELECT",
             "loading", "Nastavení", "původní řady",

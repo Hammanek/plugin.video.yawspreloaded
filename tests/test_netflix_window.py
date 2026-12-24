@@ -770,7 +770,7 @@ class NativeWindowTests(unittest.TestCase):
                     ("watchlist_movies", "watchlist_shows"),
                 )
 
-    def test_selected_hero_card_keeps_frame_on_actions_and_top_navigation(self):
+    def test_selected_hero_card_hides_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
         self.window.onFocus(5001)
         initial = tuple(
@@ -780,9 +780,9 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(self.window.controller.hero.title, "Alpha")
         self.assertTrue(all(visible for unused_position, visible in initial))
 
-        self.window.onFocus(1005)
+        self.window.setFocusId(1005)
         self.assertEqual(
-            initial,
+            tuple((position, False) for position, unused_visible in initial),
             tuple((self.window.getControl(part).position, self.window.getControl(part).visible) for part in range(5401, 5405)),
         )
 
@@ -790,14 +790,48 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onFocus(5001)
         self.assertEqual(self.window.controller.hero.title, "Beta")
         self.assertEqual(self.window.getControl(5401).position, (238, 423))
-        self.window.onFocus(2001)
-        self.assertEqual(self.window.getControl(5401).position, (238, 423))
         self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
+        self.window.setFocusId(2001)
+        self.assertEqual(self.window.getControl(5401).position, (238, 423))
+        self.assertFalse(any(self.window.getControl(part).visible for part in range(5401, 5405)))
 
         self.window.getControl(5001).selectItem(0)
-        self.window._update_focus_frame(2001)
+        self.window.setFocusId(2001)
         self.assertEqual(self.window.controller.hero.title, "Alpha")
+        self.assertFalse(any(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_direct_focus_from_cta_back_to_card_restores_frame(self):
+        self.window.doModal()
+        card = self.window._active_rail_control
+        self.window.setFocusId(1005)
+        self.assertFalse(any(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+        self.window.setFocusId(card)
+
         self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_direct_focus_from_cta_back_to_file_restores_frame(self):
+        self.window.doModal()
+        self.window._show_webshare_results("Frame probe")
+        file = self.window._active_rail_control
+        self.window.setFocusId(file)
+        self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
+        self.window.setFocusId(1005)
+        self.assertFalse(any(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+        self.window.setFocusId(file)
+
+        self.assertTrue(all(self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_navigation_focus_hides_frame_without_rebuilding_exposed_grid(self):
+        self.window.doModal()
+        render = mock.Mock(wraps=self.window._render_rail_controls)
+        self.window._render_rail_controls = render
+
+        self.window.setFocusId(2001)
+
+        render.assert_not_called()
+        self.assertFalse(any(self.window.getControl(part).visible for part in range(5401, 5405)))
 
     def test_no_hero_or_empty_collection_has_no_persistent_card_frame(self):
         self.providers.webshare_collection = lambda kind: Rail(kind, kind, status="content")
@@ -806,6 +840,23 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onClick(2007)
         self.assertIsNone(self.window.controller.hero)
         self.assertTrue(all(not self.window.getControl(part).visible for part in range(5401, 5405)))
+
+    def test_screen_reset_does_not_temporarily_hide_utility_navigation(self):
+        self.window.doModal()
+        visibility_changes = {control_id: [] for control_id in range(2006, 2009)}
+        for control_id, changes in visibility_changes.items():
+            control = self.window.getControl(control_id)
+            set_visible = control.setVisible
+            control.setVisible = lambda visible, changes=changes, set_visible=set_visible: (
+                changes.append(visible), set_visible(visible)
+            )
+
+        self.window._reset_rails([Rail("home", "Home", status="loading")])
+
+        for control_id, changes in visibility_changes.items():
+            with self.subTest(control_id=control_id):
+                self.assertNotIn(False, changes)
+                self.assertTrue(self.window.getControl(control_id).visible)
 
     def test_watchlist_more_opens_complete_movies_and_shows_beyond_previews(self):
         self.providers.watchlist_values = [media_card(index, "Movie {0}".format(index)) for index in range(1, 26)]
