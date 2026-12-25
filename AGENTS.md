@@ -8,9 +8,10 @@
 2. Review and update the feature descriptions so they reflect all user-visible changes since the previous release.
 3. Review and update the setup and installation instructions, including the latest-release link and installation ZIP guidance.
 4. Include the README update in the release preparation commit; do not tag or publish until these checks are complete.
-5. After publishing, verify that the release targets the intended commit and that the installation archive is attached.
+5. Write GitHub release notes for ordinary users, not developers. Lead with user-visible benefits and changes, include concise installation or upgrade steps and important practical limitations. Do not include internal implementation names, test counts, archive hashes or diagnostic logs in the user-facing release description; keep those in technical documentation or linked verification reports.
+6. After publishing, verify that the release targets the intended commit and that the installation archive is attached.
 
-A release is incomplete while README version information, features, setup instructions, or installation instructions are stale.
+A release is incomplete while README version information, features, setup instructions, or installation instructions are stale, or while its release notes are written for developers instead of ordinary users.
 
 ## Live Kodi testing
 
