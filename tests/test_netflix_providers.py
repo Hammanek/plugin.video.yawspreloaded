@@ -473,5 +473,202 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(result.list_item.properties["mimetype"], "application/octet-stream")
 
 
+class RecordingProducerSession:
+    instances = []
+
+    def __init__(self):
+        self.headers = {}
+        self.calls = []
+        self.response = SimpleNamespace()
+        self.close_calls = 0
+        type(self).instances.append(self)
+
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return self.response
+
+    def close(self):
+        self.close_calls += 1
+
+
+class FakeBuffer:
+    def __init__(self, response_factory, error=None):
+        self.response_factory = response_factory
+        self.error = error
+        self.cancel = None
+        self.start_calls = 0
+        self.release_calls = 0
+
+    def start(self):
+        self.start_calls += 1
+        return self
+
+    def wait_ready(self, cancel=None):
+        self.cancel = cancel
+        self.response_factory()
+        if self.error is not None:
+            raise self.error
+        return "C:\\owned\\playback.mp4"
+
+    def release(self):
+        self.release_calls += 1
+
+
+class FakeBufferCache:
+    def __init__(self, error=None):
+        self.error = error
+        self.calls = []
+        self.buffers = []
+
+    def create(self, media_type, response_factory):
+        self.calls.append(media_type)
+        buffer = FakeBuffer(response_factory, self.error)
+        self.buffers.append(buffer)
+        return buffer
+
+
+class FakeFreeClient:
+    def __init__(self, is_vip=False):
+        self.is_vip = is_vip
+        self.calls = []
+
+    def revalidate(self):
+        self.calls.append("revalidate")
+        return "synthetic-token"
+
+    def get_info(self, ident, token):
+        self.calls.append(("info", ident, token))
+        from xml.etree.ElementTree import fromstring
+
+        return fromstring("<file><name>Trusted Video.mp4</name></file>")
+
+    def get_link(self, ident, token, dtype="video_stream"):
+        self.calls.append(("link", ident, token, dtype))
+        return "https://cdn.invalid/private.mp4?token=private-token"
+
+
+class FreeWebsharePlaybackTests(ProvidersFixture):
+    def test_free_buffer_cache_is_a_keyword_only_tail_dependency(self):
+        self.build()
+        with self.assertRaises(TypeError):
+            NetflixProviders(
+                self.runtime, self.background, self.genres,
+                None, self.store, lambda: self.runtime.language,
+                self.provider.metadata_reader, None, None, FakeBufferCache(),
+            )
+
+    def prepare(self, is_vip=False, cache=None, include_cache=True):
+        from unittest import mock
+
+        self.build()
+        self.client = FakeFreeClient(is_vip)
+        self.provider.webshare = SimpleNamespace(client=self.client)
+        self.runtime.session = SimpleNamespace(headers={
+            "User-Agent": "test-agent",
+            "Range": "bytes=0-99",
+            "Cookie": "parent-cookie",
+        })
+        RecordingProducerSession.instances = []
+        self.session_patch = mock.patch(
+            "requests.Session", RecordingProducerSession,
+        )
+        self.session_patch.start()
+        self.addCleanup(self.session_patch.stop)
+        kwargs = {"free_buffer_cache": cache} if include_cache else {}
+        self.provider = NetflixProviders(
+            self.runtime, self.background, self.genres,
+            snapshot_store=self.store, language=lambda: self.runtime.language,
+            metadata_reader=self.provider.metadata_reader,
+            webshare=self.provider.webshare,
+            **kwargs
+        )
+
+    def test_free_playback_uses_validated_info_local_path_and_private_lease(self):
+        cache = FakeBufferCache()
+        self.prepare(cache=cache)
+        cancel = object()
+
+        status, playback = self.provider.resolve_webshare_action(
+            "play", "file-1", "Untrusted input", cancel=cancel,
+        )
+
+        self.assertEqual(status, "success")
+        self.assertEqual(playback.name, "Trusted Video.mp4")
+        self.assertEqual(playback.path, "C:\\owned\\playback.mp4")
+        self.assertEqual(cache.calls, ["mp4"])
+        self.assertEqual(len(cache.buffers), 1)
+        buffer = cache.buffers[0]
+        self.assertEqual(buffer.start_calls, 1)
+        self.assertIs(buffer.cancel, cancel)
+        self.assertEqual(self.client.calls, [
+            "revalidate",
+            ("info", "file-1", "synthetic-token"),
+            ("link", "file-1", "synthetic-token", "file_download"),
+        ])
+        self.assertEqual(len(RecordingProducerSession.instances), 1)
+        producer = RecordingProducerSession.instances[0]
+        self.assertIsNot(producer, self.runtime.session)
+        self.assertEqual(producer.headers, {"User-Agent": "test-agent"})
+        self.assertEqual(len(producer.calls), 1)
+        url, request = producer.calls[0]
+        self.assertEqual(url, "https://cdn.invalid/private.mp4?token=private-token")
+        self.assertEqual(request["headers"], {"wst": "synthetic-token"})
+        self.assertNotIn("Range", request["headers"])
+        self.assertNotIn("Range", producer.headers)
+        self.assertEqual(request["stream"], True)
+        self.assertEqual(request["timeout"], (10, 60))
+        self.assertIs(producer.response.session, producer)
+        playback.lease.close()
+        playback.lease.close()
+        self.assertEqual(buffer.release_calls, 1)
+        self.assertNotIn("private-token", repr(playback))
+        self.assertNotIn("released", repr(playback).lower())
+
+    def test_vip_and_absent_cache_keep_direct_path_headers_byte_identical(self):
+        for is_vip, include_cache in ((True, True), (False, False)):
+            with self.subTest(is_vip=is_vip, include_cache=include_cache):
+                cache = FakeBufferCache()
+                self.prepare(is_vip=is_vip, cache=cache, include_cache=include_cache)
+                self.runtime.session.headers = {"User-Agent": "test-agent"}
+
+                status, playback = self.provider.resolve_webshare_action(
+                    "play", "file-1", "Video.mp4",
+                )
+
+                self.assertEqual(status, "success")
+                self.assertEqual(playback.name, "Video.mp4")
+                self.assertEqual(
+                    playback.path,
+                    "https://cdn.invalid/private.mp4?token=private-token|User-Agent=test-agent&Cookie=wst%3Dsynthetic-token",
+                )
+                self.assertIsNone(playback.lease)
+                self.assertEqual(cache.calls, [])
+                self.assertEqual(RecordingProducerSession.instances, [])
+                self.assertEqual(self.client.calls, [
+                    "revalidate",
+                    ("link", "file-1", "synthetic-token", "video_stream"),
+                ])
+
+    def test_failed_and_cancelled_preparation_release_unclaimed_buffer(self):
+        from yawsp_app.free_playback import FreePlaybackCancelled, FreePlaybackError
+
+        outcomes = (
+            (FreePlaybackError("invalid media"), "link_failure"),
+            (FreePlaybackCancelled("cancelled"), "cancelled"),
+        )
+        for error, expected in outcomes:
+            with self.subTest(expected=expected):
+                cache = FakeBufferCache(error)
+                self.prepare(cache=cache)
+
+                status, playback = self.provider.resolve_webshare_action(
+                    "play", "file-1", "Video.mp4",
+                )
+
+                self.assertEqual(status, expected)
+                self.assertIsNone(playback)
+                self.assertEqual(cache.buffers[0].release_calls, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

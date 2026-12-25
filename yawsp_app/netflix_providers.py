@@ -5,6 +5,10 @@ The provider never performs parent TMDB HTTP or snapshot/cache mutations.
 
 from dataclasses import replace
 import hashlib
+import os
+import threading
+
+import requests
 
 try:
     from urllib.parse import urlencode
@@ -15,6 +19,7 @@ from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_actions import ResolvedPlayback
+from yawsp_app.free_playback import FreePlaybackCancelled
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
     WATCHLIST_LABEL_IDS,
@@ -42,6 +47,22 @@ from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
 
 
+class _FreePlaybackLease:
+    """Transfer one idempotent cleanup responsibility with a private result."""
+
+    def __init__(self, buffer):
+        self._buffer = buffer
+        self._condition = threading.Condition()
+        self._closed = False
+
+    def close(self):
+        with self._condition:
+            if self._closed:
+                return
+            self._closed = True
+        self._buffer.release()
+
+
 class NetflixProviders:
     def __init__(
         self,
@@ -54,6 +75,8 @@ class NetflixProviders:
         metadata_reader=None,
         webshare=None,
         search_history=None,
+        *,
+        free_buffer_cache=None,
     ):
         self.runtime = runtime
         self.background = background
@@ -66,6 +89,7 @@ class NetflixProviders:
         self.last_metadata = {"trailers": {}, "shows": {}, "missing_trailers": [], "missing_shows": []}
         self.webshare = webshare
         self.search_history = search_history
+        self.free_buffer_cache = free_buffer_cache
 
     def _url(self, _runtime=None, **params):
         return "{0}?{1}".format(self.runtime.base_url, urlencode(params))
@@ -566,7 +590,41 @@ class NetflixProviders:
         item.setProperty("mimetype", "application/octet-stream")
         return PlaybackResult(True, item)
 
-    def resolve_webshare_action(self, operation, ident, name=None):
+    def _free_playback_response(self, link, token):
+        """Create a producer-owned HTTP response and its cleanup association."""
+        session = requests.Session()
+        inherited = dict(getattr(self.runtime.session, "headers", {}))
+        session.headers.update({
+            key: value for key, value in inherited.items()
+            if key.lower() not in ("range", "cookie", "wst")
+        })
+        try:
+            response = session.get(
+                link,
+                headers={"wst": token},
+                stream=True,
+                timeout=(10, 60),
+            )
+            # FreePlaybackBuffer closes this exact producer session with the response.
+            response.session = session
+            return response
+        except Exception:
+            session.close()
+            raise
+
+    def _new_free_playback(self, media_type, link, token, cancel):
+        buffer = self.free_buffer_cache.create(
+            media_type,
+            lambda: self._free_playback_response(link, token),
+        )
+        try:
+            buffer.start()
+            return buffer.wait_ready(cancel=cancel), _FreePlaybackLease(buffer)
+        except Exception:
+            buffer.release()
+            raise
+
+    def resolve_webshare_action(self, operation, ident, name=None, *, cancel=None):
         """Worker-only typed result; all user notifications belong to the GUI."""
         if self.webshare is None:
             raise WebshareError("Webshare operations are not configured")
@@ -574,6 +632,20 @@ class NetflixProviders:
         if not token:
             return "missing_token", None
         if operation == "play":
+            if self.free_buffer_cache is not None and self.webshare.client.is_vip is False:
+                try:
+                    info = self.webshare.client.get_info(ident, token)
+                    trusted_name = info.findtext("name")
+                    media_type = os.path.splitext(trusted_name)[1].lstrip(".").lower()
+                    link = self.webshare.client.get_link(ident, token, "file_download")
+                    if not link:
+                        raise WebshareError("Webshare file link returned no media")
+                    path, lease = self._new_free_playback(media_type, link, token, cancel)
+                except FreePlaybackCancelled:
+                    return "cancelled", None
+                except Exception:
+                    return "link_failure", None
+                return "success", ResolvedPlayback(trusted_name, path, lease)
             link = self.webshare.client.get_link(ident, token)
             if not link:
                 return "link_failure", None

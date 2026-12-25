@@ -6,6 +6,7 @@ import time
 
 import requests
 
+from yawsp_app.free_playback import FreePlaybackCache
 from yawsp_app.genre_file_cache import GenreFileCache
 from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.netflix_providers import NetflixProviders
@@ -111,6 +112,7 @@ def build_netflix_environment(addon):
     webshare = WebshareOperations(
         WebshareClient(session, settings), settings, _LOGGER
     )
+    free_buffer_cache = FreePlaybackCache(os.path.join(profile, "free_playback"))
     providers = NetflixProviders(
         runtime,
         background,
@@ -124,5 +126,6 @@ def build_netflix_environment(addon):
             lambda: runtime.get_setting("shistory") or 20,
             _LOGGER,
         ),
+        free_buffer_cache=free_buffer_cache,
     )
     return providers, close

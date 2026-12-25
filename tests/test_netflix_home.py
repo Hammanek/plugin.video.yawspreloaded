@@ -1,4 +1,5 @@
 import contextlib
+import os
 import unittest
 from unittest import mock
 
@@ -652,6 +653,57 @@ class PlaybackResumeTests(ActivationFenceTests):
             )
         self.assertEqual(self.properties.value, "exited")
         self.assertEqual(self.properties.writes.count((LIFECYCLE_PROPERTY, "exited")), 1)
+
+
+class BootstrapFreePlaybackTests(unittest.TestCase):
+    def test_cache_is_scoped_to_profile_and_parent_session_is_not_a_producer(self):
+        from yawsp_app.netflix_bootstrap import build_netflix_environment
+
+        addon = Addon()
+        parent_session = mock.Mock()
+        xbmc = mock.Mock()
+        xbmc.translatePath.side_effect = lambda value: value
+        xbmcgui = mock.Mock()
+        xbmcplugin = mock.Mock()
+        providers = object()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict("sys.modules", {
+                "xbmc": xbmc, "xbmcgui": xbmcgui, "xbmcplugin": xbmcplugin,
+            }))
+            session_factory = stack.enter_context(mock.patch(
+                "requests.Session", return_value=parent_session,
+            ))
+            for name in (
+                "GenreFileCache", "AtomicJsonCache", "GenreRepository",
+                "ServiceStateStore", "TMDBServiceClient", "TMDBClient",
+                "TrailerRepository", "ShowRepository", "IdentityTransactionAdapter",
+                "WatchlistSnapshotStore", "WebshareClient", "WebshareOperations",
+                "SearchHistoryStore",
+            ):
+                stack.enter_context(mock.patch(
+                    "yawsp_app.netflix_bootstrap." + name,
+                ))
+            cache = stack.enter_context(mock.patch(
+                "yawsp_app.netflix_bootstrap.FreePlaybackCache",
+            ))
+            provider_factory = stack.enter_context(mock.patch(
+                "yawsp_app.netflix_bootstrap.NetflixProviders", return_value=providers,
+            ))
+
+            environment, close = build_netflix_environment(addon)
+
+        self.assertIs(environment, providers)
+        session_factory.assert_called_once_with()
+        expected_root = os.path.join(os.path.normpath(addon.profile), "free_playback")
+        cache.assert_called_once_with(expected_root)
+        self.assertIs(
+            provider_factory.call_args.kwargs["free_buffer_cache"], cache.return_value,
+        )
+        runtime = provider_factory.call_args.args[0]
+        self.assertIs(runtime.session, parent_session)
+        close()
+        parent_session.close.assert_called_once_with()
 
 
 class LauncherCompatibilityTests(unittest.TestCase):

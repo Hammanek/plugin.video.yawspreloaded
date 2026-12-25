@@ -15,6 +15,7 @@ class ActionReceipt:
 class ResolvedPlayback:
     name: str
     path: str = field(repr=False)
+    lease: object = field(default=None, repr=False, compare=False)
 
 
 class PrivatePlaybackHandoff:
@@ -25,11 +26,23 @@ class PrivatePlaybackHandoff:
         self._values = {}
         self._closed = False
 
+    @staticmethod
+    def _release(playback):
+        close = getattr(getattr(playback, "lease", None), "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                # Cleanup remains best-effort and private on every terminal path.
+                pass
+
     def store(self, sequence, playback):
         with self._condition:
             if self._closed:
+                self._release(playback)
                 raise RuntimeError("private playback handoff is closed")
             if sequence in self._values:
+                self._release(playback)
                 raise ValueError("private playback handoff already exists")
             self._values[sequence] = playback
 
@@ -39,9 +52,12 @@ class PrivatePlaybackHandoff:
 
     def discard(self, sequence):
         with self._condition:
-            self._values.pop(sequence, None)
+            self._release(self._values.pop(sequence, None))
 
     def close(self):
         with self._condition:
             self._closed = True
+            values = tuple(self._values.values())
             self._values.clear()
+            for playback in values:
+                self._release(playback)
