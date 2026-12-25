@@ -169,6 +169,7 @@ def create_window(
             self.closed = False
             self.screen = "home"
             self.destination = None
+            self.destination_resource = None
             self._playback_starter = playback_starter
             self.detail_card = None
             self._controls_initialized = False
@@ -2211,13 +2212,14 @@ def create_window(
                     return True
                 resolved = self._private_playbacks.take(intent.sequence)
                 if type(resolved) is not ResolvedPlayback:
+                    self._private_playbacks._release(resolved)
                     self.providers.runtime.notify(self._labels.text(30107))
                     return True
                 item = self.providers.runtime.list_item(label=resolved.name, path=resolved.path)
                 item.setProperty("mimetype", "application/octet-stream")
                 destination = PlaybackResult(True, item)
                 playback_starter = getattr(self, "_playback_starter", None)
-                if playback_starter is not None:
+                if resolved.lease is None and playback_starter is not None:
                     try:
                         playback_starter(destination)
                     except Exception:
@@ -2225,6 +2227,8 @@ def create_window(
                     return True
                 self._playback_snapshot = context["invocation_snapshot"]
                 self.destination = destination
+                if resolved.lease is not None:
+                    self.destination_resource = resolved.lease
                 self._close_once()
                 return True
             if receipt.status != "success":

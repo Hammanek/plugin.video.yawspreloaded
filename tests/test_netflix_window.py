@@ -2896,13 +2896,24 @@ class NativeWindowTests(unittest.TestCase):
         self.assertTrue(self.window.closed)
 
 
+class CloseCountingLease:
+    def __init__(self):
+        self.close_count = 0
+
+    def close(self):
+        self.close_count += 1
+
+
 class OwnedPlaybackWindowTests(unittest.TestCase):
     def setUp(self):
         self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
         self.providers = Providers()
         self.providers.runtime.list_item = lambda label, path: ListItem(label=label, path=path)
 
-    def prepare_file_window(self, playback_starter=None):
+    def prepare_file_window(
+        self, playback_starter=None, lease=None, resolved_playback=None,
+        before_resolve=None,
+    ):
         self.provider_closer = mock.Mock()
         with mock.patch(
             "yawsp_app.netflix_bootstrap.build_netflix_environment",
@@ -2912,11 +2923,16 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
                 Addon(), gui=self.xbmcgui, playback_starter=playback_starter,
             )
         self.addCleanup(window.close_resources)
-        card = self.prepare_file_action(window, self.providers)
+        card = self.prepare_file_action(
+            window, self.providers, lease=lease, resolved_playback=resolved_playback,
+            before_resolve=before_resolve,
+        )
         return window, card
 
     @staticmethod
-    def prepare_file_action(window, providers):
+    def prepare_file_action(
+        window, providers, lease=None, resolved_playback=None, before_resolve=None,
+    ):
         from yawsp_app.nocturne_actions import ResolvedPlayback
 
         providers.runtime.list_item = lambda label, path: ListItem(label=label, path=path)
@@ -2929,9 +2945,12 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
 
         def resolve(operation, media_id, original_title):
             providers.resolution_threads.append(threading.current_thread())
-            return "success", ResolvedPlayback(
-                card.original_title, "https://media.invalid/owned.mkv",
-            )
+            if before_resolve is not None:
+                before_resolve()
+            if resolved_playback is not None:
+                return "success", resolved_playback
+            path = "C:\\owned\\playback.mp4" if lease is not None else "https://media.invalid/owned.mkv"
+            return "success", ResolvedPlayback(card.original_title, path, lease=lease)
 
         providers.resolve_webshare_action = mock.Mock(side_effect=resolve)
         return card
@@ -3148,6 +3167,82 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
         self.providers.resolve_webshare_action.assert_called_once_with(
             "play", card.media_id, card.original_title,
         )
+
+    def test_accepted_buffered_playback_transfers_lease_through_window_close(self):
+        lease = CloseCountingLease()
+        window, unused_card = self.prepare_file_window(lease=lease)
+        invocation_snapshot = window.capture_presentation_snapshot()
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertTrue(window.closed)
+        self.assertTrue(window.destination.succeeded)
+        self.assertEqual(window.destination.list_item.path, "C:\\owned\\playback.mp4")
+        self.assertIs(getattr(window, "destination_resource", None), lease)
+        self.assertEqual(window._playback_snapshot.current, invocation_snapshot.current)
+        self.assertEqual(lease.close_count, 0)
+        self.assertEqual(self.window_handoff_values(window), {})
+
+        window._close_once()
+        window.close_resources()
+
+        self.assertEqual(lease.close_count, 0)
+        self.assertIs(window.destination_resource, lease)
+
+    def test_buffered_playback_uses_destination_not_injected_legacy_starter(self):
+        lease = CloseCountingLease()
+        starter = mock.Mock()
+        window, unused_card = self.prepare_file_window(
+            playback_starter=starter, lease=lease,
+        )
+        invocation_snapshot = window.capture_presentation_snapshot()
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        starter.assert_not_called()
+        self.assertTrue(window.closed)
+        self.assertEqual(window.closed_by_kodi, 1)
+        self.assertEqual(window.destination.list_item.path, "C:\\owned\\playback.mp4")
+        self.assertIs(getattr(window, "destination_resource", None), lease)
+        self.assertEqual(window._playback_snapshot.current, invocation_snapshot.current)
+        self.assertEqual(lease.close_count, 0)
+
+    def test_stale_and_out_of_screen_buffered_outcomes_discard_lease(self):
+        for fence in ("stale", "out-of-screen"):
+            with self.subTest(fence=fence):
+                self.setUp()
+                lease = CloseCountingLease()
+
+                def invalidate():
+                    if fence == "stale":
+                        window._nocturne_generation += 1
+                    else:
+                        window.screen = "home"
+
+                window, unused_card = self.prepare_file_window(
+                    lease=lease, before_resolve=invalidate,
+                )
+
+                window.onClick(window._grid_control_for_target(0, 0))
+
+                self.assertIsNone(window.destination)
+                self.assertIsNone(getattr(window, "destination_resource", None))
+                self.assertEqual(lease.close_count, 1)
+                self.assertEqual(self.window_handoff_values(window), {})
+
+    def test_invalid_private_playback_releases_lease_without_destination(self):
+        lease = CloseCountingLease()
+        invalid_playback = type("InvalidPlayback", (), {"lease": lease})()
+        window, unused_card = self.prepare_file_window(
+            resolved_playback=invalid_playback,
+        )
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertIsNone(window.destination)
+        self.assertIsNone(getattr(window, "destination_resource", None))
+        self.assertEqual(lease.close_count, 1)
+        self.assertEqual(self.window_handoff_values(window), {})
 
     @staticmethod
     def window_handoff_values(window):

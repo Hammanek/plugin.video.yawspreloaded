@@ -28,6 +28,18 @@ class Properties:
         self.writes.append((key, value))
 
 
+class CloseCountingLease:
+    def __init__(self, events=None, label="lease-close"):
+        self.close_count = 0
+        self.events = events
+        self.label = label
+
+    def close(self):
+        self.close_count += 1
+        if self.events is not None:
+            self.events.append(self.label)
+
+
 class ActivationFenceTests(unittest.TestCase):
     def setUp(self):
         self.addon = Addon()
@@ -304,7 +316,7 @@ class PlaybackResumeTests(ActivationFenceTests):
 
         self.scope = Scope()
 
-    def run_windows(self, destinations, outcomes):
+    def run_windows(self, destinations, outcomes, resources=None):
         snapshots = [object() for unused in destinations]
         self.snapshots = snapshots
         self.windows = []
@@ -317,6 +329,8 @@ class PlaybackResumeTests(ActivationFenceTests):
             def __init__(self, index):
                 self.index = index
                 self.destination = destinations[index]
+                if resources is not None:
+                    self.destination_resource = resources[index]
                 self.closed = 0
                 self.snapshot_calls = 0
 
@@ -456,6 +470,76 @@ class PlaybackResumeTests(ActivationFenceTests):
         self.builtin.Player.return_value.play.assert_called_once_with(item.getPath(), item)
         self.builtin.executebuiltin.assert_not_called()
 
+    @staticmethod
+    def buffered_destination():
+        from yawsp_app.runtime import PlaybackResult
+
+        item = mock.Mock()
+        item.getPath.return_value = "C:\\owned\\playback.mp4"
+        return PlaybackResult(True, item)
+
+    def test_buffered_lease_closes_once_after_each_terminal_decision(self):
+        scenarios = (
+            ("restore", "restore"),
+            ("player error", "exit"),
+            ("natural end", "restore"),
+            ("never-started timeout", "exit"),
+        )
+        for label, outcome in scenarios:
+            with self.subTest(decision=label):
+                self.setUp()
+                destination = self.buffered_destination()
+                lease = CloseCountingLease(self.events)
+                destinations = [destination, None] if outcome == "restore" else [destination]
+                resources = [lease, None] if outcome == "restore" else [lease]
+
+                result = self.run_windows(destinations, [outcome], resources=resources)
+
+                self.assertIs(result, destination)
+                self.assertEqual(lease.close_count, 1)
+                self.builtin.Player.return_value.play.assert_called_once_with(
+                    "C:\\owned\\playback.mp4", destination.list_item,
+                )
+                if outcome == "restore":
+                    self.assertEqual(len(self.windows), 2)
+                    self.assertLess(
+                        self.events.index("lease-close"), self.events.index("factory-1"),
+                    )
+
+    def test_buffered_lease_closes_once_after_playback_starter_exception(self):
+        destination = self.buffered_destination()
+        lease = CloseCountingLease()
+        self.builtin.Player.return_value.play.side_effect = RuntimeError("starter failed")
+
+        with self.assertRaisesRegex(RuntimeError, "starter failed"):
+            self.run_windows([destination], [], resources=[lease])
+
+        self.assertEqual(lease.close_count, 1)
+        self.builtin.Player.return_value.play.assert_called_once_with(
+            "C:\\owned\\playback.mp4", destination.list_item,
+        )
+
+    def test_unexpected_resource_is_released_without_owned_play_destination(self):
+        for destination in (None, "plugin://plugin.video.yawspreloaded/?action=download&ident=file-1"):
+            with self.subTest(destination=destination):
+                self.setUp()
+                lease = CloseCountingLease()
+
+                result = self.run_windows(
+                    [destination], [], resources=[lease],
+                )
+
+                self.assertEqual(result, destination)
+                self.assertEqual(lease.close_count, 1)
+                self.builtin.Player.return_value.play.assert_not_called()
+
+    def test_legacy_no_resource_window_skips_cleanup_helper(self):
+        with mock.patch("netflix_home._close_playback_resource", create=True) as cleanup:
+            result = self.run_windows([None], [])
+
+        self.assertIsNone(result)
+        cleanup.assert_not_called()
+
     def test_file_playback_stop_and_end_restore_origin_row_from_actual_capture(self):
         from dataclasses import replace
         from tests.test_netflix_window import (
@@ -495,6 +579,8 @@ class PlaybackResumeTests(ActivationFenceTests):
                 source._open_detail(selected)
                 self.assertEqual(source.getFocusId(), 1005)
                 source.destination = selected.action
+                lease = CloseCountingLease()
+                source.destination_resource = lease
                 original_capture = source.capture_presentation_snapshot
 
                 def capture_with_remote_deletion():
@@ -556,6 +642,7 @@ class PlaybackResumeTests(ActivationFenceTests):
                 else:
                     self.assertEqual(restored.controller.hero.media_id, 24)
                 self.assertIsNone(restored.destination)
+                self.assertEqual(lease.close_count, 1)
                 self.builtin.Player.return_value.play.assert_called_once_with(selected.action)
 
     def test_default_factory_rebinds_native_restore_owner_and_fresh_context(self):

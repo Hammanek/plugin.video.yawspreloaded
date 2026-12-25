@@ -130,6 +130,18 @@ def _start_owned_playback(destination, player=None):
         player.play(destination)
 
 
+def _close_playback_resource(resource):
+    if resource is None:
+        return
+    close = getattr(resource, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception:
+        _LOGGER.exception("Unable to close buffered playback resource")
+
+
 def run(
     addon=None, window_factory=None, properties=None, activation_id=None,
     lock_factory=None, fontset_scope=None, playback_waiter=None,
@@ -161,50 +173,57 @@ def run(
         while True:
             window = None
             snapshot = None
-            with scope:
-                try:
-                    window = _create_window(
-                        window_factory, addon, scope, default_factory, resume_snapshot,
-                        retained_window,
-                    )
-                    window.doModal()
-                    destination = getattr(window, "destination", None)
-                    owned_play = _destination_builtin_name(destination) in ("PlayMedia", "Player")
-                    if destination and owned_play and resume_factory:
-                        capture = getattr(window, "capture_presentation_snapshot", None)
-                        if callable(capture):
-                            snapshot = _playback_resume_snapshot(capture())
-                finally:
-                    if window is not None and hasattr(window, "close_resources"):
-                        try:
-                            window.close_resources()
-                        except Exception:
-                            _LOGGER.exception("Unable to close Nocturne resources")
+            active_resource = None
+            try:
+                with scope:
+                    try:
+                        window = _create_window(
+                            window_factory, addon, scope, default_factory, resume_snapshot,
+                            retained_window,
+                        )
+                        window.doModal()
+                        destination = getattr(window, "destination", None)
+                        active_resource = getattr(window, "destination_resource", None)
+                        owned_play = _destination_builtin_name(destination) in ("PlayMedia", "Player")
+                        if destination and owned_play and resume_factory:
+                            capture = getattr(window, "capture_presentation_snapshot", None)
+                            if callable(capture):
+                                snapshot = _playback_resume_snapshot(capture())
+                    finally:
+                        if window is not None and hasattr(window, "close_resources"):
+                            try:
+                                window.close_resources()
+                            except Exception:
+                                _LOGGER.exception("Unable to close Nocturne resources")
 
-            if not destination:
-                break
-            last_destination = destination
-            if owned_play and snapshot is not None:
-                if playback_waiter is None:
-                    from yawsp_app.nocturne_playback import wait_for_playback_return
-                    playback_waiter = wait_for_playback_return
+                if not destination:
+                    break
+                last_destination = destination
+                if owned_play and snapshot is not None:
+                    if playback_waiter is None:
+                        from yawsp_app.nocturne_playback import wait_for_playback_return
+                        playback_waiter = wait_for_playback_return
 
-                def start_playback(target, player=None):
-                    _start_owned_playback(target, player)
+                    def start_playback(target, player=None):
+                        _start_owned_playback(target, player)
 
-                outcome = playback_waiter(destination, start_playback)
-                if outcome == "restore":
-                    resume_snapshot = snapshot
-                    if default_factory:
-                        retained_window = window
-                    continue
-            else:
-                if owned_play:
-                    _start_owned_playback(destination)
+                    outcome = playback_waiter(destination, start_playback)
+                    if outcome == "restore":
+                        resume_snapshot = snapshot
+                        if default_factory:
+                            retained_window = window
+                        continue
                 else:
-                    import xbmc
-                    xbmc.executebuiltin("Container.Update({0})".format(destination))
-            break
+                    if owned_play:
+                        _start_owned_playback(destination)
+                    else:
+                        import xbmc
+                        xbmc.executebuiltin("Container.Update({0})".format(destination))
+                break
+            finally:
+                if active_resource is not None:
+                    _close_playback_resource(active_resource)
+                    active_resource = None
         return last_destination
     finally:
         if legacy:
