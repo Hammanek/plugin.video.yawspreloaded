@@ -190,6 +190,8 @@ def run(
                             if callable(capture):
                                 snapshot = _playback_resume_snapshot(capture())
                     finally:
+                        if active_resource is None and window is not None:
+                            active_resource = getattr(window, "destination_resource", None)
                         if window is not None and hasattr(window, "close_resources"):
                             try:
                                 window.close_resources()

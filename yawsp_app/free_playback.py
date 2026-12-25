@@ -1,5 +1,6 @@
 """Single-owner local media buffers for ordinary full-file HTTP streams."""
 
+import math
 import os
 import stat
 import threading
@@ -144,6 +145,8 @@ class FreePlaybackCache:
             max_age = float(max_age_seconds)
         except (TypeError, ValueError):
             raise ValueError("Stale buffer age must be numeric") from None
+        if not math.isfinite(max_age):
+            raise ValueError("Stale buffer age must be finite")
         if max_age < 0:
             raise ValueError("Stale buffer age cannot be negative")
         now = self._clock()

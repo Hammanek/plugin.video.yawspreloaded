@@ -103,21 +103,30 @@ class WebshareClient:
         self.settings.set("token", token)
         return token
 
-    def revalidate(self):
-        token = self.settings.get("token")
-        if not token:
-            return self.login()
-
+    def _validate_token(self, token):
         user_xml = self._post("user_data", {"wst": token})
         if not _is_ok(user_xml):
-            self.is_vip = None
-            self.settings.set("token", "")
-            return self.login()
-
+            return None
         vip = _required_text(user_xml, "vip")
         if vip not in ("0", "1"):
             raise WebshareError("Webshare user_data returned invalid <vip>")
         self.is_vip = vip == "1"
+        return token
+
+    def revalidate(self):
+        token = self.settings.get("token")
+        if token:
+            if self._validate_token(token) is not None:
+                return token
+            self.is_vip = None
+            self.settings.set("token", "")
+
+        token = self.login()
+        if token is None:
+            return None
+        self.is_vip = None
+        if self._validate_token(token) is None:
+            return self._reject_login()
         return token
 
     def search(self, token, query, category, sort, limit, offset):

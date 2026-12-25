@@ -248,8 +248,12 @@ class FreePlaybackTests(unittest.TestCase):
         with open(waiter.path, "rb") as downloaded:
             self.assertEqual(downloaded.read(), MP4_WITHOUT_MOOV)
         self.assertEqual(response.requested_chunk_sizes, [256 * 1024])
+        self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
         buffer.release()
         self.wait_cleanup(buffer)
+        self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
 
     def test_mp4_hands_off_after_complete_moov_before_end_of_stream(self):
         second_chunk = threading.Event()
@@ -554,6 +558,7 @@ class FreePlaybackTests(unittest.TestCase):
         finish_factory.set()
         self.wait_cleanup(buffer)
         self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
         replacement = cache.create("mkv", lambda: ChunkedResponse([]))
         self.buffers.append(replacement)
         replacement.release()
@@ -844,6 +849,33 @@ class FreePlaybackTests(unittest.TestCase):
         )
         self.assertTrue(os.path.isfile(unrelated))
         self.assertTrue(os.path.isdir(os.path.dirname(active.path)))
+
+    def test_cleanup_stale_rejects_nonfinite_age_without_touching_owned_entries(self):
+        now = 2_000_000.0
+        for nonfinite_age in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(max_age_seconds=nonfinite_age):
+                cache = self.make_cache(clock=lambda: now)
+                root = cache_root_from(cache)
+                os.makedirs(root)
+                marked_names = (uuid.UUID(int=11).hex, uuid.UUID(int=12).hex)
+                for name, modified in zip(marked_names, (now - 100, now + 10000)):
+                    directory = os.path.join(root, name)
+                    os.makedirs(directory)
+                    write_owner_marker(directory, name)
+                    with open(os.path.join(directory, "playback.mkv"), "wb") as payload:
+                        payload.write(b"media")
+                    os.utime(directory, (modified, modified))
+                unrelated = os.path.join(root, "not-a-buffer.txt")
+                with open(unrelated, "wb") as user_file:
+                    user_file.write(b"keep")
+
+                with self.assertRaises(ValueError):
+                    cache.cleanup_stale(max_age_seconds=nonfinite_age)
+
+                for name in marked_names:
+                    self.assertTrue(os.path.isdir(os.path.join(root, name)), name)
+                    self.assertTrue(os.path.isfile(os.path.join(root, name, "playback.mkv")))
+                self.assertTrue(os.path.isfile(unrelated))
 
     def test_uuid_symlink_is_never_recursively_removed(self):
         if not hasattr(os, "symlink"):

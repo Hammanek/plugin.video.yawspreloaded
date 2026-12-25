@@ -113,6 +113,7 @@ def build_netflix_environment(addon):
         WebshareClient(session, settings), settings, _LOGGER
     )
     free_buffer_cache = FreePlaybackCache(os.path.join(profile, "free_playback"))
+    free_buffer_cache.cleanup_stale()
     providers = NetflixProviders(
         runtime,
         background,

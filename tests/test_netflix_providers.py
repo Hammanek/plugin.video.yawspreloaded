@@ -649,6 +649,54 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
                     ("link", "file-1", "synthetic-token", "video_stream"),
                 ])
 
+    def test_real_client_fresh_free_token_selects_buffered_file_download(self):
+        from tests.support.http_stubs import FakeResponse, FakeSession
+        from tests.test_webshare import MemorySettings
+        from yawsp_app.webshare import WebshareClient
+
+        cache = FakeBufferCache()
+        self.prepare(cache=cache)
+        api_session = FakeSession()
+        responses = {
+            "salt": "<response><status>OK</status><salt>salt1234</salt></response>",
+            "login": "<response><status>OK</status><token>new-free-token</token></response>",
+            "user_data": "<response><status>OK</status><vip>0</vip></response>",
+            "file_info": "<response><status>OK</status><name>Trusted Video.mp4</name></response>",
+            "file_link": "<response><status>OK</status><link>https://cdn.invalid/private.mp4?token=private-token</link></response>",
+        }
+
+        def request(method, url, **kwargs):
+            api_session.calls.append({"method": method, "url": url, "kwargs": kwargs})
+            endpoint = url.rsplit("/", 2)[-2]
+            return FakeResponse(content=responses[endpoint])
+
+        api_session.request = request
+        client = WebshareClient(api_session, MemorySettings(token=""))
+        self.provider.webshare = SimpleNamespace(client=client)
+
+        status, playback = self.provider.resolve_webshare_action(
+            "play", "file-1", "Untrusted input",
+        )
+
+        self.assertEqual(status, "success")
+        self.assertIs(client.is_vip, False)
+        self.assertEqual(playback.name, "Trusted Video.mp4")
+        self.assertEqual(playback.path, "C:\\owned\\playback.mp4")
+        self.assertIsNotNone(playback.lease)
+        self.assertEqual(cache.calls, ["mp4"])
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in api_session.calls],
+            ["salt", "login", "user_data", "file_info", "file_link"],
+        )
+        self.assertEqual(
+            api_session.calls[-1]["kwargs"]["data"]["download_type"], "file_download",
+        )
+        self.assertNotIn(
+            "video_stream",
+            [call["kwargs"]["data"].get("download_type") for call in api_session.calls],
+        )
+        playback.lease.close()
+
     def test_failed_and_cancelled_preparation_release_unclaimed_buffer(self):
         from yawsp_app.free_playback import FreePlaybackCancelled, FreePlaybackError
 

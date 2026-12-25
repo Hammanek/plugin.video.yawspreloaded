@@ -161,6 +161,65 @@ class AuthenticationTests(unittest.TestCase):
             client.login()
         self.assertEqual(settings.get("token"), "")
 
+    def test_empty_token_login_validates_new_token_capability(self):
+        client, session, settings = client_for(
+            [
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>new-free-token</token></response>"),
+                xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            ]
+        )
+
+        self.assertEqual(client.revalidate(), "new-free-token")
+        self.assertIs(client.is_vip, False)
+        self.assertEqual(settings.get("token"), "new-free-token")
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["salt", "login", "user_data"],
+        )
+        self.assertEqual(session.calls[-1]["kwargs"]["data"], {"wst": "new-free-token"})
+
+    def test_rejected_existing_token_renews_and_validates_new_capability(self):
+        client, session, settings = client_for(
+            [
+                xml_response("<response><status>ERROR</status></response>"),
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>renewed-free-token</token></response>"),
+                xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            ],
+            token="expired-token",
+        )
+
+        self.assertEqual(client.revalidate(), "renewed-free-token")
+        self.assertIs(client.is_vip, False)
+        self.assertEqual(settings.get("token"), "renewed-free-token")
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["user_data", "salt", "login", "user_data"],
+        )
+        self.assertEqual(
+            [call["kwargs"]["data"] for call in (session.calls[0], session.calls[-1])],
+            [{"wst": "expired-token"}, {"wst": "renewed-free-token"}],
+        )
+
+    def test_fresh_login_user_data_rejection_never_returns_unknown_token(self):
+        client, session, settings = client_for(
+            [
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>unverified-token</token></response>"),
+                xml_response("<response><status>ERROR</status></response>"),
+            ]
+        )
+        client.is_vip = True
+
+        self.assertIsNone(client.revalidate())
+        self.assertIsNone(client.is_vip)
+        self.assertEqual(settings.get("token"), "")
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["salt", "login", "user_data"],
+        )
+
     def test_valid_existing_token_marks_free_account_and_returns_token(self):
         client, session, _ = client_for(
             [

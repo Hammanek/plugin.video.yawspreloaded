@@ -519,6 +519,58 @@ class PlaybackResumeTests(ActivationFenceTests):
             "C:\\owned\\playback.mp4", destination.list_item,
         )
 
+    def test_modal_or_close_failure_reacquires_accepted_lease_before_resource_close(self):
+        for failure_stage in ("modal", "coordinator close"):
+            with self.subTest(failure_stage=failure_stage):
+                self.setUp()
+                destination = self.buffered_destination()
+                lease = CloseCountingLease()
+                windows = []
+
+                class Window:
+                    def __init__(self):
+                        self.destination = None
+                        self.destination_resource = None
+                        self.close_resource_calls = 0
+
+                    def doModal(self):
+                        self.destination = destination
+                        self.destination_resource = lease
+                        if failure_stage == "coordinator close":
+                            raise RuntimeError("coordinator close failed")
+                        raise RuntimeError("modal failed")
+
+                    def close_resources(self):
+                        self.close_resource_calls += 1
+                        if failure_stage == "coordinator close":
+                            raise RuntimeError("provider close failed")
+
+                def factory(addon, **kwargs):
+                    window = Window()
+                    windows.append(window)
+                    return window
+
+                waiter = mock.Mock()
+                error_message = (
+                    "coordinator close failed"
+                    if failure_stage == "coordinator close" else "modal failed"
+                )
+                log_context = (
+                    self.assertLogs("netflix_home", level="ERROR")
+                    if failure_stage == "coordinator close" else contextlib.nullcontext()
+                )
+                with self.assertRaisesRegex(RuntimeError, error_message), log_context:
+                    netflix_home.run(
+                        addon=self.addon, properties=self.properties,
+                        window_factory=factory, activation_id="a", lock_factory=self.lock,
+                        fontset_scope=self.scope, playback_waiter=waiter,
+                    )
+
+                self.assertEqual(lease.close_count, 1)
+                self.assertEqual(windows[0].close_resource_calls, 1)
+                waiter.assert_not_called()
+                self.builtin.Player.return_value.play.assert_not_called()
+
     def test_unexpected_resource_is_released_without_owned_play_destination(self):
         for destination in (None, "plugin://plugin.video.yawspreloaded/?action=download&ident=file-1"):
             with self.subTest(destination=destination):
@@ -784,6 +836,7 @@ class BootstrapFreePlaybackTests(unittest.TestCase):
         session_factory.assert_called_once_with()
         expected_root = os.path.join(os.path.normpath(addon.profile), "free_playback")
         cache.assert_called_once_with(expected_root)
+        cache.return_value.cleanup_stale.assert_called_once_with()
         self.assertIs(
             provider_factory.call_args.kwargs["free_buffer_cache"], cache.return_value,
         )
