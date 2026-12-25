@@ -153,7 +153,6 @@ class WebshareClient:
                 raise WebshareError("Webshare file info rejected the request")
 
         _required_text(xml, "name")
-        _required_text(xml, "ident")
         return xml
 
     def get_link(self, ident, token, dtype="video_stream"):

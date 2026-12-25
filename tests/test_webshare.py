@@ -297,12 +297,28 @@ class FileOperationTests(unittest.TestCase):
             client.get_info("file-id", "token")
         self.assertEqual(len(session.calls), 2)
 
-    def test_info_success_requires_name_and_ident(self):
-        fixtures = (
-            "<response><status>OK</status><ident>file-id</ident></response>",
-            "<response><status>OK</status><name>file.mkv</name></response>",
+    def test_info_accepts_documented_success_without_repeating_request_ident(self):
+        client, _, _ = client_for(
+            [
+                xml_response(
+                    "<response><status>OK</status><name>file.mkv</name>"
+                    "<size>123</size><type>mkv</type><available>1</available>"
+                    "</response>"
+                )
+            ]
         )
-        for fixture in fixtures:
+
+        result = client.get_info("file-id", "token")
+
+        self.assertEqual(result.findtext("name"), "file.mkv")
+        self.assertEqual(result.findtext("available"), "1")
+        self.assertIsNone(result.findtext("ident"))
+
+    def test_info_success_requires_name(self):
+        for fixture in (
+            "<response><status>OK</status><ident>file-id</ident></response>",
+            "<response><status>OK</status><name> </name></response>",
+        ):
             with self.subTest(fixture=fixture):
                 client, _, _ = client_for([xml_response(fixture)])
                 with self.assertRaises(WebshareError):
