@@ -1,7 +1,6 @@
 """Single-owner local media buffers for ordinary full-file HTTP streams."""
 
 import os
-import shutil
 import stat
 import threading
 import time
@@ -18,6 +17,8 @@ _CHUNK_SIZE = 256 * 1024
 _EARLY_PREFIX_BYTES = 4096
 _MAX_HEADER_BYTES = 64 * 1024
 _CANCEL_CHECK_SECONDS = 0.05
+_OWNER_MARKER = ".yawsp-free-playback-owner"
+_GENERATED_MEDIA_NAMES = ("playback.mp4", "playback.mkv", "playback.avi")
 
 
 class FreePlaybackError(RuntimeError):
@@ -60,6 +61,50 @@ def _declared_length(response):
     if length < 0:
         raise FreePlaybackError("Invalid declared media length")
     return length
+
+
+def _owner_marker_contents(identifier):
+    return "yawsp-free-playback-v1:{0}\n".format(identifier).encode("ascii")
+
+
+def _has_valid_owner_marker(directory, identifier):
+    marker_path = os.path.join(directory, _OWNER_MARKER)
+    expected = _owner_marker_contents(identifier)
+    try:
+        metadata = os.lstat(marker_path)
+        if not stat.S_ISREG(metadata.st_mode):
+            return False
+        with open(marker_path, "rb") as marker:
+            return marker.read(len(expected) + 1) == expected
+    except OSError:
+        return False
+
+
+def _remove_marked_directory(directory, identifier):
+    """Remove known generated files, then rmdir only an empty owned directory."""
+    if not _has_valid_owner_marker(directory, identifier):
+        return
+    removable = True
+    for name in _GENERATED_MEDIA_NAMES:
+        generated_path = os.path.join(directory, name)
+        try:
+            metadata = os.lstat(generated_path)
+            if not stat.S_ISREG(metadata.st_mode):
+                removable = False
+                continue
+            os.remove(generated_path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            removable = False
+    if not removable:
+        return
+    try:
+        os.remove(os.path.join(directory, _OWNER_MARKER))
+        os.rmdir(directory)
+    except OSError:
+        # Foreign, partial or locked artifacts remain untouched in place.
+        pass
 
 
 class FreePlaybackCache:
@@ -121,7 +166,7 @@ class FreePlaybackCache:
                     age = now - metadata.st_mtime
                     if age <= max_age:
                         continue
-                    shutil.rmtree(entry.path)
+                    _remove_marked_directory(entry.path, entry.name)
                 except (OSError, ValueError):
                     # Cleanup is deliberately best-effort and narrowly scoped.
                     continue
@@ -151,8 +196,11 @@ class FreePlaybackBuffer:
         self._response_closed = False
         self._session_closed = False
         self._cleanup_lock = threading.Lock()
+        self._cleanup_started = False
         self._cleanup_worker = None
         self._cleanup_done = threading.Event()
+        self._directory_created = False
+        self._marker_created = False
 
     @property
     def path(self):
@@ -219,41 +267,48 @@ class FreePlaybackBuffer:
 
     def release(self):
         with self._condition:
-            first_release = not self._released
             self._released = True
             self._state = "cancelled"
             self._condition.notify_all()
-        if first_release:
-            self._close_network()
         self._start_cleanup()
 
     def _start_cleanup(self):
+        inline_fallback = False
         with self._cleanup_lock:
-            if self._cleanup_worker is not None:
+            if self._cleanup_started:
                 return
-            self._cleanup_worker = threading.Thread(
-                target=self._cleanup,
-                name="yawsp-free-playback-cleanup",
-                daemon=True,
-            )
-            self._cleanup_worker.start()
+            self._cleanup_started = True
+            try:
+                self._cleanup_worker = threading.Thread(
+                    target=self._cleanup,
+                    name="yawsp-free-playback-cleanup",
+                    daemon=True,
+                )
+                self._cleanup_worker.start()
+            except Exception:
+                self._cleanup_worker = None
+                inline_fallback = True
+        if inline_fallback:
+            # Resource exhaustion must not trap the one active reservation.
+            self._cleanup()
 
     def _cleanup(self):
         try:
+            # Both close calls stay off the release caller on the normal path.
+            self._close_network()
             producer = self._producer
             if producer is not None and producer is not threading.current_thread():
                 producer.join()
+            # A factory may have published its response after the first close pass.
             self._close_network()
-            try:
-                shutil.rmtree(self._directory)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                # A foreign or locked artifact is never removed through another path.
-                pass
+            if self._directory_created and self._marker_created:
+                _remove_marked_directory(self._directory, self._identifier)
+        except Exception:
+            # Cleanup is best-effort and must never expose third-party failures.
+            pass
         finally:
-            self._cleanup_done.set()
             self._cache._cleanup_finished(self)
+            self._cleanup_done.set()
 
     def _close_network(self):
         with self._network_lock:
@@ -343,6 +398,24 @@ class FreePlaybackBuffer:
             # A complete file is the documented fallback for tail-moov/no-moov media.
             pass
 
+    def _create_owned_directory(self):
+        os.makedirs(self._directory, exist_ok=False)
+        self._directory_created = True
+        marker_path = os.path.join(self._directory, _OWNER_MARKER)
+        temporary_marker = marker_path + ".tmp"
+        contents = _owner_marker_contents(self._identifier)
+        descriptor = os.open(
+            temporary_marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(descriptor, "wb") as marker:
+            written = marker.write(contents)
+            if written != len(contents):
+                raise FreePlaybackError("Unable to initialize local media ownership")
+            marker.flush()
+            os.fsync(marker.fileno())
+        os.replace(temporary_marker, marker_path)
+        self._marker_created = True
+
     def _produce(self):
         error = None
         try:
@@ -356,7 +429,7 @@ class FreePlaybackBuffer:
             self._raise_if_released()
 
             # No filesystem effects occur until HTTP status and length validation pass.
-            os.makedirs(self._directory, exist_ok=False)
+            self._create_owned_directory()
             with self._condition:
                 if self._released:
                     raise FreePlaybackCancelled("Free playback buffer was released")

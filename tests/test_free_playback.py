@@ -20,6 +20,12 @@ EARLY_MP4 = FTYP + MOOV
 MP4_WITHOUT_MOOV = FTYP + b"\x00\x00\x00\x0cmdatabcd"
 MKV_PREFIX = b"\x1a\x45\xdf\xa3\x93B\x82\x88matroska"
 AVI_PREFIX = b"RIFF\x24\x00\x00\x00AVI LIST"
+OWNER_MARKER = ".yawsp-free-playback-owner"
+
+
+def write_owner_marker(directory, identifier):
+    with open(os.path.join(directory, OWNER_MARKER), "wb") as marker:
+        marker.write("yawsp-free-playback-v1:{0}\n".format(identifier).encode("ascii"))
 
 
 def media_payload(media_type, size=8192):
@@ -31,11 +37,20 @@ def media_payload(media_type, size=8192):
 
 
 class FakeSession:
-    def __init__(self):
+    def __init__(self, close_gate=None):
         self.close_calls = 0
+        self.close_gate = close_gate
+        self.close_entered = threading.Event()
+        self.closed = threading.Event()
+        self.close_thread_ids = []
 
     def close(self):
         self.close_calls += 1
+        self.close_thread_ids.append(threading.get_ident())
+        self.close_entered.set()
+        if self.close_gate is not None:
+            self.close_gate.wait()
+        self.closed.set()
 
 
 class ChunkedResponse:
@@ -46,6 +61,7 @@ class ChunkedResponse:
         status_code=200,
         gates=None,
         stream_error=None,
+        close_gate=None,
     ):
         self.chunks = list(chunks)
         self.headers = {}
@@ -57,6 +73,9 @@ class ChunkedResponse:
         self.session = FakeSession()
         self.raise_for_status_calls = 0
         self.close_calls = 0
+        self.close_gate = close_gate
+        self.close_entered = threading.Event()
+        self.close_thread_ids = []
         self.closed = threading.Event()
         self.entered = threading.Event()
         self.after_chunk = {index: threading.Event() for index in range(len(chunks))}
@@ -87,6 +106,10 @@ class ChunkedResponse:
 
     def close(self):
         self.close_calls += 1
+        self.close_thread_ids.append(threading.get_ident())
+        self.close_entered.set()
+        if self.close_gate is not None:
+            self.close_gate.wait()
         self.closed.set()
 
     def unblock(self):
@@ -392,6 +415,8 @@ class FreePlaybackTests(unittest.TestCase):
         buffer.release()
         buffer.release()
 
+        self.assertTrue(response.closed.wait(2))
+        self.assertTrue(response.session.closed.wait(2))
         self.assertEqual(response.close_calls, 1)
         self.assertEqual(response.session.close_calls, 1)
         self.assertFalse(buffer.cleanup_complete)
@@ -403,6 +428,71 @@ class FreePlaybackTests(unittest.TestCase):
         buffer.release()
         self.assertEqual(response.close_calls, 1)
         self.assertEqual(response.session.close_calls, 1)
+
+    def test_release_returns_while_response_or_session_close_is_blocked(self):
+        for blocked_handle in ("response", "session"):
+            with self.subTest(blocked_handle=blocked_handle):
+                close_gate = threading.Event()
+                iterator_gate = threading.Event()
+                response = ChunkedResponse(
+                    [EARLY_MP4, b"tail"],
+                    declared_length=len(EARLY_MP4) + 4,
+                    gates={1: iterator_gate},
+                    close_gate=close_gate if blocked_handle == "response" else None,
+                )
+                if blocked_handle == "session":
+                    response.session.close_gate = close_gate
+                blocked_close = (
+                    response if blocked_handle == "response" else response.session
+                )
+                buffer = self.make_buffer(response, "mp4")
+                self.unblockers.extend((close_gate.set, iterator_gate.set))
+                buffer.start()
+                self.wait_for(buffer)
+                release_returned = threading.Event()
+                release_thread_ids = []
+
+                def release():
+                    release_thread_ids.append(threading.get_ident())
+                    buffer.release()
+                    release_returned.set()
+
+                threading.Thread(target=release, daemon=True).start()
+                self.assertTrue(blocked_close.close_entered.wait(2))
+                self.assertTrue(
+                    release_returned.wait(2), "release waited for blocking close"
+                )
+                self.assertNotEqual(blocked_close.close_thread_ids, release_thread_ids)
+                self.assertFalse(buffer.cleanup_complete)
+
+                close_gate.set()
+                iterator_gate.set()
+                self.wait_cleanup(buffer)
+                self.assertEqual(response.close_calls, 1)
+                self.assertEqual(response.session.close_calls, 1)
+
+    def test_release_preserves_directory_when_generated_marker_is_missing(self):
+        response = ChunkedResponse(
+            [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+        )
+        buffer = self.make_buffer(response, "mp4")
+        buffer.start()
+        waiter = self.wait_for(buffer)
+        owned_directory = os.path.dirname(waiter.path)
+        user_file = os.path.join(owned_directory, "user.keep")
+        with open(user_file, "wb") as output:
+            output.write(b"keep")
+        marker = os.path.join(owned_directory, OWNER_MARKER)
+        if os.path.exists(marker):
+            os.remove(marker)
+
+        buffer.release()
+        self.wait_cleanup(buffer)
+
+        self.assertTrue(os.path.isdir(owned_directory))
+        self.assertTrue(os.path.isfile(user_file))
+        with open(user_file, "rb") as preserved:
+            self.assertEqual(preserved.read(), b"keep")
 
     def test_release_before_first_byte_is_asynchronous_and_wakes_waiter(self):
         first_chunk = threading.Event()
@@ -488,6 +578,78 @@ class FreePlaybackTests(unittest.TestCase):
         self.assertEqual(thread_errors, [])
         self.assertEqual(response.close_calls, 0)
 
+    def test_uuid_collision_preserves_preexisting_directory_on_release(self):
+        cache = self.make_cache()
+        os.makedirs(cache._root)
+        identifier = uuid.UUID(int=7).hex
+        existing_directory = os.path.join(cache._root, identifier)
+        os.makedirs(existing_directory)
+        user_file = os.path.join(existing_directory, "user.keep")
+        with open(user_file, "wb") as output:
+            output.write(b"keep")
+        response = ChunkedResponse(
+            [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+        )
+        with mock.patch(
+            "yawsp_app.free_playback.uuid.uuid4",
+            return_value=uuid.UUID(identifier),
+        ):
+            buffer = cache.create("mp4", lambda: response)
+        self.buffers.append(buffer)
+
+        buffer.start()
+        self.wait_error(buffer)
+        buffer.release()
+        self.wait_cleanup(buffer)
+
+        self.assertTrue(os.path.isdir(existing_directory))
+        self.assertTrue(os.path.isfile(user_file))
+        with open(user_file, "rb") as preserved:
+            self.assertEqual(preserved.read(), b"keep")
+        self.assertEqual(response.close_calls, 1)
+
+    def test_cleanup_completion_is_published_after_reservation_release(self):
+        cache = self.make_cache()
+        buffer = cache.create("mkv", lambda: ChunkedResponse([]))
+        self.buffers.append(buffer)
+        active_at_publication = []
+        original_set = buffer._cleanup_done.set
+
+        def observe_publication():
+            with cache._condition:
+                active_at_publication.append(cache._active)
+            original_set()
+
+        buffer._cleanup_done.set = observe_publication
+        buffer.release()
+        self.wait_cleanup(buffer)
+
+        self.assertEqual(active_at_publication, [None])
+        replacement = cache.create("mkv", lambda: ChunkedResponse([]))
+        self.buffers.append(replacement)
+        replacement.release()
+        self.wait_cleanup(replacement)
+
+    def test_cleanup_thread_start_failures_release_reservation_without_raising(self):
+        for failure_point in ("constructor", "start"):
+            with self.subTest(failure_point=failure_point):
+                cache = self.make_cache()
+                buffer = cache.create("mkv", lambda: ChunkedResponse([]))
+                self.buffers.append(buffer)
+                target = (
+                    "yawsp_app.free_playback.threading.Thread"
+                    if failure_point == "constructor"
+                    else "yawsp_app.free_playback.threading.Thread.start"
+                )
+                with mock.patch(target, side_effect=RuntimeError(SECRET_URL)):
+                    buffer.release()
+                self.wait_cleanup(buffer)
+
+                replacement = cache.create("mkv", lambda: ChunkedResponse([]))
+                self.buffers.append(replacement)
+                replacement.release()
+                self.wait_cleanup(replacement)
+
     def test_duplicate_active_creation_never_invokes_remote_factory(self):
         cache = self.make_cache()
         first = cache.create("mkv", lambda: ChunkedResponse([]))
@@ -517,17 +679,25 @@ class FreePlaybackTests(unittest.TestCase):
         old_name = uuid.UUID(int=1).hex
         recent_name = uuid.UUID(int=2).hex
         future_name = uuid.UUID(int=3).hex
+        unmarked_old_name = uuid.UUID(int=5).hex
         lookalike_name = "g" * 32
-        for name, modified in (
-            (old_name, now - 86401),
-            (recent_name, now - 100),
-            (future_name, now + 10000),
-            (lookalike_name, now - 86401),
+        for name, modified, marked in (
+            (old_name, now - 86401, True),
+            (recent_name, now - 100, True),
+            (future_name, now + 10000, True),
+            (unmarked_old_name, now - 86401, False),
+            (lookalike_name, now - 86401, False),
         ):
             directory = os.path.join(root, name)
             os.makedirs(directory)
-            with open(os.path.join(directory, "payload.bin"), "wb") as payload:
-                payload.write(b"data")
+            if marked:
+                write_owner_marker(directory, name)
+                generated = os.path.join(directory, "playback.mkv")
+                with open(generated, "wb") as payload:
+                    payload.write(b"media")
+            else:
+                with open(os.path.join(directory, "payload.bin"), "wb") as payload:
+                    payload.write(b"user data")
             os.utime(directory, (modified, modified))
         unrelated = os.path.join(root, "not-a-buffer.txt")
         with open(unrelated, "wb") as user_file:
@@ -540,8 +710,11 @@ class FreePlaybackTests(unittest.TestCase):
         cache.cleanup_stale(max_age_seconds=86400)
 
         self.assertFalse(os.path.exists(os.path.join(root, old_name)))
-        for name in (recent_name, future_name, lookalike_name):
+        for name in (recent_name, future_name, unmarked_old_name, lookalike_name):
             self.assertTrue(os.path.isdir(os.path.join(root, name)), name)
+        self.assertTrue(
+            os.path.isfile(os.path.join(root, unmarked_old_name, "payload.bin"))
+        )
         self.assertTrue(os.path.isfile(unrelated))
         self.assertTrue(os.path.isdir(os.path.dirname(active.path)))
 
