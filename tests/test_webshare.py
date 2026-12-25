@@ -123,8 +123,10 @@ class AuthenticationTests(unittest.TestCase):
             ],
             token="stale-token",
         )
+        client.is_vip = True
 
         self.assertIsNone(client.login())
+        self.assertIsNone(client.is_vip)
         self.assertEqual(settings.get("token"), "")
         self.assertEqual(len(session.calls), 2)
 
@@ -159,7 +161,7 @@ class AuthenticationTests(unittest.TestCase):
             client.login()
         self.assertEqual(settings.get("token"), "")
 
-    def test_valid_existing_token_requires_vip_but_returns_despite_non_vip_value(self):
+    def test_valid_existing_token_marks_free_account_and_returns_token(self):
         client, session, _ = client_for(
             [
                 xml_response(
@@ -168,11 +170,42 @@ class AuthenticationTests(unittest.TestCase):
             ],
             token="existing-token",
         )
+        self.assertIsNone(client.is_vip)
 
         self.assertEqual(client.revalidate(), "existing-token")
+        self.assertIs(client.is_vip, False)
         self.assertEqual(
             session.calls[0]["kwargs"]["data"], {"wst": "existing-token"}
         )
+
+    def test_valid_existing_token_marks_vip_account_and_returns_token(self):
+        client, _, _ = client_for(
+            [
+                xml_response(
+                    "<response><status>OK</status><vip>1</vip></response>"
+                )
+            ],
+            token="existing-token",
+        )
+
+        self.assertEqual(client.revalidate(), "existing-token")
+        self.assertIs(client.is_vip, True)
+
+    def test_valid_existing_token_rejects_unexpected_vip_value(self):
+        client, _, _ = client_for(
+            [
+                xml_response(
+                    "<response><status>OK</status><vip>unexpected</vip></response>"
+                )
+            ],
+            token="existing-token",
+        )
+
+        with self.assertRaisesRegex(
+            WebshareError, "Webshare user_data returned invalid <vip>"
+        ):
+            client.revalidate()
+        self.assertIsNone(client.is_vip)
 
     def test_successful_revalidation_with_missing_vip_is_invalid_response(self):
         client, session, _ = client_for(

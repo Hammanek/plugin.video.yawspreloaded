@@ -45,6 +45,7 @@ class WebshareClient:
         self.session = session
         self.settings = settings
         self.api_url = api_url if api_url.endswith("/") else api_url + "/"
+        self.is_vip = None
 
     def _post(self, endpoint, data):
         try:
@@ -65,6 +66,7 @@ class WebshareClient:
             ) from error
 
     def _reject_login(self):
+        self.is_vip = None
         self.settings.set("token", "")
         return None
 
@@ -108,10 +110,14 @@ class WebshareClient:
 
         user_xml = self._post("user_data", {"wst": token})
         if not _is_ok(user_xml):
+            self.is_vip = None
             self.settings.set("token", "")
             return self.login()
 
-        _required_text(user_xml, "vip")
+        vip = _required_text(user_xml, "vip")
+        if vip not in ("0", "1"):
+            raise WebshareError("Webshare user_data returned invalid <vip>")
+        self.is_vip = vip == "1"
         return token
 
     def search(self, token, query, category, sort, limit, offset):
