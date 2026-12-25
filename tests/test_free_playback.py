@@ -1,0 +1,608 @@
+import os
+import stat
+import tempfile
+import threading
+import unittest
+import uuid
+from unittest import mock
+
+from yawsp_app.free_playback import (
+    FreePlaybackCache,
+    FreePlaybackCancelled,
+    FreePlaybackError,
+)
+
+
+SECRET_URL = "https://user:secret@example.invalid/private?token=secret"
+FTYP = b"\x00\x00\x00\x10ftypisom\x00\x00\x00\x00"
+MOOV = b"\x00\x00\x00\x0cmoovabcd"
+EARLY_MP4 = FTYP + MOOV
+MP4_WITHOUT_MOOV = FTYP + b"\x00\x00\x00\x0cmdatabcd"
+MKV_PREFIX = b"\x1a\x45\xdf\xa3\x93B\x82\x88matroska"
+AVI_PREFIX = b"RIFF\x24\x00\x00\x00AVI LIST"
+
+
+def media_payload(media_type, size=8192):
+    if media_type == "mkv":
+        prefix = MKV_PREFIX
+    else:
+        prefix = AVI_PREFIX
+    return prefix + bytes((value % 251 for value in range(size - len(prefix))))
+
+
+class FakeSession:
+    def __init__(self):
+        self.close_calls = 0
+
+    def close(self):
+        self.close_calls += 1
+
+
+class ChunkedResponse:
+    def __init__(
+        self,
+        chunks,
+        declared_length=None,
+        status_code=200,
+        gates=None,
+        stream_error=None,
+    ):
+        self.chunks = list(chunks)
+        self.headers = {}
+        if declared_length is not None:
+            self.headers["Content-Length"] = str(declared_length)
+        self.status_code = status_code
+        self.gates = gates or {}
+        self.stream_error = stream_error
+        self.session = FakeSession()
+        self.raise_for_status_calls = 0
+        self.close_calls = 0
+        self.closed = threading.Event()
+        self.entered = threading.Event()
+        self.after_chunk = {index: threading.Event() for index in range(len(chunks))}
+        self.requested_chunk_sizes = []
+
+    @property
+    def url(self):
+        return SECRET_URL
+
+    def raise_for_status(self):
+        self.raise_for_status_calls += 1
+        self.entered.set()
+        if self.status_code >= 400:
+            raise RuntimeError("HTTP failure for " + SECRET_URL)
+
+    def iter_content(self, chunk_size):
+        self.requested_chunk_sizes.append(chunk_size)
+        for index, chunk in enumerate(self.chunks):
+            gate = self.gates.get(index)
+            if gate is not None:
+                gate.wait()
+            if self.closed.is_set():
+                raise RuntimeError("response closed")
+            yield chunk
+            self.after_chunk[index].set()
+        if self.stream_error is not None:
+            raise self.stream_error
+
+    def close(self):
+        self.close_calls += 1
+        self.closed.set()
+
+    def unblock(self):
+        for gate in self.gates.values():
+            gate.set()
+
+
+class SyntheticWrite:
+    def __init__(self, result):
+        self.result = result
+        self.flush_calls = 0
+        self.close_calls = 0
+
+    def write(self, data):
+        if self.result == "short":
+            return len(data) - 1
+        return self.result
+
+    def flush(self):
+        self.flush_calls += 1
+
+    def fileno(self):
+        raise OSError("synthetic output has no descriptor")
+
+    def close(self):
+        self.close_calls += 1
+
+
+class BufferWaiter:
+    def __init__(self, buffer, cancel=None):
+        self.buffer = buffer
+        self.cancel = cancel
+        self.done = threading.Event()
+        self.path = None
+        self.error = None
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def run(self):
+        try:
+            self.path = self.buffer.wait_ready(cancel=self.cancel)
+        except Exception as error:
+            self.error = error
+        finally:
+            self.done.set()
+
+
+class FreePlaybackTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.cache_number = 0
+        self.buffers = []
+        self.unblockers = []
+
+    def tearDown(self):
+        for unblock in self.unblockers:
+            unblock()
+        for buffer in self.buffers:
+            buffer.release()
+        for buffer in self.buffers:
+            self.assertTrue(
+                buffer._cleanup_done.wait(2), "buffer cleanup did not quiesce"
+            )
+
+    def make_cache(self, **kwargs):
+        self.cache_number += 1
+        root = os.path.join(self.tempdir.name, "cache-{0}".format(self.cache_number))
+        return FreePlaybackCache(root, **kwargs)
+
+    def make_buffer(self, response, media_type="mkv", cache=None):
+        cache = cache or self.make_cache()
+        buffer = cache.create(media_type, lambda: response)
+        self.buffers.append(buffer)
+        if hasattr(response, "unblock"):
+            self.unblockers.append(response.unblock)
+        return buffer
+
+    def wait_for(self, buffer, cancel=None):
+        waiter = BufferWaiter(buffer, cancel).start()
+        self.assertTrue(waiter.done.wait(2), "readiness waiter did not wake")
+        return waiter
+
+    def wait_error(self, buffer, error_type=FreePlaybackError, cancel=None):
+        waiter = self.wait_for(buffer, cancel)
+        self.assertIsNone(waiter.path)
+        self.assertIsInstance(waiter.error, error_type)
+        return waiter.error
+
+    def wait_cleanup(self, buffer):
+        self.assertTrue(buffer._cleanup_done.wait(2), "cleanup did not complete")
+        self.assertTrue(buffer.cleanup_complete)
+
+    def test_http_status_is_validated_before_any_filesystem_effect(self):
+        response = ChunkedResponse([b"forbidden"], status_code=403)
+        buffer = self.make_buffer(response)
+
+        buffer.start()
+        error = self.wait_error(buffer)
+
+        self.assertNotIn(SECRET_URL, str(error))
+        self.assertEqual(response.raise_for_status_calls, 1)
+        self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
+        self.assertFalse(os.path.exists(cache_root(buffer)))
+        buffer.release()
+        self.wait_cleanup(buffer)
+
+    def test_factory_takes_no_request_arguments_and_handoff_is_owned_local_file(self):
+        response = ChunkedResponse(
+            [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+        )
+        calls = []
+
+        def response_factory():
+            calls.append({})
+            return response
+
+        cache = self.make_cache()
+        buffer = cache.create(" .MP4 ", response_factory)
+        self.buffers.append(buffer)
+
+        self.assertIs(buffer.start(), buffer)
+        waiter = self.wait_for(buffer)
+
+        self.assertIsNone(waiter.error)
+        self.assertEqual(calls, [{}])
+        self.assertTrue(os.path.isfile(waiter.path))
+        self.assertTrue(waiter.path.endswith(".mp4"))
+        self.assertFalse(waiter.path.startswith(("http:", "https:")))
+        identifier = os.path.basename(os.path.dirname(waiter.path))
+        self.assertEqual(uuid.UUID(identifier).hex, identifier)
+        with open(waiter.path, "rb") as downloaded:
+            self.assertEqual(downloaded.read(), MP4_WITHOUT_MOOV)
+        self.assertEqual(response.requested_chunk_sizes, [256 * 1024])
+        buffer.release()
+        self.wait_cleanup(buffer)
+
+    def test_mp4_hands_off_after_complete_moov_before_end_of_stream(self):
+        second_chunk = threading.Event()
+        response = ChunkedResponse(
+            [EARLY_MP4, b"remaining-mdat"],
+            declared_length=len(EARLY_MP4) + 14,
+            gates={1: second_chunk},
+        )
+        buffer = self.make_buffer(response, "mp4")
+
+        buffer.start()
+        waiter = self.wait_for(buffer)
+
+        self.assertIsNone(waiter.error)
+        self.assertTrue(os.path.isfile(waiter.path))
+        self.assertFalse(second_chunk.is_set())
+        self.assertFalse(buffer.cleanup_complete)
+
+    def test_mp4_without_moov_waits_for_declared_completion(self):
+        finish = threading.Event()
+        cutoff = len(MP4_WITHOUT_MOOV) - 4
+        response = ChunkedResponse(
+            [MP4_WITHOUT_MOOV[:cutoff], MP4_WITHOUT_MOOV[cutoff:]],
+            declared_length=len(MP4_WITHOUT_MOOV),
+            gates={1: finish},
+        )
+        buffer = self.make_buffer(response, "mp4")
+        buffer.start()
+        waiter = BufferWaiter(buffer).start()
+
+        self.assertTrue(response.after_chunk[0].wait(2))
+        self.assertFalse(waiter.done.is_set())
+        finish.set()
+        self.assertTrue(waiter.done.wait(2))
+        self.assertIsNone(waiter.error)
+        with open(waiter.path, "rb") as downloaded:
+            self.assertEqual(downloaded.read(), MP4_WITHOUT_MOOV)
+
+    def test_mkv_and_avi_wait_for_recognized_header_and_4096_durable_bytes(self):
+        for media_type in ("mkv", "avi"):
+            with self.subTest(media_type=media_type):
+                payload = media_payload(media_type)
+                threshold_chunk = threading.Event()
+                response = ChunkedResponse(
+                    [payload[:100], payload[100:4096], payload[4096:]],
+                    declared_length=len(payload),
+                    gates={2: threshold_chunk},
+                )
+                buffer = self.make_buffer(response, media_type)
+                buffer.start()
+                waiter = BufferWaiter(buffer).start()
+
+                self.assertTrue(response.after_chunk[0].wait(2))
+                self.assertFalse(waiter.done.is_set())
+                self.assertTrue(waiter.done.wait(2))
+                self.assertIsNone(waiter.error)
+                self.assertFalse(threshold_chunk.is_set())
+                with open(waiter.path, "rb") as downloaded:
+                    self.assertEqual(len(downloaded.read()), 4096)
+
+    def test_html_success_response_is_rejected_before_player_handoff(self):
+        payload = b"<!DOCTYPE html><html><body>UNKNOWN</body></html>"
+        response = ChunkedResponse([payload], declared_length=len(payload))
+        buffer = self.make_buffer(response, "mp4")
+
+        buffer.start()
+        error = self.wait_error(buffer)
+
+        buffer.release()
+        self.wait_cleanup(buffer)
+        self.assertFalse(os.path.exists(buffer.path))
+
+    def test_short_zero_and_negative_writes_fail_closed(self):
+        for result in ("short", 0, -1):
+            with self.subTest(result=result):
+                response = ChunkedResponse(
+                    [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+                )
+                buffer = self.make_buffer(response, "mp4")
+                output = SyntheticWrite(result)
+                with mock.patch(
+                    "yawsp_app.free_playback.open", create=True, return_value=output
+                ):
+                    buffer.start()
+                    self.wait_error(buffer)
+                self.assertEqual(output.close_calls, 1)
+                self.assertEqual(response.close_calls, 1)
+                buffer.release()
+                self.wait_cleanup(buffer)
+
+    def test_declared_length_mismatch_and_early_eof_never_become_ready(self):
+        cases = (
+            (MKV_PREFIX + b"short", 4096),
+            (MKV_PREFIX + b"overlong", 4),
+        )
+        for payload, declared_length in cases:
+            with self.subTest(declared_length=declared_length):
+                response = ChunkedResponse([payload], declared_length=declared_length)
+                buffer = self.make_buffer(response, "mkv")
+                buffer.start()
+                self.wait_error(buffer)
+                buffer.release()
+                self.wait_cleanup(buffer)
+
+    def test_readiness_waiter_wakes_on_late_producer_error(self):
+        fail = threading.Event()
+        response = ChunkedResponse(
+            [MKV_PREFIX],
+            declared_length=8192,
+            gates={0: fail},
+            stream_error=RuntimeError("stream failed: " + SECRET_URL),
+        )
+        buffer = self.make_buffer(response, "mkv")
+        buffer.start()
+        waiter = BufferWaiter(buffer).start()
+        self.assertTrue(response.entered.wait(2))
+        self.assertFalse(waiter.done.is_set())
+
+        fail.set()
+        self.assertTrue(waiter.done.wait(2))
+
+        self.assertIsInstance(waiter.error, FreePlaybackError)
+        self.assertNotIn(SECRET_URL, str(waiter.error))
+        self.assertEqual(response.close_calls, 1)
+
+    def test_cancellation_wakes_waiter_releases_producer_and_never_returns_path(self):
+        first_chunk = threading.Event()
+        response = ChunkedResponse(
+            [EARLY_MP4], declared_length=len(EARLY_MP4), gates={0: first_chunk}
+        )
+        buffer = self.make_buffer(response, "mp4")
+        cancel = threading.Event()
+        buffer.start()
+        waiter = BufferWaiter(buffer, cancel).start()
+        self.assertTrue(response.entered.wait(2))
+
+        cancel.set()
+        self.assertTrue(waiter.done.wait(2))
+        first_chunk.set()
+        self.wait_cleanup(buffer)
+
+        self.assertIsInstance(waiter.error, FreePlaybackCancelled)
+        self.assertIsNone(waiter.path)
+        self.assertEqual(response.close_calls, 1)
+        self.assertFalse(os.path.exists(buffer.path))
+
+    def test_release_waits_for_producer_quiescence_before_removing_owned_tree(self):
+        allow_iterator_exit = threading.Event()
+        response = ChunkedResponse(
+            [EARLY_MP4, b"tail"],
+            declared_length=len(EARLY_MP4) + 4,
+            gates={1: allow_iterator_exit},
+        )
+        buffer = self.make_buffer(response, "mp4")
+        unrelated = os.path.join(cache_root(buffer), "not-a-buffer.txt")
+        os.makedirs(cache_root(buffer))
+        with open(unrelated, "wb") as user_file:
+            user_file.write(b"keep")
+        buffer.start()
+        waiter = self.wait_for(buffer)
+        owned_directory = os.path.dirname(waiter.path)
+
+        buffer.release()
+        buffer.release()
+
+        self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
+        self.assertFalse(buffer.cleanup_complete)
+        self.assertTrue(os.path.exists(waiter.path))
+        allow_iterator_exit.set()
+        self.wait_cleanup(buffer)
+        self.assertFalse(os.path.exists(owned_directory))
+        self.assertTrue(os.path.isfile(unrelated))
+        buffer.release()
+        self.assertEqual(response.close_calls, 1)
+        self.assertEqual(response.session.close_calls, 1)
+
+    def test_release_before_first_byte_is_asynchronous_and_wakes_waiter(self):
+        first_chunk = threading.Event()
+        response = ChunkedResponse(
+            [EARLY_MP4], declared_length=len(EARLY_MP4), gates={0: first_chunk}
+        )
+        buffer = self.make_buffer(response, "mp4")
+        buffer.start()
+        waiter = BufferWaiter(buffer).start()
+        self.assertTrue(response.entered.wait(2))
+        release_returned = threading.Event()
+
+        def release():
+            buffer.release()
+            release_returned.set()
+
+        threading.Thread(target=release, daemon=True).start()
+        self.assertTrue(release_returned.wait(2))
+        self.assertTrue(waiter.done.wait(2))
+        self.assertIsInstance(waiter.error, FreePlaybackCancelled)
+        self.assertIsNone(waiter.path)
+
+        first_chunk.set()
+        self.wait_cleanup(buffer)
+        self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
+
+    def test_blocked_response_request_does_not_block_release_or_leak_reservation(self):
+        cache = self.make_cache()
+        factory_entered = threading.Event()
+        finish_factory = threading.Event()
+        response = ChunkedResponse([], declared_length=0)
+
+        def response_factory():
+            factory_entered.set()
+            finish_factory.wait()
+            return response
+
+        buffer = cache.create("mkv", response_factory)
+        self.buffers.append(buffer)
+        self.unblockers.append(finish_factory.set)
+        buffer.start()
+        self.assertTrue(factory_entered.wait(2))
+        release_returned = threading.Event()
+
+        def release():
+            buffer.release()
+            release_returned.set()
+
+        threading.Thread(target=release, daemon=True).start()
+        self.assertTrue(release_returned.wait(2))
+        self.assertFalse(buffer.cleanup_complete)
+        rejected_factory_calls = []
+        with self.assertRaises(FreePlaybackError):
+            cache.create("mkv", lambda: rejected_factory_calls.append(True))
+        self.assertEqual(rejected_factory_calls, [])
+
+        finish_factory.set()
+        self.wait_cleanup(buffer)
+        self.assertEqual(response.close_calls, 1)
+        replacement = cache.create("mkv", lambda: ChunkedResponse([]))
+        self.buffers.append(replacement)
+        replacement.release()
+        self.wait_cleanup(replacement)
+
+    def test_release_after_producer_start_failure_cleans_without_thread_error(self):
+        response = ChunkedResponse([MP4_WITHOUT_MOOV])
+        buffer = self.make_buffer(response, "mp4")
+        thread_errors = []
+        with mock.patch(
+            "yawsp_app.free_playback.threading.excepthook", new=thread_errors.append
+        ):
+            with mock.patch(
+                "yawsp_app.free_playback.threading.Thread.start",
+                side_effect=RuntimeError(SECRET_URL),
+            ):
+                with self.assertRaises(FreePlaybackError) as raised:
+                    buffer.start()
+            self.assertNotIn(SECRET_URL, str(raised.exception))
+
+            buffer.release()
+            self.wait_cleanup(buffer)
+
+        self.assertEqual(thread_errors, [])
+        self.assertEqual(response.close_calls, 0)
+
+    def test_duplicate_active_creation_never_invokes_remote_factory(self):
+        cache = self.make_cache()
+        first = cache.create("mkv", lambda: ChunkedResponse([]))
+        self.buffers.append(first)
+        calls = []
+
+        def duplicate_factory():
+            calls.append(True)
+            return ChunkedResponse([])
+
+        with self.assertRaises(FreePlaybackError):
+            cache.create("avi", duplicate_factory)
+        self.assertEqual(calls, [])
+
+        first.release()
+        self.wait_cleanup(first)
+        second = cache.create("avi", duplicate_factory)
+        self.buffers.append(second)
+        second.release()
+        self.wait_cleanup(second)
+
+    def test_cleanup_stale_removes_only_expired_owned_uuid_directories(self):
+        now = 2_000_000.0
+        cache = self.make_cache(clock=lambda: now)
+        root = cache_root_from(cache)
+        os.makedirs(root)
+        old_name = uuid.UUID(int=1).hex
+        recent_name = uuid.UUID(int=2).hex
+        future_name = uuid.UUID(int=3).hex
+        lookalike_name = "g" * 32
+        for name, modified in (
+            (old_name, now - 86401),
+            (recent_name, now - 100),
+            (future_name, now + 10000),
+            (lookalike_name, now - 86401),
+        ):
+            directory = os.path.join(root, name)
+            os.makedirs(directory)
+            with open(os.path.join(directory, "payload.bin"), "wb") as payload:
+                payload.write(b"data")
+            os.utime(directory, (modified, modified))
+        unrelated = os.path.join(root, "not-a-buffer.txt")
+        with open(unrelated, "wb") as user_file:
+            user_file.write(b"keep")
+        active = cache.create("mkv", lambda: ChunkedResponse([]))
+        self.buffers.append(active)
+        os.makedirs(os.path.dirname(active.path))
+        os.utime(os.path.dirname(active.path), (now - 90000, now - 90000))
+
+        cache.cleanup_stale(max_age_seconds=86400)
+
+        self.assertFalse(os.path.exists(os.path.join(root, old_name)))
+        for name in (recent_name, future_name, lookalike_name):
+            self.assertTrue(os.path.isdir(os.path.join(root, name)), name)
+        self.assertTrue(os.path.isfile(unrelated))
+        self.assertTrue(os.path.isdir(os.path.dirname(active.path)))
+
+    def test_uuid_symlink_is_never_recursively_removed(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        now = 2_000_000.0
+        cache = self.make_cache(clock=lambda: now)
+        root = cache_root_from(cache)
+        os.makedirs(root)
+        outside = os.path.join(self.tempdir.name, "user-directory")
+        os.makedirs(outside)
+        user_file = os.path.join(outside, "keep.bin")
+        with open(user_file, "wb") as output:
+            output.write(b"keep")
+        link = os.path.join(root, uuid.UUID(int=4).hex)
+        try:
+            os.symlink(outside, link, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
+        os.utime(link, (now - 90000, now - 90000), follow_symlinks=False)
+
+        cache.cleanup_stale(max_age_seconds=86400)
+
+        self.assertTrue(os.path.isfile(user_file))
+        self.assertTrue(stat.S_ISLNK(os.lstat(link).st_mode))
+
+    def test_exceptions_and_buffer_repr_never_expose_source_secrets(self):
+        for failure_stage in ("factory", "stream"):
+            with self.subTest(failure_stage=failure_stage):
+                if failure_stage == "factory":
+                    response = None
+                    cache = self.make_cache()
+
+                    def factory():
+                        raise RuntimeError(SECRET_URL)
+
+                    buffer = cache.create("mkv", factory)
+                    self.buffers.append(buffer)
+                else:
+                    response = ChunkedResponse(
+                        [MKV_PREFIX],
+                        declared_length=8192,
+                        stream_error=RuntimeError(SECRET_URL),
+                    )
+                    buffer = self.make_buffer(response, "mkv")
+                buffer.start()
+                error = self.wait_error(buffer)
+
+                for rendered in (str(error), repr(error), repr(buffer)):
+                    self.assertNotIn(SECRET_URL, rendered)
+                self.assertNotIn("token=secret", repr(buffer))
+
+
+def cache_root(buffer):
+    return os.path.dirname(os.path.dirname(buffer.path))
+
+
+def cache_root_from(cache):
+    return cache._root
+
+
+if __name__ == "__main__":
+    unittest.main()
