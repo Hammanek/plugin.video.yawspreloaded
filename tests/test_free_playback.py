@@ -292,11 +292,12 @@ class FreePlaybackTests(unittest.TestCase):
         for media_type in ("mkv", "avi"):
             with self.subTest(media_type=media_type):
                 payload = media_payload(media_type)
+                second_chunk = threading.Event()
                 threshold_chunk = threading.Event()
                 response = ChunkedResponse(
                     [payload[:100], payload[100:4096], payload[4096:]],
                     declared_length=len(payload),
-                    gates={2: threshold_chunk},
+                    gates={1: second_chunk, 2: threshold_chunk},
                 )
                 buffer = self.make_buffer(response, media_type)
                 buffer.start()
@@ -304,6 +305,7 @@ class FreePlaybackTests(unittest.TestCase):
 
                 self.assertTrue(response.after_chunk[0].wait(2))
                 self.assertFalse(waiter.done.is_set())
+                second_chunk.set()
                 self.assertTrue(waiter.done.wait(2))
                 self.assertIsNone(waiter.error)
                 self.assertFalse(threshold_chunk.is_set())
