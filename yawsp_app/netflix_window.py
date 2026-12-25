@@ -1,5 +1,6 @@
 """Nocturne WindowXML: focus-driven hero, independent rails and media details."""
 
+import inspect
 import math
 import threading
 import time
@@ -57,6 +58,21 @@ _NAVIGATION = {
     2007: "history",
 }
 _NATIVE_WINDOW_TYPES = {}
+
+
+def _accepts_cancel(resolver):
+    try:
+        parameters = inspect.signature(resolver).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        or parameter.name == "cancel" and parameter.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+        for parameter in parameters
+    )
 
 
 def _registered_native_window_type(window_type):
@@ -452,9 +468,13 @@ def create_window(
                         rail = guarded(lambda: self.providers.webshare_collection(name), name, title)
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "webshare_action_play":
-                        status, playback = self.providers.resolve_webshare_action(
-                            "play", source[0], source[1],
-                        )
+                        resolver = self.providers.resolve_webshare_action
+                        if _accepts_cancel(resolver):
+                            status, playback = resolver(
+                                "play", source[0], source[1], cancel=cancel,
+                            )
+                        else:
+                            status, playback = resolver("play", source[0], source[1])
                         if status == "success":
                             self._private_playbacks.store(intent.sequence, playback)
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
@@ -2215,20 +2235,29 @@ def create_window(
                     self._private_playbacks._release(resolved)
                     self.providers.runtime.notify(self._labels.text(30107))
                     return True
-                item = self.providers.runtime.list_item(label=resolved.name, path=resolved.path)
-                item.setProperty("mimetype", "application/octet-stream")
-                destination = PlaybackResult(True, item)
-                playback_starter = getattr(self, "_playback_starter", None)
-                if resolved.lease is None and playback_starter is not None:
-                    try:
-                        playback_starter(destination)
-                    except Exception:
-                        self.providers.runtime.notify(self._labels.text(30107))
+                lease_owner = resolved if resolved.lease is not None else None
+                try:
+                    item = self.providers.runtime.list_item(label=resolved.name, path=resolved.path)
+                    item.setProperty("mimetype", "application/octet-stream")
+                    destination = PlaybackResult(True, item)
+                    playback_starter = getattr(self, "_playback_starter", None)
+                    if resolved.lease is None and playback_starter is not None:
+                        try:
+                            playback_starter(destination)
+                        except Exception:
+                            self.providers.runtime.notify(self._labels.text(30107))
+                        return True
+                    self._playback_snapshot = context["invocation_snapshot"]
+                    self.destination = destination
+                    if resolved.lease is not None:
+                        self.destination_resource = resolved.lease
+                    lease_owner = None
+                except Exception:
+                    if lease_owner is None:
+                        raise
+                    self._private_playbacks._release(lease_owner)
+                    self.providers.runtime.notify(self._labels.text(30107))
                     return True
-                self._playback_snapshot = context["invocation_snapshot"]
-                self.destination = destination
-                if resolved.lease is not None:
-                    self.destination_resource = resolved.lease
                 self._close_once()
                 return True
             if receipt.status != "success":

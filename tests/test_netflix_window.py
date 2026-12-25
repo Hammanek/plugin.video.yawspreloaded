@@ -2952,7 +2952,9 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
             path = "C:\\owned\\playback.mp4" if lease is not None else "https://media.invalid/owned.mkv"
             return "success", ResolvedPlayback(card.original_title, path, lease=lease)
 
-        providers.resolve_webshare_action = mock.Mock(side_effect=resolve)
+        providers.resolve_webshare_action = mock.create_autospec(
+            resolve, side_effect=resolve,
+        )
         return card
 
     def assert_action_quiescent(self, window):
@@ -3229,6 +3231,115 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
                 self.assertIsNone(getattr(window, "destination_resource", None))
                 self.assertEqual(lease.close_count, 1)
                 self.assertEqual(self.window_handoff_values(window), {})
+
+    def test_closing_window_wakes_cancellation_aware_play_and_discards_late_lease(self):
+        from yawsp_app.nocturne_actions import ResolvedPlayback
+
+        lease = CloseCountingLease()
+        lease_closed = threading.Event()
+        close_lease = lease.close
+
+        def close_and_signal():
+            close_lease()
+            lease_closed.set()
+
+        lease.close = close_and_signal
+        starter = mock.Mock()
+        window, card = self.prepare_file_window(playback_starter=starter)
+        notifications = []
+        self.providers.runtime.notify = notifications.append
+        provider_waiting = threading.Event()
+        cancellation_signalled = threading.Event()
+        abandoned_wait = threading.Event()
+        resolver_calls = []
+
+        def cancellation_aware_resolve(operation, media_id, name, *, cancel=None):
+            resolver_calls.append((operation, media_id, name, cancel))
+            provider_waiting.set()
+            if cancel is None:
+                abandoned_wait.wait(2)
+            elif cancel.wait(2):
+                cancellation_signalled.set()
+            return "success", ResolvedPlayback(
+                card.original_title, "C:\\owned\\cancelled.mp4", lease=lease,
+            )
+
+        self.providers.resolve_webshare_action = cancellation_aware_resolve
+        window._window.onClick(window._grid_control_for_target(0, 0))
+        self.assertTrue(provider_waiting.wait(2))
+
+        window._close_once()
+        abandoned_wait.set()
+        self.assertTrue(lease_closed.wait(2))
+
+        self.assertEqual(len(resolver_calls), 1)
+        self.assertIsNotNone(resolver_calls[0][3])
+        self.assertTrue(cancellation_signalled.is_set())
+        self.assertEqual(window._nocturne_lifecycle_state, "CLOSED")
+        self.assertEqual(lease.close_count, 1)
+        self.assertIsNone(window.destination)
+        self.assertIsNone(window.destination_resource)
+        self.assertEqual(self.window_handoff_values(window), {})
+        starter.assert_not_called()
+        self.assertEqual(notifications, [])
+
+    def test_kwargs_capable_play_resolver_receives_cancel_once(self):
+        from yawsp_app.nocturne_actions import ResolvedPlayback
+
+        starter = mock.Mock()
+        window, card = self.prepare_file_window(playback_starter=starter)
+        resolver_calls = []
+
+        def kwargs_resolve(operation, media_id, name, **kwargs):
+            resolver_calls.append((operation, media_id, name, kwargs))
+            return "success", ResolvedPlayback(
+                card.original_title, "https://media.invalid/kwargs.mkv",
+            )
+
+        self.providers.resolve_webshare_action = kwargs_resolve
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertEqual(len(resolver_calls), 1)
+        operation, media_id, name, kwargs = resolver_calls[0]
+        self.assertEqual((operation, media_id, name), ("play", card.media_id, card.original_title))
+        self.assertIsNotNone(kwargs.get("cancel"))
+        starter.assert_called_once()
+
+    def test_presentation_failures_release_taken_lease_without_playback(self):
+        for failure_point in ("list_item", "setProperty"):
+            with self.subTest(failure_point=failure_point):
+                self.setUp()
+                lease = CloseCountingLease()
+                starter = mock.Mock()
+                window, unused_card = self.prepare_file_window(
+                    playback_starter=starter, lease=lease,
+                )
+                notifications = []
+                self.providers.runtime.notify = notifications.append
+                if failure_point == "list_item":
+                    def broken_list_item(label, path):
+                        raise RuntimeError("list item presentation failed")
+
+                    self.providers.runtime.list_item = broken_list_item
+                else:
+                    item = ListItem(label=unused_card.original_title, path="C:\\owned\\playback.mp4")
+                    item.setProperty = mock.Mock(
+                        side_effect=RuntimeError("item property presentation failed"),
+                    )
+                    self.providers.runtime.list_item = lambda label, path: item
+
+                presentation_errors = []
+                try:
+                    window.onClick(window._grid_control_for_target(0, 0))
+                except RuntimeError as error:
+                    presentation_errors.append(error)
+
+                self.assertEqual((len(presentation_errors), lease.close_count), (0, 1))
+                self.assertEqual(notifications, ["30107"])
+                self.assertIsNone(window.destination)
+                self.assertIsNone(window.destination_resource)
+                self.assertEqual(self.window_handoff_values(window), {})
+                starter.assert_not_called()
 
     def test_invalid_private_playback_releases_lease_without_destination(self):
         lease = CloseCountingLease()
