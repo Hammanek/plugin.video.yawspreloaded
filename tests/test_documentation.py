@@ -264,11 +264,35 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertNotIn("(12958 − 4879) / 12958", self.readme)
         self.assertIn("docs/verification/2026-11-29-code-origin.md", self.readme)
 
-    def test_user_readme_marks_current_release_as_nocturne(self):
+    def test_user_readme_keeps_historical_nocturne_release_evidence(self):
         self.assertRegex(self.readme, r"(?i)instalační ZIP `v2\.3\.4`.*obsahuje dokončený režim Nocturne")
         self.assertNotRegex(self.readme, r"(?i)neobsahuje.*Nocturne|vývojovou větev `main`")
         self.assertIn("Microsoft Store", self.readme)
         self.assertIn("vlastní sady písma", self.readme)
+
+    def test_user_readme_identifies_current_free_release_and_marks_old_candidate_historical(self):
+        self.assertIn("**Rozsah verze 2.4.0:**", self.readme)
+        self.assertIn("Nocturne nově umí u ověřeného free Webshare účtu", self.readme)
+        self.assertIn("### Historický lokální kandidát 2.3.3 a archiv", self.readme)
+        self.assertIn("Tato historická zdrojová matice před verzí 2.4.0", self.readme)
+        self.assertNotIn("Aktuální zdrojová matice níže", self.readme)
+
+    def test_user_readme_preserves_free_playback_limits_and_live_evidence_scope(self):
+        section = self.readme.split("### Přehrávání Webshare bez VIP předplatného", 1)[1]
+        section = section.split("## Co potřebujete", 1)[0]
+        for phrase in (
+            "V **Nocturne** použije ověřený účet s `vip=0`",
+            "bez hlavičky `Range`",
+            "úplné `moov` metadata pro časné spuštění",
+            "vyžaduje kompletní stažení",
+            "Free přenos se **nezrychluje** a neobchází limit účtu",
+        ):
+            self.assertIn(phrase, section)
+        self.assertIn("řádku po Stop a vyčištění cache", section)
+        self.assertIn(
+            "placený účet ani kontinuální AV1 přehrávání nebyly živě ověřené",
+            section,
+        )
 
     def test_previous_main_metric_discloses_filtered_denominator(self):
         metrics = (ROOT / "docs/verification/2026-11-29-code-origin.md").read_text(encoding="utf-8")
@@ -332,10 +356,13 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.3.4")
-        self.assertIn("verze-2.3.4-blue.svg", self.readme)
-        self.assertIn("releases/download/v2.3.4/plugin.video.yawspreloaded-2.3.4.zip", self.readme)
-        self.assertIn("release v2.3.4", self.readme)
+        self.assertEqual(addon_version, "2.4.0")
+        self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
+        self.assertIn(
+            "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
+            self.readme,
+        )
+        self.assertIn("release v{0}".format(addon_version), self.readme)
         self.assertIn("obsahuje dokončený režim Nocturne", self.readme)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest",
@@ -411,7 +438,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_user_readme_documents_current_grid_and_playback_return(self):
         readme = README_PATH.read_text(encoding="utf-8")
-        self.assertIn("45 produkčních Python/XML souborů", readme)
+        self.assertIn("48 produkčních Python/XML souborů", readme)
         self.assertRegex(readme, r"(?i)šesti sloupc|šest karet na řádek")
         self.assertRegex(readme, r"(?i)kolečkem myši|kolečko myši")
         self.assertIn("po skončení nebo zastavení přehrávání", readme)
@@ -419,16 +446,17 @@ class DocumentationContractTests(unittest.TestCase):
         self.assertIn("Nativní akceptace", readme)
         self.assertIn("čeká na uživatelské ověření", readme)
 
-    def test_addon_news_is_concise_xml_for_the_2_3_nocturne_release(self):
+    def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.3.4")
+        self.assertEqual(addon.get("version"), "2.4.0")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.3.4", "rámeček", "utility navigac", "Back fokus", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
+            "2.4.0", "free Webshare", "bez VIP", "Range", "cache", "moov",
+            "rámeček", "utility navigac", "Back fokus", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
             "watchlist", "front", "histori", "Kodi", "router", "SELECT",
             "loading", "Nastavení", "původní řady",
@@ -466,6 +494,22 @@ class DocumentationContractTests(unittest.TestCase):
                 self.assertIn(phrase, technical)
         self.assertRegex(user, r"(?i)nativn\w+ akceptac\w+[^.]{0,220}(?:dlouh|soubor|CTA)")
         self.assertNotIn("U filmu zvolte **Najít na Webshare**", user)
+
+    def test_technical_free_playback_details_preserve_safety_and_evidence_limits(self):
+        section = self.readme.split("### Free Webshare lokální buffer od verze 2.4.0", 1)[1]
+        section = section.split("## 🧩 Architektura", 1)[0]
+        for phrase in (
+            "`WebshareClient.is_vip` vychází výhradně z validovaného `user_data/vip`",
+            "Přesné `False` za existující Nocturne cache",
+            "`Range`, `Cookie` a `WST` se z nich odstraní",
+            "Nejde o zrychlení, obcházení čekání",
+            "až po úplném top-level `moov`",
+            "čeká kompletní soubor",
+            "`release()` je idempotentní",
+            "Toto není tvrzení o VIP",
+            "kontinuálním AV1",
+        ):
+            self.assertIn(phrase, section)
 
     def test_addon_news_mentions_direct_activation_and_file_rows(self):
         news = ET.parse(str(ROOT / "addon.xml")).getroot().findtext(

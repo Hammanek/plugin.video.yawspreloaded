@@ -4,14 +4,15 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Starší reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`; aktuální router má samostatnou [unit/mock matici a otevřený TV checklist](docs/verification/2026-12-07-nocturne-remote-router.md), nikoli nový důkaz nativního běhu.
 
-[![Version](https://img.shields.io/badge/verze-2.3.4-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.4.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.3.4** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.4.0** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🎞️ **Free Webshare přehrávání v Nocturne** – ověřený `vip=0` se směruje do obyčejného full-file downloaderu bez `Range`; ověření VIP zůstává na původní direct URL cestě. Validace `user_data/vip` probíhá i po novém nebo obnoveném tokenu, takže první Play nespadne zpět na nepodporovaný direct transport. Dočasná lokální média se nepředávají jako veřejný URL stream.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, vertikální mřížkou šesti sloupců, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
 - 🏷️ **Nativní metadata Kodi** – Adaptér `yawsp_app/metadata.py` používá `InfoTagVideo` z `getVideoInfoTag()` a dedikované settery včetně `setFirstAired`. Řádek může obsahovat rok/datování zvlášť od samotného titulku, takže v nativním detailu nedochází k jejich duplicitě. Kodi 19 nemá všechny dedikované settery z Kodi 20, proto adaptér v takovém případě jednou předá celý vstup přes `setInfo("video", info)`. Nešlo o živé ověření běhu na Kodi 19.
@@ -36,7 +37,7 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.3.4.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.3.4/plugin.video.yawspreloaded-2.3.4.zip)** z [release v2.3.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.3.4) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP nesedávat do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.4.0.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.4.0/plugin.video.yawspreloaded-2.4.0.zip)** z [release v2.4.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.4.0) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
@@ -65,7 +66,7 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** aktuální stabilní release je `v2.3.4`. Jeho instalační ZIP obsahuje dokončený režim Nocturne s vertikální mřížkou, návrat po přehrání, třířádkový textbox s nativním minimem/maximem a automatickým posouváním delšího popisu. Celý hero a bloky pod ním jsou o 17 layout pixelů výše, s dolním okrajem **18/20** pod posledním obsahem. Kategorie zachovávají šest sloupců s kartami 194×120 px a layout využívá nejvýše **36** sdílených obrazových a fokusovacích slotů `5600..5635`, ne horizontální nativní listy. Rámeček je svázaný s identitou `(section, card)`, nikoli s absolutním indexem nebo trvalým číslem pool slotu. Operační drain zůstává výhradně na `59999`, bez nového Timeru a bez časovaného měření textu. Nativní výška slotu kontroluje pouze jeho úplnou viditelnost. Diagnostika TMDB operací zaznamenává bezpečné doménové chyby a typy příčin bez libovolného textu výjimek a citlivých údajů. Starší release `v2.1.0` Nocturne neobsahoval. Nová mřížka a návrat po přehrání prošli automatizovanými regresními testy a nezávislým read-only review, nikoli dosud samostatnou vizuální akceptací v hlavním Microsoft Store profilu.
+**Stav dodání:** aktuální vydání `v2.4.0` obsahuje dokončený režim Nocturne s vertikální mřížkou, návrat po přehrání, textboxem popisu, hero o 17 layout pixelů výše, šesti sloupci karet 194×120 px a nejvýše **36** sdílenými sloty `5600..5635`. Nově rozšiřuje provedení free Webshare o validovanou lokální cache, vlastnictví producenta a uzavření producenta až po rozhodnutí nativního přehrávače. Rámeček je svázaný s identitou `(section, card)`, operace jsou kooperativně zrušitelné a pozdní výsledky starého handoffu se nepřehrají. Diagnostika ponechává typy příčin bez tokenů či definitivních zdrojových URL. Starší release `v2.1.0` Nocturne neobsahoval; měření nové free cesty se váže na `v2.4.0`, nikoli na jeho vydání.
 
 **Aktuální Webshare flow a file-list prezentace:** fokus filmové karty pouze mění hero, zatímco click/Enter použije přímo kanonický `Card.action` Webshare handoff bez vloženého movie detailu; stejně přímý je uložený `query`, který resetuje zbytkové kategorie/řazení a znovu se neukládá do historie dotazů. Žádná z těchto akcí nepřidává account/watchlist požadavek, watched změnu ani autoplay. `_show_media()` používá pouze `popular_` a `top_rated_` rails, zatímco Home a Můj seznam zachovávají watchlist. Primární CTA má levou rezervu `30`, pravou `14` a původní kalibrovaný boundary slack; sekundární šířky se nemění. Immutable `Card` nese přesný `original_title`, dosavadní složený `title` a nový `size_label`, který koordinátor zachová i při defenzivním klonování.
 
@@ -105,6 +106,18 @@ Před odchodem do povoleného playback handoffu drží vstupní skript v paměti
 
 **Hranice důkazu:** testy ověřují tyto mechanizmy i konkurenční životní cykly, ale ne nahrazením skutečného videa v Kodi. Uživatelská nativní akceptace kolečka, fokusu šestislpcové mřížky, Back, zastaveného i přirozeně skončeného videa zůstává otevřeným akceptačním krokem.
 
+### Free Webshare lokální buffer od verze 2.4.0
+
+`WebshareClient.is_vip` vychází výhradně z validovaného `user_data/vip`. Hodnota se nastaví i po novém či obnoveném tokenu; `None` není VIP a nevede k nové free akreditaci. Přesné `False` za existující Nocturne cache vybere `file_download`, zatímco VIP a chybějící volitelná cache zachovávají původní direct/legacy router. Před bufferem se získají důvěryhodný název a typ z `get_info`, jehož fallback `maybe_removed=true` zároveň akceptuje dokumentovanou odpověď bez duplicitního `ident`.
+
+`FreePlaybackCache` drží jeden aktivní buffer na aktivaci a generovaný UUID adresář s ověřitelnou vlastnickou značkou. Každý producent otevírá vlastní requests session, bez sdílení GUI relace. Bezpečné zděděné hlavičky se zachovají, `Range`, `Cookie` a `WST` se z nich odstraní a WST se předá jen v hlavičce requestu. HTTP používá timeout `(10, 60)`, ne posílané či překládané `Range`. Nejde o zrychlení, obcházení čekání, veřejný obecný proxy ani garantované seekování free média.
+
+Před vytvořením lokálních souborů se ověří HTTP status a deklarovaná délka. Zápisy kontrolují plný počet bajtů, `flush` a `fsync`; neslučitelná `Content-Length`, předčasný EOF a HTML/XML prefix jsou chybou, nikoli validním videem. MP4 používá inkrementální omezený box parser a předčasné předání povolí až po úplném top-level `moov`. Pokud `moov` chybí nebo je až na konci, čeká kompletní soubor. MKV/AVI mají rozpoznaný podpis a konzervativní 4096bajtový prefix. Viz [buffer producer](yawsp_app/free_playback.py) a [rozpoznání médií](yawsp_app/free_playback_media.py).
+
+`release()` je idempotentní a neblokuje na GUI `close()` či `join()` producenta. Ochranné epochy ochrání před pozdními odpověďmi i zavřením během přípravy; úklid odstraní jen známé vygenerované soubory a prázdný vlastněný adresář po skutečném utišení producenta. `cleanup_stale()` při bootstrapu kontroluje UUID, vlastnickou značku, aktivitu a konzervativní věk, vyhybá se symlinkům, lookalike i uživatelským souborům a odmítá nenumerické, záporné i nekonečné meze. Přijatý privátní lease přechází přes `ResolvedPlayback` a `destination_resource`; umí se zachovat při chybě prezentace, stale/zavřeném handoffu i výjimce `doModal()`. Nativní `netflix_home.run` jej uvolní právě jednou po Stop, konci, chybě, timeoutu nebo výjimce, před obnovení původní prezentace.
+
+Živý test na účtu `vip=0` použil existující `Sample.mp4` z běžného hledání, **H.264 320×240**, 1 744 845 bajtů a délku 43,611 sekundy. Měřený čas přehrávání stoupl **0,158 → 2,008 → 3,434 s**, rychlost byla 1 a lokální `playback.mp4` mělo skutečný `ftyp`. Zvolené `Player.Stop` vrátilo OK, aktivní přehrávač zmizel, stejný `Sample.mp4` řádek se obnovil a cache skončila prázdná, bez změny `settings.xml`. Jedna generická hláška `Control 55 in window 10025` těsně před nativním `VideoPlayer::OpenFile` zůstává vedená jako caveat; nebyl to traceback ani Webshare exception, ve Stop fázi nebyla nová chyba. Toto není tvrzení o VIP, původním identu `YaXKCzQDic` (který v aktuálním hledání nebyl dostupný), kontinuálním AV1 či časné readiness každého MP4. Offline kontroly a tato měřená evidence nejsou důkazem jiných platforem, formátů či rychlosti stahování ostatních souborů.
+
 ## 🧩 Architektura
 
 | Modul | Odpovědnost |
@@ -124,7 +137,9 @@ Před odchodem do povoleného playback handoffu drží vstupní skript v paměti
 | `yawsp_app/nocturne_playback.py` | Absorbing playback stavový automat a event-driven monitor wait pro jediný restore po startu a konci videa. |
 | `yawsp_app/netflix_controller.py` | Čistý stav obrazovek, fokusu, Back hierarchie a potlačení duplicitních handoffů. |
 | `yawsp_app/netflix_data.py` | Immutable karty a normalizace TMDB, epizod a souborových dat bez Kodi objektů. |
-| `yawsp_app/netflix_providers.py` | Lazy Objevit, watchlist, sezóny a Webshare adaptéry; TMDB HTTP a snapshot zůstávají ve službě. |
+| `yawsp_app/netflix_providers.py` | Lazy Objevit, watchlist, sezóny a Webshare adaptéry; TMDB HTTP a snapshot zůstávají ve službě. Free-only buffer kompozice a nezávislé producent session. |
+| `yawsp_app/free_playback.py` | Privátní lokální producent, readiness, vlastnická značka, timeout/cancel a bezpečné uvolnění cache. |
+| `yawsp_app/free_playback_media.py` | Omezená detekce MP4/MKV/AVI signatur a inkrementální kontrola kompletního `moov`. |
 | `yawsp_app/webshare_operations.py` | Sdílené search/file/queue/history hodnoty, historie dotazů a mutace pro oba režimy. |
 | `yawsp_app/runtime.py` | Kontext Kodi, sestavování URL, lokalizace a dokončení akcí. |
 | `yawsp_app/webshare.py` | Webshare HTTP, XML validace, autentizace a doménové operace. |

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.3.4" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.4.0" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Verze 2.3.4 pro Nocturne v Kodi schovává rámeček karet i souborových řad při fokusu horní navigace a CTA, zabraňuje dočasnému skrytí utility navigace při resetu a zachovává Back fokus. Přímá aktivace filmu či uloženého dotazu zachovává jednořádkové seznamy souborů s velikostí vpravo. Zachovává tří řádků popisu, mřížku šesti sloupců s posunem 17 pixelů, původní řady bez autoplay, loading inertní, router s potlačením Click → SELECT a první Enter jednoho přehrání, retry chybné řady a Nastavení s obnovením potřebných čtení. Moje filmy, Moje seriály a watchlist používají created_at.desc; fronta a historie zachovávají operace mimo GUI. Katalogové kolekce mají zobrazit vše, vybraný stav a ukončení Nocturne bez replay. Nativní služba má 32 background rezervací; chyby hlásí bezpečný typ příčiny.</news>
+        <news>Nocturne 2.4.0 v Kodi přehrává free Webshare bez VIP přes běžné stahování bez Range do soukromé cache. MP4 bez časných metadat moov čeká na úplné stažení; free limity se neobcházejí. Stop, chyba i zrušení uzavřou producenta, uklidí vlastněnou cache a obnoví výběr. Zachovává přímou aktivaci filmu či uloženého dotazu, jednořádkové soubory s velikostí vpravo, rámeček karet i řad, utility navigaci a Back fokus, tří řádků popisu, mřížku šesti sloupců s posunem 17 pixelů, původní řady bez autoplay, loading inertní, router s potlačením Click → SELECT, retry a Nastavení. Moje filmy, Moje seriály a watchlist používají created_at.desc; fronta a historie běží mimo GUI. Kolekce mají zobrazit vše, vybraný stav a ukončení Nocturne bez replay. Nativní služba má 32 background rezervací; chyby hlásí bezpečný typ příčiny.</news>
     </extension>
 </addon>
