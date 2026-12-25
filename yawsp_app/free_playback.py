@@ -197,6 +197,8 @@ class FreePlaybackBuffer:
         self._session_closed = False
         self._cleanup_lock = threading.Lock()
         self._cleanup_started = False
+        self._cleanup_on_producer = False
+        self._producer_quiescent = False
         self._cleanup_worker = None
         self._cleanup_done = threading.Event()
         self._directory_created = False
@@ -287,7 +289,10 @@ class FreePlaybackBuffer:
                 self._cleanup_worker.start()
             except Exception:
                 self._cleanup_worker = None
-                inline_fallback = True
+                if self._producer is None or self._producer_quiescent:
+                    inline_fallback = True
+                else:
+                    self._cleanup_on_producer = True
         if inline_fallback:
             # Resource exhaustion must not trap the one active reservation.
             self._cleanup()
@@ -471,3 +476,9 @@ class FreePlaybackBuffer:
                     self._state = "complete"
                     self._error = None
                 self._condition.notify_all()
+            with self._cleanup_lock:
+                # No file/network operation remains beyond this handoff boundary.
+                self._producer_quiescent = True
+                cleanup_on_producer = self._cleanup_on_producer and self._released
+            if cleanup_on_producer:
+                self._cleanup()

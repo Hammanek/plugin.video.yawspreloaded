@@ -650,6 +650,131 @@ class FreePlaybackTests(unittest.TestCase):
                 replacement.release()
                 self.wait_cleanup(replacement)
 
+    def test_cleanup_start_failure_with_live_stream_never_blocks_release_caller(self):
+        for failure_point in ("constructor", "start"):
+            for blocked_handle in ("response", "session"):
+                with self.subTest(
+                    failure_point=failure_point, blocked_handle=blocked_handle
+                ):
+                    close_gate = threading.Event()
+                    iterator_gate = threading.Event()
+                    response = ChunkedResponse(
+                        [EARLY_MP4, b"tail"],
+                        declared_length=len(EARLY_MP4) + 4,
+                        gates={1: iterator_gate},
+                        close_gate=(
+                            close_gate if blocked_handle == "response" else None
+                        ),
+                    )
+                    if blocked_handle == "session":
+                        response.session.close_gate = close_gate
+                    blocked_close = (
+                        response if blocked_handle == "response" else response.session
+                    )
+                    buffer = self.make_buffer(response, "mp4")
+                    self.unblockers.extend((close_gate.set, iterator_gate.set))
+                    buffer.start()
+                    waiter = self.wait_for(buffer)
+                    owned_directory = os.path.dirname(waiter.path)
+                    release_returned = threading.Event()
+                    begin_release = threading.Event()
+                    release_thread_ids = []
+                    target = (
+                        "yawsp_app.free_playback.threading.Thread"
+                        if failure_point == "constructor"
+                        else "yawsp_app.free_playback.threading.Thread.start"
+                    )
+
+                    def release():
+                        release_thread_ids.append(threading.get_ident())
+                        begin_release.wait()
+                        buffer.release()
+                        release_returned.set()
+
+                    release_thread = threading.Thread(target=release, daemon=True)
+                    release_thread.start()
+                    with mock.patch(target, side_effect=RuntimeError(SECRET_URL)):
+                        begin_release.set()
+                        self.assertTrue(
+                            release_returned.wait(2),
+                            "release called blocking close or joined its producer",
+                        )
+                        self.assertFalse(
+                            blocked_close.close_entered.is_set(),
+                            "cleanup-start fallback invoked close on the caller",
+                        )
+                        self.assertFalse(buffer.cleanup_complete)
+
+                    iterator_gate.set()
+                    self.assertTrue(blocked_close.close_entered.wait(2))
+                    self.assertNotIn(
+                        release_thread_ids[0], blocked_close.close_thread_ids
+                    )
+                    self.assertFalse(buffer.cleanup_complete)
+                    close_gate.set()
+                    self.wait_cleanup(buffer)
+                    self.assertFalse(os.path.exists(owned_directory))
+                    self.assertEqual(response.close_calls, 1)
+                    self.assertEqual(response.session.close_calls, 1)
+
+    def test_cleanup_start_failure_with_blocked_factory_never_joins_release_caller(self):
+        for failure_point in ("constructor", "start"):
+            with self.subTest(failure_point=failure_point):
+                cache = self.make_cache()
+                factory_entered = threading.Event()
+                finish_factory = threading.Event()
+                response = ChunkedResponse(
+                    [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+                )
+                factory_thread_ids = []
+
+                def response_factory():
+                    factory_thread_ids.append(threading.get_ident())
+                    factory_entered.set()
+                    finish_factory.wait()
+                    return response
+
+                buffer = cache.create("mp4", response_factory)
+                self.buffers.append(buffer)
+                self.unblockers.append(finish_factory.set)
+                buffer.start()
+                self.assertTrue(factory_entered.wait(2))
+                release_returned = threading.Event()
+                begin_release = threading.Event()
+                release_thread_ids = []
+                target = (
+                    "yawsp_app.free_playback.threading.Thread"
+                    if failure_point == "constructor"
+                    else "yawsp_app.free_playback.threading.Thread.start"
+                )
+
+                def release():
+                    release_thread_ids.append(threading.get_ident())
+                    begin_release.wait()
+                    buffer.release()
+                    release_returned.set()
+
+                release_thread = threading.Thread(target=release, daemon=True)
+                release_thread.start()
+                with mock.patch(target, side_effect=RuntimeError(SECRET_URL)):
+                    begin_release.set()
+                    self.assertTrue(
+                        release_returned.wait(2),
+                        "release joined a producer blocked in response_factory",
+                    )
+                    self.assertFalse(buffer.cleanup_complete)
+
+                finish_factory.set()
+                self.wait_cleanup(buffer)
+                self.assertEqual(response.close_calls, 1)
+                self.assertEqual(response.session.close_calls, 1)
+                self.assertEqual(response.close_thread_ids, factory_thread_ids)
+                self.assertNotIn(release_thread_ids[0], response.close_thread_ids)
+                replacement = cache.create("mkv", lambda: ChunkedResponse([]))
+                self.buffers.append(replacement)
+                replacement.release()
+                self.wait_cleanup(replacement)
+
     def test_duplicate_active_creation_never_invokes_remote_factory(self):
         cache = self.make_cache()
         first = cache.create("mkv", lambda: ChunkedResponse([]))
