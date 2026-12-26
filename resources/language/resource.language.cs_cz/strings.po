@@ -552,3 +552,15 @@ msgstr "Moje filmy"
 msgctxt "#30486"
 msgid "My TV shows"
 msgstr "Moje seriály"
+
+msgctxt "#30487"
+msgid "Preparing playback · measuring download speed… · {0}%"
+msgstr "Příprava přehrávání · měřím rychlost stahování… · {0} %"
+
+msgctxt "#30488"
+msgid "Preparing playback · estimated start in {0} · {1}%"
+msgstr "Příprava přehrávání · odhad spuštění za {0} · {1} %"
+
+msgctxt "#30489"
+msgid "Preparing playback · full download needed before start · {0}%"
+msgstr "Příprava přehrávání · před spuštěním je nutné stáhnout celý soubor · {0} %"

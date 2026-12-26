@@ -20,6 +20,10 @@ from yawsp_app.nocturne_grid import (
     move_grid_target, page_scroll, scroll_to_target, visible_blocks,
 )
 from yawsp_app.nocturne_actions import ActionReceipt, PrivatePlaybackHandoff, ResolvedPlayback
+from yawsp_app.nocturne_playback_progress import (
+    PlaybackProgressChannel,
+    format_playback_preparation,
+)
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_session import capture_snapshot, restore_controller_model
 from yawsp_app.nocturne_operation_coordinator import (
@@ -60,19 +64,23 @@ _NAVIGATION = {
 _NATIVE_WINDOW_TYPES = {}
 
 
-def _accepts_cancel(resolver):
+def _accepts_keyword(resolver, name):
     try:
         parameters = inspect.signature(resolver).parameters.values()
     except (TypeError, ValueError):
         return False
     return any(
         parameter.kind is inspect.Parameter.VAR_KEYWORD
-        or parameter.name == "cancel" and parameter.kind in (
+        or parameter.name == name and parameter.kind in (
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             inspect.Parameter.KEYWORD_ONLY,
         )
         for parameter in parameters
     )
+
+
+def _accepts_cancel(resolver):
+    return _accepts_keyword(resolver, "cancel")
 
 
 def _registered_native_window_type(window_type):
@@ -263,6 +271,7 @@ def create_window(
             self._pending_action = None
             self._playback_snapshot = None
             self._private_playbacks = PrivatePlaybackHandoff()
+            self._playback_preparation = None
 
             client = getattr(self.providers, "background", None)
 
@@ -469,12 +478,14 @@ def create_window(
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "webshare_action_play":
                         resolver = self.providers.resolve_webshare_action
+                        options = {}
                         if _accepts_cancel(resolver):
-                            status, playback = resolver(
-                                "play", source[0], source[1], cancel=cancel,
-                            )
-                        else:
-                            status, playback = resolver("play", source[0], source[1])
+                            options["cancel"] = cancel
+                        if _accepts_keyword(resolver, "progress"):
+                            options["progress"] = lambda value, sequence=intent.sequence: self._playback_preparation.publish(sequence, value)
+                        status, playback = resolver(
+                            "play", source[0], source[1], **options,
+                        )
                         if status == "success":
                             self._private_playbacks.store(intent.sequence, playback)
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
@@ -519,14 +530,20 @@ def create_window(
                 self._binding_read_lifecycle = None
             self._binding_coordinator = coordinator
 
-            def wake_operations(coordinator=coordinator, dispatcher=notification_dispatcher):
-                if not coordinator.has_inbound():
-                    return
+            def dispatch_notification(dispatcher=notification_dispatcher):
                 if dispatcher is None:
                     import xbmc
                     dispatcher = xbmc.executebuiltin
                 dispatcher("Control.SetFocus({0})".format(NOTIFICATION_CONTROL_ID))
 
+            def wake_operations(coordinator=coordinator):
+                if not coordinator.has_inbound():
+                    return
+                dispatch_notification()
+
+            self._playback_preparation = PlaybackProgressChannel(
+                lambda unused_snapshot: dispatch_notification()
+            )
             coordinator.set_wakeup(wake_operations)
             self._operation_coordinator = coordinator
             self._binding_coordinator = None
@@ -786,7 +803,11 @@ def create_window(
             self._grid_requested_sources.clear()
             coordinator = getattr(self, "_operation_coordinator", None)
             if coordinator is not None:
-                coordinator.retire_stale_reads()
+                coordinator.retire_stale_reads(cancel_playback=True)
+            pending = self._pending_action
+            if pending is not None and pending["intent"].kind == "webshare_action_play":
+                self._playback_preparation.finish(pending["intent"].sequence)
+                self._present_playback_preparation()
 
         def _scoped_restart_descriptor(self, kind, source_key, index):
             if kind == "previews":
@@ -2194,7 +2215,11 @@ def create_window(
             self._nocturne_read_contexts[intent.sequence] = context
             self._nocturne_active_intents[registration] = intent
             self._nocturne_active_intent = intent
+            if kind == "webshare_action_play":
+                self._playback_preparation.begin(intent.sequence)
             if not self._operation_coordinator.start(intent):
+                if kind == "webshare_action_play":
+                    self._playback_preparation.finish(intent.sequence)
                 self._nocturne_read_contexts.pop(intent.sequence, None)
                 self._nocturne_active_intents.pop(registration, None)
                 self._pending_action = None
@@ -2207,6 +2232,9 @@ def create_window(
             intent = context["intent"]
             if self._pending_action is context:
                 self._pending_action = None
+            if intent.kind == "webshare_action_play":
+                self._playback_preparation.finish(intent.sequence)
+                self._present_playback_preparation()
             receipt = outcome.payload_or_symbolic_failure
             if type(receipt) is not ActionReceipt or receipt.sequence != intent.sequence:
                 self._private_playbacks.discard(intent.sequence)
@@ -2586,8 +2614,29 @@ def create_window(
                 return self._focus_grid_route_target(command.target, apply_focus=False)
             return command.target if type(command.target) is int and command.target > 0 else None
 
+        def _present_playback_preparation(self):
+            if self.closed or not self._controls_initialized or self._playback_preparation is None:
+                return
+            snapshot = self._playback_preparation.snapshot()
+            text = (
+                "" if snapshot is None else
+                format_playback_preparation(snapshot, self._labels.text)
+            )
+            control = self.getControl(1012)
+            control.setLabel(text)
+            control.setVisible(bool(text))
+
+        def _clear_playback_preparation(self):
+            if self._playback_preparation is not None:
+                self._playback_preparation.clear()
+            if self._controls_initialized:
+                control = self.getControl(1012)
+                control.setLabel("")
+                control.setVisible(False)
+
         def _drain_and_restore_remote_focus(self):
             outcomes = self._drain_nocturne_operations()
+            self._present_playback_preparation()
             if self.closed or self.getFocusId() != NOTIFICATION_CONTROL_ID:
                 return outcomes
             focus = self._remote_router.restore_focus_after_notification(
@@ -2625,6 +2674,7 @@ def create_window(
             self._cancel_trough_interaction()
             self._nocturne_lifecycle_state = self._operation_coordinator.close()
             self._pending_action = None
+            self._clear_playback_preparation()
             self._private_playbacks.close()
             return self._nocturne_lifecycle_state
 
@@ -2806,6 +2856,8 @@ def create_window(
                 self._scroll_grid(delta)
                 return
             if action_id in (9, 10, 92):
+                if self._pending_action is not None and self._pending_action["intent"].kind == "webshare_action_play":
+                    self._invalidate_nocturne_reads()
                 destination = self.controller.back()
                 if destination == "close":
                     self._close_once()

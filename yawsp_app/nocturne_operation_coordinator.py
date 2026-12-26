@@ -199,13 +199,15 @@ class NocturneOperationCoordinator:
                 entry.outcome is not None for entry in self._entries.values()
             )
 
-    def retire_stale_reads(self):
-        """Fence old presentation reads without cancelling accepted actions."""
+    def retire_stale_reads(self, cancel_playback=False):
+        """Fence reads; optionally cancel only abandoned playback preparation."""
         with self._lock:
             if self._closed:
                 return
             for entry in self._entries.values():
                 if entry.intent.kind in _ACTION_KINDS:
+                    if cancel_playback and entry.intent.kind == "webshare_action_play":
+                        entry.cancel.set()
                     continue
                 entry.cancel.set()
                 registration = presentation_domain(entry.intent.kind, entry.intent.source_key)

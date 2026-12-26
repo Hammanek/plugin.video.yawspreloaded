@@ -60,6 +60,9 @@ class Addon:
             30480: "Nejlépe hodnocené filmy", 30481: "Populární seriály", 30482: "Nejlépe hodnocené seriály",
             30483: "Přidat do fronty", 30484: "Odebrat z fronty",
             30485: "Moje filmy", 30486: "Moje seriály",
+            30487: "Příprava přehrávání · měřím rychlost stahování… · {0} %",
+            30488: "Příprava přehrávání · odhad spuštění za {0} · {1} %",
+            30489: "Příprava přehrávání · před spuštěním je nutné stáhnout celý soubor · {0} %",
             30448: "Načítám", 30402: "Chyba", 30408: "Neznámý název", 30410: "Sezóna {0}",
             30440: "Žádné výsledky", 30458: "Přehrát", 30205: "Nové hledání",
             30211: "Informace", 30213: "Odebrat z historie", 30212: "Stáhnout",
@@ -2912,15 +2915,19 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
 
     def prepare_file_window(
         self, playback_starter=None, lease=None, resolved_playback=None,
-        before_resolve=None,
+        before_resolve=None, notification_dispatcher=None,
     ):
         self.provider_closer = mock.Mock()
         with mock.patch(
             "yawsp_app.netflix_bootstrap.build_netflix_environment",
             return_value=(self.providers, self.provider_closer),
         ):
+            options = {} if notification_dispatcher is None else {
+                "notification_dispatcher": notification_dispatcher,
+            }
             window = create_window(
                 Addon(), gui=self.xbmcgui, playback_starter=playback_starter,
+                **options,
             )
         self.addCleanup(window.close_resources)
         card = self.prepare_file_action(
@@ -2965,6 +2972,41 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
         self.assertEqual(coordinator.workers, ())
         self.assertIsNone(window._pending_action)
         self.assertEqual(self.window_handoff_values(window), {})
+
+    def start_preparing_playback(self, dispatcher):
+        from yawsp_app.nocturne_actions import ResolvedPlayback
+
+        starter = mock.Mock()
+        window, card = self.prepare_file_window(
+            playback_starter=starter, notification_dispatcher=dispatcher.append,
+        )
+        window._controls_initialized = True
+        started = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        published = []
+        window.preparation_test_cancel = []
+
+        def resolve(operation, media_id, name, *, cancel=None, progress=None):
+            published.append(progress)
+            window.preparation_test_cancel.append(cancel)
+            started.set()
+            if not release.wait(2):
+                raise TimeoutError("playback preparation fixture did not finish")
+            return "success", ResolvedPlayback(name, "https://media.invalid/preparing.mkv")
+
+        self.providers.resolve_webshare_action = resolve
+        original_focus = window.getFocusId()
+        window._window.onClick(window._grid_control_for_target(0, 0))
+        self.assertTrue(started.wait(2))
+        return window, card, release, published, original_focus, starter
+
+    def finish_preparation(self, window, release):
+        release.set()
+        for worker in window._operation_coordinator.workers:
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        window._window.setFocusId(59999)
 
     def test_owned_playback_starts_once_on_gui_and_retains_initialized_owner(self):
         gui_thread = threading.current_thread()
@@ -3303,7 +3345,56 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
         operation, media_id, name, kwargs = resolver_calls[0]
         self.assertEqual((operation, media_id, name), ("play", card.media_id, card.original_title))
         self.assertIsNotNone(kwargs.get("cancel"))
+        self.assertTrue(callable(kwargs.get("progress")))
         starter.assert_called_once()
+
+    def test_playback_preparation_countdown_uses_gui_notification_and_clears_on_success(self):
+        from yawsp_app.free_playback_progress import FreePlaybackProgress
+
+        dispatcher = []
+        window, card, release, published, original_focus, starter = self.start_preparing_playback(dispatcher)
+        self.assertIsNotNone(published[-1])
+        published[-1](FreePlaybackProgress("estimated", 500_000, 2_000_000, 900_000, 10.0))
+
+        kicker = window.getControl(1012)
+        self.assertEqual(kicker.label, "")
+        self.assertEqual(dispatcher, ["Control.SetFocus(59999)"])
+        window._window.setFocusId(59999)
+
+        self.assertTrue(kicker.visible)
+        self.assertEqual(kicker.label, "Příprava přehrávání · odhad spuštění za 0:10 · 25 %")
+        self.assertEqual(window.getFocusId(), original_focus)
+        self.assertEqual(len(window._operation_coordinator.workers), 1)
+
+        published[-1](FreePlaybackProgress("estimated", 600_000, 2_000_000, 900_000, 7.5))
+        window._window.setFocusId(59999)
+        self.assertEqual(kicker.label, "Příprava přehrávání · odhad spuštění za 0:08 · 30 %")
+
+        self.finish_preparation(window, release)
+
+        self.assertFalse(kicker.visible)
+        self.assertEqual(kicker.label, "")
+        starter.assert_called_once()
+
+    def test_playback_preparation_back_cancels_and_hides_countdown(self):
+        from yawsp_app.free_playback_progress import FreePlaybackProgress
+
+        dispatcher = []
+        window, card, release, published, original_focus, starter = self.start_preparing_playback(dispatcher)
+        published[-1](FreePlaybackProgress("measuring", 100, 1000, None, None))
+        window._window.setFocusId(59999)
+        self.assertEqual(window.getFocusId(), original_focus)
+        self.assertTrue(window.getControl(1012).visible)
+
+        window._window.onAction(mock.Mock(getId=lambda: 92))
+
+        self.assertEqual(window.screen, "home")
+        self.assertTrue(window.preparation_test_cancel[0].is_set())
+        self.assertFalse(window.getControl(1012).visible)
+        self.assertEqual(window.getControl(1012).label, "")
+        self.assertIsNone(window._playback_preparation.snapshot())
+        release.set()
+        starter.assert_not_called()
 
     def test_presentation_failures_release_taken_lease_without_playback(self):
         for failure_point in ("list_item", "setProperty"):
