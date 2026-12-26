@@ -1692,7 +1692,7 @@ def create_window(
             card = self.detail_card if self.screen == "detail" else self.controller.hero
             media = card.media if card is not None else "new_query" if self._has_empty_webshare() else ""
             has_primary = card is not None or media == "new_query"
-            utility_card = media in ("queue", "history", "settings")
+            utility_card = media in ("queue", "history", "settings", "show_all")
             is_file = media == "file"
             tmdb_retry = self._tmdb_matches(card)
             origin = self._effective_origin()
@@ -2932,9 +2932,18 @@ def create_window(
                 self._open_settings()
                 return
             if controlId in _GRID_CONTROL_IDS:
+                target = self._grid_renderer.slot_target(controlId)
                 card = self._retry_or_focus(controlId)
                 if card is not None:
-                    if card.media in ("queue", "history"):
+                    if card.media == "show_all":
+                        if (
+                            target is not None
+                            and 0 <= target[0] < len(self.controller.rails)
+                            and 0 <= target[1] < len(self.controller.rails[target[0]].cards)
+                            and self.controller.rails[target[0]].cards[target[1]] is card
+                        ):
+                            self.open_show_more(target[0])
+                    elif card.media in ("queue", "history"):
                         self._show_utility(card.media, origin="search")
                     elif card.media == "settings":
                         self._open_settings()

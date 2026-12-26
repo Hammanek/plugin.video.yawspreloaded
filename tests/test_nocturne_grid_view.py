@@ -33,6 +33,14 @@ def card(ident, title):
     )
 
 
+def show_all_card(category="movies"):
+    return Card(
+        media="show_all", media_id=category, title="zobrazit vše ›",
+        original_title="zobrazit vše ›", year=0, genres=(), rating=0.0,
+        plot="", art={}, action="",
+    )
+
+
 class NativeGridRendererTests(unittest.TestCase):
     def setUp(self):
         self.controls = {}
@@ -49,6 +57,46 @@ class NativeGridRendererTests(unittest.TestCase):
         document = build_grid_document((rail,), 385, file_rows=True)
         self.renderer.render(document, (rail,), offset, selected, focus_id)
         return document
+
+    def test_watchlist_show_all_is_the_final_native_card_of_the_fourth_row(self):
+        self.renderer.show_more = lambda key: key == "watchlist_movies"
+        cards = tuple(card(str(index), "Movie " + str(index)) for index in range(23)) + (show_all_card(),)
+        rail = Rail("watchlist_movies", "Movies", cards, status="cache")
+        document = build_grid_document((rail,), 385)
+        rows = document.section_rows[0]
+
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[-1].card_indices, tuple(range(18, 24)))
+        self.assertEqual((rows[-1].top, rows[-1].height), (813, 120))
+
+        self.renderer.render(document, (rail,), 253, (0, 23), 5623)
+
+        self.assertEqual(self.renderer.slot_target(5623), (0, 23))
+        self.assertEqual(self.controls[5623].values["setPosition"], (1054, 560))
+        self.assertEqual(self.controls[5623].values["setHeight"], (120,))
+        self.assertEqual(self.controls[5623].values["setLabel"], ("zobrazit vše ›",))
+        self.assertTrue(self.controls[5623].values["setVisible"][0])
+        self.assertEqual(self.controls[5523].values["setPosition"], (1054, 560))
+        self.assertFalse(self.controls[5301].values["setVisible"][0])
+        self.assertIsNone(self.renderer.more_target(5301))
+        self.assertEqual(self.controls[5401].values["setPosition"], (1056, 560))
+
+    def test_show_all_immediately_follows_media_on_a_short_preview(self):
+        self.renderer.show_more = lambda key: key == "watchlist_shows"
+        rail = Rail(
+            "watchlist_shows", "Shows",
+            (card("1", "One"), card("2", "Two"), show_all_card("shows")),
+            status="cache",
+        )
+        document = build_grid_document((rail,), 385)
+
+        self.assertEqual(len(document.section_rows[0]), 1)
+        self.renderer.render(document, (rail,), 0, (0, 2), 5602)
+
+        self.assertEqual(self.renderer.slot_target(5602), (0, 2))
+        self.assertEqual(self.controls[5602].values["setPosition"], (441, 417))
+        self.assertEqual(self.controls[5602].values["setLabel"], ("zobrazit vše ›",))
+        self.assertFalse(self.controls[5301].values["setVisible"][0])
 
     def test_unchanged_render_does_not_repeat_native_setters(self):
         self.render()

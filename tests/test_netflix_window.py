@@ -31,6 +31,14 @@ def media_card(media_id, title, media="movie", action=None):
     )
 
 
+def show_all_card(category="movies"):
+    return Card(
+        media="show_all", media_id=category, title="zobrazit vše ›",
+        original_title="zobrazit vše ›", year=0, genres=(), rating=0.0,
+        plot="", art={}, action="",
+    )
+
+
 class Addon:
     def __init__(self):
         self.settings = {"tmdb_api_key": "key", "tmdb_access_token": "session", "tmdb_account_id": "42", "tmdb_sort": "0", "tmdb_hide_unreleased": "false"}
@@ -525,6 +533,10 @@ class BoundedDocumentWindowTests(unittest.TestCase):
             [rail.cards[0].title for rail in self.window.controller.rails[:2]],
             ["Movie", "Show"],
         )
+        self.assertEqual(
+            [(rail.cards[-1].media, rail.cards[-1].media_id) for rail in self.window.controller.rails[:2]],
+            [("show_all", "movies"), ("show_all", "shows")],
+        )
 
     def test_preview_deadlines_use_each_category_clock_after_one_document_read(self):
         movie = self.save("movies", [result(1, "Movie")], created_at=0.0)
@@ -560,7 +572,10 @@ class BoundedDocumentWindowTests(unittest.TestCase):
         )
         self.assertEqual(
             [(card.media_id, card.title, card.genres) for rail in self.window.controller.rails[:2] for card in rail.cards],
-            [(1, "Movie", ("Drama",)), (2, "Show", ("Drama",))],
+            [
+                (1, "Movie", ("Drama",)), ("movies", "zobrazit vše ›", ()),
+                (2, "Show", ("Drama",)), ("shows", "zobrazit vše ›", ()),
+            ],
         )
         self.assertEqual(self.store.load(movie.scope), movie)
         self.assertEqual(self.store.load(show.scope), show)
@@ -885,6 +900,47 @@ class NativeWindowTests(unittest.TestCase):
                 self.assertEqual(len(rails["watchlist_shows"].cards), 23)
                 self.assertEqual(rails["watchlist_" + category].title, "Moje " + ("filmy" if category == "movies" else "seriály"))
                 self.window._show_home()
+
+    def test_final_watchlist_action_opens_its_own_full_collection_without_media_actions(self):
+        cards = tuple(media_card(index, "Movie {0}".format(index)) for index in range(1, 24)) + (show_all_card(),)
+        self.window._reset_rails([Rail("watchlist_movies", "Movies", cards, status="cache")])
+        self.window.initialized = True
+        self.window.getControl(5001).selectItem(23)
+        control_id = self.window._grid_control_for_target(0, 23)
+        self.assertIsNotNone(control_id)
+        opened = mock.Mock()
+        details = mock.Mock()
+        searches = mock.Mock()
+        primary = mock.Mock()
+        self.window.open_show_more = opened
+        self.window._open_detail = details
+        self.window._show_webshare_results = searches
+        self.window._primary = primary
+
+        self.window.onClick(control_id)
+
+        opened.assert_called_once_with(0)
+        details.assert_not_called()
+        searches.assert_not_called()
+        primary.assert_not_called()
+        self.assertEqual(self.window.controller.hero.media, "show_all")
+        self.assertEqual(self.window._visible_actions, [])
+
+    def test_twenty_fourth_real_media_keeps_its_original_activation(self):
+        cards = tuple(media_card(index, "Movie {0}".format(index)) for index in range(1, 25))
+        self.window._reset_rails([Rail("watchlist_movies", "Movies", cards, status="cache")])
+        self.window.initialized = True
+        self.window.getControl(5001).selectItem(23)
+        control_id = self.window._grid_control_for_target(0, 23)
+        search = mock.Mock(return_value=True)
+        opened = mock.Mock()
+        self.window._search_handoff = search
+        self.window.open_show_more = opened
+
+        self.window.onClick(control_id)
+
+        search.assert_called_once_with(cards[-1].action)
+        opened.assert_not_called()
 
     def test_more_is_visible_only_for_rails_with_a_real_destination(self):
         self.window.doModal()

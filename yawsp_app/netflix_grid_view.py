@@ -166,8 +166,10 @@ class NativeGridRenderer:
                 control.setVisible(True)
                 more = self._get_control(5301 + heading_slot)
                 more.setPosition(1120, placement.top)
-                more.setVisible(bool(rail.cards) and self.show_more(rail.key))
-                if rail.cards and self.show_more(rail.key):
+                show_more = bool(rail.cards) and self.show_more(rail.key)
+                inline_more = show_more and rail.cards[-1].media == "show_all"
+                more.setVisible(show_more and not inline_more)
+                if show_more and not inline_more:
                     self._more_targets[5301 + heading_slot] = block.section
                 heading_slot += 1
                 continue
