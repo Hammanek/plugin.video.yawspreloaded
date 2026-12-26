@@ -74,7 +74,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertIsNone(root.find(".//control[@id='59998']"))
 
     def test_actions_have_complete_native_baselines_without_fixed_text_region(self):
-        # Max of Default/Nocturne cs native extents, with primary 30+14 and
+        # Max of Default/Nocturne cs native extents, with primary 22+22 and
         # centered-action 14+14 padding. setWidth now governs the text region.
         expected = {
             1005: (175, 32), 1006: (176, 213), 1007: (170, 395),
@@ -96,8 +96,8 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertIsNone(control.find("textwidth"))
                     self.assertEqual(control.findtext("height"), "36")
                 primary = root.find(".//control[@id='1005']")
-                self.assertEqual(primary.findtext("textoffsetx"), "30")
-                self.assertEqual(expected[1005][0] - 2 * 30 - 2, 113)
+                self.assertEqual(primary.findtext("textoffsetx"), "22")
+                self.assertEqual(expected[1005][0] - 2 * 22 - 2, 129)
                 self.assertTrue(root.find(".//control[@id='5600']") is not None)
                 self.assertTrue(root.find(".//control[@id='59999']") is not None)
 
@@ -111,7 +111,10 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 for identifier in range(1005, 1012):
                     control = root.find(".//control[@id='{0}']".format(identifier))
                     self.assertTrue(control.findtext("texturefocus").endswith("/primary-action.png"))
+                    self.assertTrue(control.findtext("texturenofocus").endswith("/secondary-action.png"))
                     self.assertEqual(control.findtext("focusedcolor"), "FF101014")
+                primary = root.find(".//control[@id='1005']")
+                self.assertEqual(primary.findtext("textcolor"), "FFF6F6F7")
 
     def test_primary_focus_uses_nocturne_texture_not_a_foreign_red_outline(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
@@ -124,7 +127,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertIsNotNone(icon)
                 self.assertEqual(icon.findtext("visible"), "Control.IsVisible(1005)")
                 expected_y = "346" if filename == "NetflixFontsetHome.xml" else "348"
-                self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("46", expected_y, "8", "10"))
+                self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("38", expected_y, "8", "10"))
 
     def test_navigation_focus_uses_existing_nocturne_geometry_not_red_outline(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):

@@ -19,7 +19,8 @@ def plot_reflow_offset(layout_family):
     return maximum - minimum - 17
 
 ACTION_GAP = 6
-PRIMARY_TEXT_OFFSET_X = 30
+PRIMARY_TEXT_OFFSET_X = 22
+PLAY_ICON_X = 38
 ACTION_HORIZONTAL_PADDING = 14
 NAVIGATION_GAP = 4
 NAVIGATION_ORIGINS = (110, 164, 214, 269, 351)
@@ -139,7 +140,7 @@ def measure_action(layout_family, label, legacy_width, primary=False, play_icon=
     """Return complete (control width, usable text width, native text offset).
 
     The host has no runtime text-offset setter. Both primary variants therefore
-    retain the XML's native 30-unit text origin. Icon state is still an explicit
+    retain the XML's native 22-unit text origin. Icon state is still an explicit
     part of the layout contract, and only a primary may request that icon.
     """
     if play_icon and not primary:

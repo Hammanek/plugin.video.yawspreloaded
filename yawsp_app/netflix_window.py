@@ -1769,7 +1769,7 @@ def create_window(
                 self.getControl(control_id).setWidth(widths[control_id])
             for control_id in visible_actions:
                 self.getControl(control_id).setPosition(*positions[control_id])
-            self.getControl(1013).setPosition(46, 342 + action_layout.plot_reflow_offset(self._action_layout_family))
+            self.getControl(1013).setPosition(action_layout.PLAY_ICON_X, 342 + action_layout.plot_reflow_offset(self._action_layout_family))
             self._action_signature = signature
 
         def _rail_control_visible(self, control_id):
