@@ -52,6 +52,7 @@ class Runtime:
             30402: "Loading error", 30441: "Discover",
             30442: "Popular", 30443: "Top rated",
             30464: "Popular movies", 30480: "Top-rated movies", 30481: "Popular shows", 30482: "Top-rated shows",
+            30456: "zobrazit vše ›",
             30476: "Try again", 30477: "TMDB communication failed", 30478: "Added to queue", 30479: "Removed from queue",
             30485: "My movies", 30486: "My TV shows",
         }[string_id]
@@ -237,9 +238,9 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(len(self.background.operations), 2)
         self.assertEqual(self.provider.load_discovery("popular_shows").status, "content")
 
-    def test_watchlist_preview_uses_local_snapshot_and_twenty_cards_without_full_refresh(self):
+    def test_watchlist_preview_uses_local_snapshot_and_four_rows_without_full_refresh(self):
         scope = SnapshotScope("42", "movies", "en-US")
-        values = [result(index) for index in range(1, 26)]
+        values = [result(index) for index in range(1, 52)]
         self.store.values[(scope.account_id, scope.media, scope.language)] = snapshot(values, scope)
 
         rail = self.provider.read_watchlist_preview("movies")
@@ -247,18 +248,29 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertEqual(rail.status, "cache")
         self.assertEqual(rail.key, "watchlist_movies")
         self.assertEqual(rail.title, "My movies")
-        self.assertEqual(len(rail.cards), 20)
+        self.assertEqual(len(rail.cards), 24)
+        self.assertEqual([card.title for card in rail.cards[:3]], ["Film 1", "Film 2", "Film 3"])
+        self.assertEqual(rail.cards[22].title, "Film 23")
+        self.assertEqual(rail.cards[-1].media, "show_all")
+        self.assertEqual(rail.cards[-1].media_id, "movies")
+        self.assertEqual(rail.cards[-1].title, "zobrazit vše ›")
+        self.assertTrue(all(card.media != "show_all" for card in rail.cards[:-1]))
+        self.assertEqual(self.metadata_reads, [("movie", list(range(1, 24)))])
+
         shows_scope = SnapshotScope("42", "tv", "en-US")
         self.store.values[self.store.key(shows_scope)] = snapshot([result(1, media="tv")], shows_scope)
         shows = self.provider.read_watchlist_preview("shows")
         self.assertEqual(shows.key, "watchlist_shows")
         self.assertEqual(shows.title, "My TV shows")
+        self.assertEqual([card.title for card in shows.cards], ["Show 1", "zobrazit vše ›"])
+        self.assertEqual(shows.cards[-1].media_id, "shows")
         self.assertEqual(self.background.watchlist_ops, [])
         self.assertEqual(
             [scope.media for scope, unused_kwargs in self.background.watchlist_submissions],
             ["movies", "tv"],
         )
         self.assertEqual(self.genres.calls, [("movie", "en-US"), ("tv", "en-US")])
+        self.assertEqual(self.metadata_reads[-1], ("tv", [1]))
 
     def test_bounded_pair_helpers_keep_legacy_store_and_manual_refresh_sequential(self):
         self.assertIsNone(self.provider.read_watchlist_previews())
@@ -295,19 +307,62 @@ class NetflixProviderTests(ProvidersFixture):
         scope = SnapshotScope("42", "movies", "en-US")
         # This input is already in upstream created_at.desc order. Its increasing
         # ratings intentionally discriminate that order from the user's rating sort.
-        values = [result(index, rating=index) for index in range(1, 26)]
+        values = [result(index, rating=index) for index in range(1, 52)]
         self.store.values[self.store.key(scope)] = snapshot(values, scope)
         self.runtime.settings["tmdb_sort"] = "2"
 
         preview = self.provider.read_watchlist_preview("movies")
         full = self.provider.open_watchlist("movies")
 
-        self.assertEqual(len(preview.cards), 20)
+        self.assertEqual(len(preview.cards), 24)
         self.assertEqual(preview.cards[0].title, "Film 1")
-        self.assertEqual(preview.cards[-1].title, "Film 20")
-        self.assertEqual(len(full.cards), 25)
-        self.assertEqual(full.cards[0].title, "Film 25")
+        self.assertEqual(preview.cards[-2].title, "Film 23")
+        self.assertEqual(preview.cards[-1].media, "show_all")
+        self.assertEqual(len(full.cards), 51)
+        self.assertEqual(full.cards[0].title, "Film 51")
         self.assertEqual(full.cards[-1].title, "Film 1")
+        self.assertNotIn("show_all", {card.media for card in full.cards})
+
+    def test_paired_watchlist_previews_cap_each_section_at_four_rows(self):
+        movies_scope = SnapshotScope("42", "movies", "en-US")
+        shows_scope = SnapshotScope("42", "tv", "en-US")
+        self.store.values[self.store.key(movies_scope)] = snapshot(
+            [result(index) for index in range(1, 52)], movies_scope,
+        )
+        self.store.values[self.store.key(shows_scope)] = snapshot(
+            [result(index, media="tv") for index in range(1, 52)], shows_scope,
+        )
+        self.store.refresh_states = lambda scopes, clock: tuple(
+            self.store.refresh_state(scope, clock()) for scope in scopes
+        )
+
+        rails = tuple(self.provider.read_watchlist_previews())
+
+        self.assertEqual([rail.key for rail in rails], ["watchlist_movies", "watchlist_shows"])
+        self.assertEqual([len(rail.cards) for rail in rails], [24, 24])
+        self.assertEqual([rail.cards[0].title for rail in rails], ["Film 1", "Show 1"])
+        self.assertEqual([rail.cards[-2].title for rail in rails], ["Film 23", "Show 23"])
+        self.assertEqual([rail.cards[-1].media for rail in rails], ["show_all", "show_all"])
+        self.assertEqual([rail.cards[-1].media_id for rail in rails], ["movies", "shows"])
+        self.assertEqual([rail.cards[-1].title for rail in rails], ["zobrazit vše ›", "zobrazit vše ›"])
+        self.assertTrue(all(card.media != "show_all" for rail in rails for card in rail.cards[:-1]))
+        self.assertEqual(
+            self.metadata_reads,
+            [("movie", list(range(1, 24))), ("tv", list(range(1, 24)))],
+        )
+
+        full = tuple(self.provider.open_watchlists())
+        self.assertTrue(all(len(rail.cards) == 51 for rail in full))
+        self.assertTrue(all(card.media != "show_all" for rail in full for card in rail.cards))
+
+    def test_empty_watchlist_preview_does_not_create_a_show_all_action(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        self.store.values[self.store.key(scope)] = snapshot([], scope)
+
+        rail = self.provider.read_watchlist_preview("movies")
+
+        self.assertEqual(rail.cards, ())
+        self.assertEqual(self.metadata_reads, [("movie", [])])
 
     def test_details_and_watched_require_personal_configuration_before_service(self):
         self.runtime.settings["tmdb_access_token"] = ""
@@ -345,7 +400,7 @@ class NetflixProviderTests(ProvidersFixture):
         self.runtime.settings["tmdb_hide_unreleased"] = "true"
         self.runtime.settings["tmdb_sort"] = "2"
         rail = self.provider.read_watchlist_preview("movies")
-        self.assertEqual([card.title for card in rail.cards], ["Zulu", "Alpha"])
+        self.assertEqual([card.title for card in rail.cards], ["Zulu", "Alpha", "zobrazit vše ›"])
 
         tv_scope = SnapshotScope("42", "tv", "en-US")
         self.store.values[self.store.key(tv_scope)] = snapshot([result(2, media="tv")], tv_scope)

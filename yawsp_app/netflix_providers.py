@@ -46,6 +46,7 @@ from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 
 
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
+_WATCHLIST_PREVIEW_MEDIA_LIMIT = 23
 
 
 def _optional_bitrate(value):
@@ -281,6 +282,13 @@ class NetflixProviders:
             values = values[:preview_limit]
         cards, needs_genres = self._cards(category, values)
         self._metadata(category, values)
+        if preview_limit is not None and cards:
+            title = self.runtime.localized(30456)
+            cards += (Card(
+                media="show_all", media_id=category, title=title,
+                original_title=title, year=0, genres=(), rating=0.0,
+                plot="", art={}, action="",
+            ),)
         if warm:
             scope = self._scope(category)
             self.background.submit_watchlist(
@@ -305,7 +313,7 @@ class NetflixProviders:
             category,
             refresh_state.snapshot.results,
             status="cache",
-            preview_limit=20,
+            preview_limit=_WATCHLIST_PREVIEW_MEDIA_LIMIT,
             warm=True,
             generation=refresh_state.generation,
             refresh_due=refresh_state.refresh_due,
@@ -366,7 +374,7 @@ class NetflixProviders:
                     category,
                     refresh_state.snapshot.results,
                     status="cache",
-                    preview_limit=20 if preview else None,
+                    preview_limit=_WATCHLIST_PREVIEW_MEDIA_LIMIT if preview else None,
                     warm=True,
                     generation=refresh_state.generation,
                     refresh_due=refresh_state.refresh_due,
