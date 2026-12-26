@@ -1,4 +1,6 @@
-# Verification — adaptive free playback and Nocturne CTA
+# Historical verification — adaptive free playback and Nocturne CTA in v2.4.1
+
+This report preserves the behavior of released v2.4.1. Its complete-download fallbacks are superseded by [the rejection verification from 2026-12-27](2026-12-27-free-playback-rejection.md) and are not the behavior of the 2.4.2 candidate.
 
 Date: 2026-12-26
 Scope: changes after plan/design commits `60c5258` and `0dc2513`

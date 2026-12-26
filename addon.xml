@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.4.1" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.4.2" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Nocturne 2.4.1 v Kodi spouští free Webshare bez VIP podle naměřené rychlosti, velikosti a desetivteřinové rezervy; ukazuje odhad a procenta a stahuje dál během přehrávání. MKV se stáhne celý; MP4 s moov na konci počká celý soubor a bez moov skončí chybou. Free limity ani Range se neobcházejí. Back, Stop i chyba uklidí vlastněnou cache a obnoví výběr, primární CTA je kompaktní s tmavým klidovým pozadím a Moje filmy i Moje seriály zůstávají oddělené. Zachovává přímou aktivaci filmu či uloženého dotazu, jednořádkové soubory s velikostí, rámeček karet, utility navigaci a Back fokus, tří řádků popisu, mřížku šesti sloupců s posunem 17 pixelů, původní řady, inertní loading, router bez Click → SELECT duplicity, retry, Nastavení a ukončení Nocturne bez replay. Watchlist má created_at.desc, zobrazit vše a vybraný stav; fronta a historie běží mimo GUI. Nativní služba má 32 rezervací a chyby hlásí bezpečný typ příčiny.</news>
+        <news>Nocturne 2.4.2 v Kodi spouští free Webshare bez VIP podle naměřené rychlosti, velikosti a desetivteřinové rezervy, s odhadem a stahováním během přehrávání. Pokud je pro start nutný celý soubor, přehrávač se nespustí: hláška oznámí „Tento soubor nelze s free účtem přehrát“ a cache se uklidí. Ani pozdní moov se nedočítá ani neznámá metadata nevedou k falešnému odhadu. Free limity ani Range se neobcházejí. Primární CTA má tmavé klidové pozadí a Moje filmy i Moje seriály zůstávají oddělené. Zachovává přímou aktivaci filmu či uloženého dotazu, jednořádkové soubory s velikostí, rámeček karet, utility navigaci a Back fokus, tří řádků popisu, mřížku šesti sloupců s posunem 17 pixelů, původní řady, inertní loading, router bez Click → SELECT duplicity, retry, Nastavení a ukončení Nocturne bez replay. Watchlist má created_at.desc, zobrazit vše a vybraný stav; fronta a historie běží mimo GUI. Nativní služba má 32 rezervací a chyby hlásí bezpečný typ příčiny.</news>
     </extension>
 </addon>

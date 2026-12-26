@@ -271,7 +271,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("vlastní sady písma", self.readme)
 
     def test_user_readme_identifies_current_free_release_and_marks_old_candidate_historical(self):
-        self.assertIn("**Rozsah verze 2.4.1:**", self.readme)
+        self.assertIn("**Rozsah verze 2.4.2:**", self.readme)
         self.assertIn("vypočtenou bezpečnou rezervu", self.readme)
         self.assertIn("### Historický lokální kandidát 2.3.3 a archiv", self.readme)
         self.assertIn("Tato historická zdrojová matice před verzí 2.4.0", self.readme)
@@ -284,7 +284,7 @@ class UserReadmeDocumentationTests(unittest.TestCase):
             "V **Nocturne** použije ověřený účet s `vip=0`",
             "bez hlavičky `Range`",
             "úplné `moov` metadata pro časné spuštění",
-            "vyžaduje kompletní stažení",
+            "odmítne free přehrání místo čekání na celý soubor",
             "Free přenos se **nezrychluje** a neobchází limit účtu",
         ):
             self.assertIn(phrase, section)
@@ -356,7 +356,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.4.1")
+        self.assertEqual(addon_version, "2.4.2")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -448,14 +448,14 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.4.1")
+        self.assertEqual(addon.get("version"), "2.4.2")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.4.1", "free Webshare", "bez VIP", "Range", "cache", "moov",
+            "2.4.2", "free Webshare", "bez VIP", "Range", "cache", "moov",
             "rámeček", "utility navigac", "Back fokus", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
             "created_at.desc", "zobrazit vše", "nativní služba", "32",
             "watchlist", "front", "histori", "Kodi", "router", "SELECT",
@@ -504,7 +504,7 @@ class DocumentationContractTests(unittest.TestCase):
             "`Range`, `Cookie` a `WST` se z nich odstraní",
             "Nejde o zrychlení, obcházení čekání",
             "až po úplném top-level `moov`",
-            "čeká kompletní soubor",
+            "žádný complete-download fallback už neexistuje",
             "`release()` je idempotentní",
             "Toto není tvrzení o VIP",
             "kontinuálním AV1",
