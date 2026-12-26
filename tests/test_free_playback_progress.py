@@ -4,7 +4,7 @@ import threading
 import unittest
 from dataclasses import FrozenInstanceError
 
-from yawsp_app.free_playback import FreePlaybackCache
+from yawsp_app.free_playback import FreePlaybackCache, FreePlaybackUnsupported
 from yawsp_app.free_playback_progress import FreePlaybackProgress
 from tests.test_free_playback import (
     BufferWaiter,
@@ -104,45 +104,44 @@ class FreePlaybackProgressTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             snapshots[-1].phase = "changed"
 
-    def test_missing_bitrate_uses_complete_download_fallback(self):
-        payload = media_payload("mkv", 8192)
-        finish = __import__("threading").Event()
-        response = self.response(
-            [payload[:4096], payload[4096:]], declared_length=len(payload), gates={1: finish},
-        )
-        buffer = self.cache().create("mkv", lambda: response)
+    def test_missing_or_invalid_bitrate_rejects_before_requesting_media(self):
+        for bitrate in (None, True, False, 0, -1, "400000", float("nan"), float("inf")):
+            with self.subTest(bitrate=bitrate):
+                calls = []
+                buffer = self.cache().create(
+                    "avi", lambda: calls.append(True), bitrate_bps=bitrate,
+                )
+                self.buffers.append(buffer)
+                buffer.start()
+                waiter = BufferWaiter(buffer).start()
+                self.assertTrue(waiter.done.wait(2))
+                self.assertIsInstance(waiter.error, FreePlaybackUnsupported)
+                self.assertIsNone(waiter.path)
+                self.assertEqual(calls, [])
+                self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
+
+    def test_missing_content_length_rejects_without_filesystem_or_percentage(self):
+        payload = media_payload("avi", 8192)
+        response = self.response([payload[:4096], payload[4096:]])
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=400_000)
         self.buffers.append(buffer)
         snapshots, unused, publish = self.record(buffer)
         buffer.start()
         waiter = BufferWaiter(buffer, progress=publish).start()
 
-        self.assertTrue(response.after_chunk[0].wait(2))
-        self.assertFalse(waiter.done.is_set())
-        self.assertEqual(snapshots[-1].phase, "full_download")
-        self.assertEqual(snapshots[-1].required_bytes, len(payload))
-        self.assertIsNone(snapshots[-1].remaining_seconds)
-
-        finish.set()
         self.assertTrue(waiter.done.wait(2))
-        self.assertIsNone(waiter.error)
-        self.assertEqual(snapshots[-1].phase, "ready")
-
-    def test_missing_content_length_reports_complete_download_fallback(self):
-        payload = media_payload("avi", 8192)
-        finish = threading.Event()
-        response = self.response([payload[:4096], payload[4096:]], gates={1: finish})
-        buffer = self.cache().create("avi", lambda: response)
-        self.buffers.append(buffer)
-        snapshots, unused, publish = self.record(buffer)
-        buffer.start()
-        BufferWaiter(buffer, progress=publish).start()
-
-        self.assertTrue(response.after_chunk[0].wait(2))
-        self.assertEqual(snapshots[-1].phase, "full_download")
-        self.assertIsNone(snapshots[-1].total_bytes)
-        self.assertIsNone(snapshots[-1].required_bytes)
-        self.assertIsNone(snapshots[-1].remaining_seconds)
-        finish.set()
+        self.assertIsInstance(waiter.error, FreePlaybackUnsupported)
+        self.assertIsNone(waiter.path)
+        self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
+        self.assertFalse(response.requested_chunk_sizes)
+        self.assertEqual([snapshot.phase for snapshot in snapshots], ["measuring"])
+        for snapshot in snapshots:
+            self.assertIsNone(snapshot.total_bytes)
+            self.assertIsNone(snapshot.required_bytes)
+            self.assertIsNone(snapshot.remaining_seconds)
+        buffer.release()
+        self.assertTrue(buffer._cleanup_done.wait(2))
+        self.assertFalse(os.path.exists(os.path.dirname(os.path.dirname(buffer.path))))
 
     def test_zero_or_stalled_rate_never_produces_a_deadline(self):
         finish = __import__("threading").Event()
@@ -164,7 +163,7 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertIsNone(measuring[-1].remaining_seconds)
         finish.set()
 
-    def test_sparse_download_uses_actual_window_span_after_a_long_gap(self):
+    def test_sparse_download_rejects_when_reserve_reaches_the_whole_file(self):
         payload = media_payload("avi", 4_000_000)
         finish = __import__("threading").Event()
         response = self.response(
@@ -175,13 +174,16 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.buffers.append(buffer)
         snapshots, unused, publish = self.record(buffer)
         buffer.start()
-        BufferWaiter(buffer, progress=publish).start()
+        waiter = BufferWaiter(buffer, progress=publish).start()
 
-        self.assertTrue(response.after_chunk[1].wait(2))
-        self.assertEqual(snapshots[-1].phase, "full_download")
-        self.assertEqual(snapshots[-1].required_bytes, 4_000_000)
-        self.assertIsNone(snapshots[-1].remaining_seconds)
-        finish.set()
+        self.assertTrue(waiter.done.wait(2))
+        self.assertIsInstance(waiter.error, FreePlaybackUnsupported)
+        self.assertIsNone(waiter.path)
+        self.assertFalse(finish.is_set())
+        self.assertTrue(all(snapshot.phase != "ready" for snapshot in snapshots))
+        buffer.release()
+        self.assertTrue(buffer._cleanup_done.wait(2))
+        self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
 
     def test_recent_slow_window_conservatively_lengthens_the_estimate(self):
         payload = media_payload("avi", 2_000_000)

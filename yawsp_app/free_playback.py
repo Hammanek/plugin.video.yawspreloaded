@@ -34,6 +34,10 @@ class FreePlaybackError(RuntimeError):
     """A local playback buffer could not provide validated media."""
 
 
+class FreePlaybackUnsupported(FreePlaybackError):
+    """Free playback cannot safely start before the entire file is downloaded."""
+
+
 class FreePlaybackCancelled(FreePlaybackError):
     """The playback preparation was cancelled or released."""
 
@@ -310,30 +314,21 @@ class FreePlaybackBuffer:
 
         self._required_bytes = None
         self._remaining_seconds = None
-        self._progress_phase = "measuring" if total is not None else "full_download"
-        if total is not None and not self._media_bitrate_is_valid():
-            self._required_bytes = total
-            self._progress_phase = "full_download"
-        elif total is not None and download_bps is not None:
+        self._progress_phase = "measuring"
+        if total is not None and download_bps is not None:
             required = required_media_bytes(total, self._bitrate_bps, download_bps)
-            if required is None:
-                self._required_bytes = total
-                self._progress_phase = "full_download"
-            else:
-                if self._media_type == "mkv":
-                    required = total
-                if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
-                    required = total
-                self._required_bytes = required
-                if required >= total:
-                    self._progress_phase = "full_download"
-                else:
-                    self._remaining_seconds = remaining_media_seconds(
-                        required, self._durable_bytes, download_bps
-                    )
-                    self._progress_phase = (
-                        "estimated" if self._remaining_seconds is not None else "full_download"
-                    )
+            if required is None or required >= total or self._media_type == "mkv":
+                raise FreePlaybackUnsupported(
+                    "Free playback requires the complete media file"
+                )
+            if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
+                raise FreePlaybackUnsupported("MP4 metadata is not available in the prefix")
+            self._required_bytes = required
+            self._remaining_seconds = remaining_media_seconds(
+                required, self._durable_bytes, download_bps
+            )
+            if self._remaining_seconds is not None:
+                self._progress_phase = "estimated"
         if ready:
             self._progress_phase = "ready"
             if self._required_bytes is None:
@@ -539,7 +534,9 @@ class FreePlaybackBuffer:
         if self._media_type in ("mkv", "avi") and durable_bytes < _EARLY_PREFIX_BYTES:
             raise FreePlaybackError("Recognized media prefix is incomplete")
         if self._media_type == "mp4" and not tracker.complete:
-            raise FreePlaybackError("MP4 metadata is incomplete")
+            raise FreePlaybackUnsupported("MP4 metadata is not available in the prefix")
+        if self._media_type == "mkv":
+            raise FreePlaybackUnsupported("Free playback requires the complete media file")
 
     def _create_owned_directory(self):
         os.makedirs(self._directory, exist_ok=False)
@@ -563,6 +560,8 @@ class FreePlaybackBuffer:
         error = None
         try:
             self._raise_if_released()
+            if not self._media_bitrate_is_valid():
+                raise FreePlaybackUnsupported("Free playback requires valid media bitrate metadata")
             response = self._response_factory()
             with self._condition:
                 self._response = response
@@ -573,6 +572,8 @@ class FreePlaybackBuffer:
                 self._total_bytes = declared_length
             self._emit_progress(force=True)
             self._raise_if_released()
+            if declared_length is None:
+                raise FreePlaybackUnsupported("Free playback requires a known media size")
 
             # No filesystem effects occur until HTTP status and length validation pass.
             self._create_owned_directory()

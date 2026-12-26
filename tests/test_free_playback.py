@@ -10,6 +10,7 @@ from yawsp_app.free_playback import (
     FreePlaybackCache,
     FreePlaybackCancelled,
     FreePlaybackError,
+    FreePlaybackUnsupported,
 )
 
 
@@ -254,7 +255,7 @@ class FreePlaybackTests(unittest.TestCase):
             return response
 
         cache = self.make_cache()
-        buffer = cache.create(" .MP4 ", response_factory)
+        buffer = cache.create(" .MP4 ", response_factory, bitrate_bps=0.8)
         self.buffers.append(buffer)
 
         self.assertIs(buffer.start(), buffer)
@@ -294,7 +295,7 @@ class FreePlaybackTests(unittest.TestCase):
         self.assertFalse(second_chunk.is_set())
         self.assertFalse(buffer.cleanup_complete)
 
-    def test_mp4_without_moov_waits_for_declared_completion_then_fails(self):
+    def test_mp4_without_early_moov_is_rejected_without_declared_completion(self):
         finish = threading.Event()
         cutoff = len(MP4_WITHOUT_MOOV) - 4
         response = ChunkedResponse(
@@ -304,44 +305,27 @@ class FreePlaybackTests(unittest.TestCase):
         )
         buffer = self.make_buffer(response, "mp4")
         buffer.start()
-        waiter = BufferWaiter(buffer).start()
-
-        self.assertTrue(response.after_chunk[0].wait(2))
-        self.assertFalse(waiter.done.is_set())
-        finish.set()
-        self.assertTrue(waiter.done.wait(2))
-        self.assertIsNone(waiter.path)
-        self.assertIsInstance(waiter.error, FreePlaybackError)
+        self.wait_error(buffer, FreePlaybackUnsupported)
+        self.assertFalse(finish.is_set(), "Rejection must not require the remaining media")
         buffer.release()
         self.wait_cleanup(buffer)
-        self.assertFalse(os.path.exists(buffer.path))
+        self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
 
-    def test_mkv_waits_for_complete_download_while_avi_uses_prefix_readiness(self):
-        for media_type in ("mkv", "avi"):
-            with self.subTest(media_type=media_type):
-                payload = media_payload(media_type)
-                second_chunk = threading.Event()
-                threshold_chunk = threading.Event()
-                response = ChunkedResponse(
-                    [payload[:100], payload[100:4096], payload[4096:]],
-                    declared_length=len(payload),
-                    gates={1: second_chunk, 2: threshold_chunk},
-                )
-                buffer = self.make_buffer(response, media_type)
-                buffer.start()
-                waiter = BufferWaiter(buffer).start()
-
-                self.assertTrue(response.after_chunk[0].wait(2))
-                self.assertFalse(waiter.done.is_set())
-                second_chunk.set()
-                if media_type == "mkv":
-                    self.assertTrue(response.after_chunk[1].wait(2))
-                    self.assertFalse(waiter.done.is_set(), "Unproven MKV must not start progressively")
-                    threshold_chunk.set()
-                self.assertTrue(waiter.done.wait(2))
-                self.assertIsNone(waiter.error)
-                with open(waiter.path, "rb") as downloaded:
-                    self.assertEqual(len(downloaded.read()), 4096 if media_type == "avi" else len(payload))
+    def test_mkv_is_rejected_before_downloading_the_remaining_media(self):
+        payload = media_payload("mkv", 24000)
+        remaining = threading.Event()
+        response = ChunkedResponse(
+            [payload[:4096], payload[4096:]],
+            declared_length=len(payload),
+            gates={1: remaining},
+        )
+        buffer = self.make_buffer(response, "mkv")
+        buffer.start()
+        self.wait_error(buffer, FreePlaybackUnsupported)
+        self.assertFalse(remaining.is_set())
+        buffer.release()
+        self.wait_cleanup(buffer)
+        self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
 
     def test_html_success_response_is_rejected_before_player_handoff(self):
         payload = b"<!DOCTYPE html><html><body>UNKNOWN</body></html>"
@@ -563,7 +547,7 @@ class FreePlaybackTests(unittest.TestCase):
             finish_factory.wait()
             return response
 
-        buffer = cache.create("mkv", response_factory)
+        buffer = cache.create("mkv", response_factory, bitrate_bps=0.8)
         self.buffers.append(buffer)
         self.unblockers.append(finish_factory.set)
         buffer.start()
@@ -628,7 +612,7 @@ class FreePlaybackTests(unittest.TestCase):
             "yawsp_app.free_playback.uuid.uuid4",
             return_value=uuid.UUID(identifier),
         ):
-            buffer = cache.create("mp4", lambda: response)
+            buffer = cache.create("mp4", lambda: response, bitrate_bps=0.8)
         self.buffers.append(buffer)
 
         buffer.start()
@@ -768,7 +752,7 @@ class FreePlaybackTests(unittest.TestCase):
                     finish_factory.wait()
                     return response
 
-                buffer = cache.create("mp4", response_factory)
+                buffer = cache.create("mp4", response_factory, bitrate_bps=0.8)
                 self.buffers.append(buffer)
                 self.unblockers.append(finish_factory.set)
                 buffer.start()
@@ -938,7 +922,7 @@ class FreePlaybackTests(unittest.TestCase):
                     def factory():
                         raise RuntimeError(SECRET_URL)
 
-                    buffer = cache.create("mkv", factory)
+                    buffer = cache.create("avi", factory, bitrate_bps=0.8)
                     self.buffers.append(buffer)
                 else:
                     response = ChunkedResponse(
