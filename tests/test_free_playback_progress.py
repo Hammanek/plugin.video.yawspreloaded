@@ -229,18 +229,12 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertAlmostEqual(snapshots[-1].remaining_seconds, 7.5)
         finish.set()
     def test_blocked_initial_callback_cannot_publish_behind_newer_progress(self):
-        payload = media_payload("avi", 8192)
-        first_chunk = threading.Event()
-        finish = threading.Event()
-        response = self.response(
-            [payload[:4096], payload[4096:]], declared_length=len(payload),
-            gates={0: first_chunk, 1: finish},
-        )
-        buffer = self.cache().create("avi", lambda: response, bitrate_bps=800_000)
+        buffer = self.cache().create("avi", lambda: None, bitrate_bps=800_000)
         self.buffers.append(buffer)
         initial_entered = threading.Event()
         release_initial = threading.Event()
         newer_entered = threading.Event()
+        self.addCleanup(release_initial.set)
         phases = []
 
         def publish(snapshot):
@@ -251,22 +245,29 @@ class FreePlaybackProgressTests(unittest.TestCase):
                 newer_entered.set()
             phases.append(snapshot.phase)
 
-        buffer.start()
-        waiter = BufferWaiter(buffer, progress=publish).start()
-        self.assertTrue(initial_entered.wait(2))
-        first_chunk.set()
         with buffer._condition:
-            for unused in range(40):
-                if buffer._durable_bytes >= 4096:
-                    break
-                buffer._condition.wait(0.05)
-            self.assertEqual(buffer._durable_bytes, 4096)
-        # A callback that never yields would also prevent newer progress.
-        newer_entered.wait(0.1)
+            buffer._progress_callback = publish
+        older = threading.Thread(target=lambda: buffer._emit_progress(force=True))
+        older.start()
+        self.assertTrue(initial_entered.wait(2))
+
+        # A valid later snapshot becomes available while the initial callback is blocked.
+        with buffer._condition:
+            buffer._state = "ready"
+            buffer._durable_bytes = 4096
+            buffer._total_bytes = 8192
+            buffer._required_bytes = 819
+            buffer._remaining_seconds = 0.0
+            buffer._progress_phase = "ready"
+        newer = threading.Thread(target=lambda: buffer._emit_progress(force=True))
+        newer.start()
+        self.assertFalse(newer_entered.wait(0.1), "Newer callback overtook blocked initial callback")
+
         release_initial.set()
-        finish.set()
-        self.assertTrue(waiter.done.wait(2))
-        self.assertIsNone(waiter.error)
+        older.join(2)
+        newer.join(2)
+        self.assertFalse(older.is_alive())
+        self.assertFalse(newer.is_alive())
         self.assertEqual(phases, ["measuring", "ready"])
 
 
