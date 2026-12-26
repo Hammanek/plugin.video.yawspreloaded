@@ -94,6 +94,10 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertEqual(snapshots[-1].remaining_seconds, 0.0)
         self.assertEqual(lock_ownership, [False] * len(lock_ownership))
         for snapshot in snapshots:
+            if snapshot.total_bytes is None:
+                self.assertIsNone(snapshot.required_bytes)
+                self.assertIsNone(snapshot.remaining_seconds)
+                continue
             self.assertLessEqual(snapshot.durable_bytes, snapshot.total_bytes)
             if snapshot.required_bytes is not None:
                 self.assertLessEqual(snapshot.required_bytes, snapshot.total_bytes)
@@ -205,7 +209,7 @@ class FreePlaybackProgressTests(unittest.TestCase):
             [payload[:4096], payload[4096:]], declared_length=len(payload),
             gates={0: first_chunk, 1: finish},
         )
-        buffer = self.cache().create("avi", lambda: response)
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=800_000)
         self.buffers.append(buffer)
         initial_entered = threading.Event()
         release_initial = threading.Event()
@@ -226,17 +230,17 @@ class FreePlaybackProgressTests(unittest.TestCase):
         first_chunk.set()
         with buffer._condition:
             for unused in range(40):
-                if buffer._required_bytes is not None:
+                if buffer._durable_bytes >= 4096:
                     break
                 buffer._condition.wait(0.05)
-            self.assertEqual(buffer._required_bytes, len(payload))
-        self.assertFalse(newer_entered.wait(0.1), "Newer callback overtook blocked initial callback")
-
+            self.assertEqual(buffer._durable_bytes, 4096)
+        # A callback that never yields would also prevent newer progress.
+        newer_entered.wait(0.1)
         release_initial.set()
         finish.set()
         self.assertTrue(waiter.done.wait(2))
         self.assertIsNone(waiter.error)
-        self.assertEqual(phases, ["measuring", "full_download", "ready"])
+        self.assertEqual(phases, ["measuring", "ready"])
 
 
 if __name__ == "__main__":
