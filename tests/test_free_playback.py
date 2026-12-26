@@ -231,7 +231,7 @@ class FreePlaybackTests(unittest.TestCase):
 
     def test_http_status_is_validated_before_any_filesystem_effect(self):
         response = ChunkedResponse([b"forbidden"], status_code=403)
-        buffer = self.make_buffer(response)
+        buffer = self.make_buffer(response, "avi")
 
         buffer.start()
         error = self.wait_error(buffer)
@@ -311,18 +311,15 @@ class FreePlaybackTests(unittest.TestCase):
         self.wait_cleanup(buffer)
         self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
 
-    def test_mkv_is_rejected_before_downloading_the_remaining_media(self):
-        payload = media_payload("mkv", 24000)
-        remaining = threading.Event()
-        response = ChunkedResponse(
-            [payload[:4096], payload[4096:]],
-            declared_length=len(payload),
-            gates={1: remaining},
+    def test_mkv_is_rejected_before_requesting_media(self):
+        factory_calls = []
+        buffer = self.make_cache().create(
+            "mkv", lambda: factory_calls.append(True), bitrate_bps=800_000,
         )
-        buffer = self.make_buffer(response, "mkv")
+        self.buffers.append(buffer)
         buffer.start()
         self.wait_error(buffer, FreePlaybackUnsupported)
-        self.assertFalse(remaining.is_set())
+        self.assertEqual(factory_calls, [])
         buffer.release()
         self.wait_cleanup(buffer)
         self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
@@ -359,13 +356,13 @@ class FreePlaybackTests(unittest.TestCase):
 
     def test_declared_length_mismatch_and_early_eof_never_become_ready(self):
         cases = (
-            (MKV_PREFIX + b"short", 4096),
-            (MKV_PREFIX + b"overlong", 4),
+            (AVI_PREFIX + b"short", 4096),
+            (AVI_PREFIX + b"overlong", 4),
         )
         for payload, declared_length in cases:
             with self.subTest(declared_length=declared_length):
                 response = ChunkedResponse([payload], declared_length=declared_length)
-                buffer = self.make_buffer(response, "mkv")
+                buffer = self.make_buffer(response, "avi")
                 buffer.start()
                 self.wait_error(buffer)
                 buffer.release()
@@ -374,12 +371,12 @@ class FreePlaybackTests(unittest.TestCase):
     def test_readiness_waiter_wakes_on_late_producer_error(self):
         fail = threading.Event()
         response = ChunkedResponse(
-            [MKV_PREFIX],
+            [AVI_PREFIX],
             declared_length=8192,
             gates={0: fail},
             stream_error=RuntimeError("stream failed: " + SECRET_URL),
         )
-        buffer = self.make_buffer(response, "mkv")
+        buffer = self.make_buffer(response, "avi")
         buffer.start()
         waiter = BufferWaiter(buffer).start()
         self.assertTrue(response.entered.wait(2))
@@ -547,7 +544,7 @@ class FreePlaybackTests(unittest.TestCase):
             finish_factory.wait()
             return response
 
-        buffer = cache.create("mkv", response_factory, bitrate_bps=0.8)
+        buffer = cache.create("avi", response_factory, bitrate_bps=0.8)
         self.buffers.append(buffer)
         self.unblockers.append(finish_factory.set)
         buffer.start()

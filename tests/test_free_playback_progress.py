@@ -63,10 +63,11 @@ class FreePlaybackProgressTests(unittest.TestCase):
 
     def test_adaptive_readiness_uses_measured_deficit_and_estimate(self):
         payload = media_payload("avi", 2_000_000)
+        measured = __import__("threading").Event()
         tail = __import__("threading").Event()
         chunks = (payload[:4096], payload[4096:500_000], payload[500_000:900_000], payload[900_000:])
         response = self.response(
-            list(chunks), declared_length=len(payload), gates={3: tail},
+            list(chunks), declared_length=len(payload), gates={2: measured, 3: tail},
             advances={1: 12.5, 2: 10.0},
         )
         buffer = self.cache().create("avi", lambda: response, bitrate_bps=400_000)
@@ -86,6 +87,7 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertEqual(latest.required_bytes, 913_108)
         self.assertAlmostEqual(latest.remaining_seconds, 10.41300332322385)
 
+        measured.set()
         self.assertTrue(response.after_chunk[2].wait(2))
         self.assertTrue(waiter.done.wait(2))
         self.assertIsNone(waiter.error)
@@ -184,6 +186,29 @@ class FreePlaybackProgressTests(unittest.TestCase):
         buffer.release()
         self.assertTrue(buffer._cleanup_done.wait(2))
         self.assertFalse(os.path.exists(os.path.dirname(buffer.path)))
+
+    def test_slowdown_after_valid_handoff_keeps_downloading_under_the_lease(self):
+        payload = media_payload("avi", 2_000_000)
+        finish = threading.Event()
+        response = self.response(
+            [payload[:500_000], payload[500_000:600_000], payload[600_000:]],
+            declared_length=len(payload), advances={0: 1.0, 1: 60.0}, gates={2: finish},
+        )
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=400_000)
+        self.buffers.append(buffer)
+        buffer.start()
+        waiter = BufferWaiter(buffer).start()
+
+        self.assertTrue(waiter.done.wait(2))
+        self.assertIsNone(waiter.error)
+        self.assertTrue(response.after_chunk[1].wait(2))
+        with buffer._condition:
+            self.assertEqual(buffer._state, "ready")
+        self.assertEqual(os.path.getsize(waiter.path), 600_000)
+        finish.set()
+        buffer.release()
+        self.assertTrue(buffer._cleanup_done.wait(2))
+        self.assertFalse(os.path.exists(waiter.path))
 
     def test_recent_slow_window_conservatively_lengthens_the_estimate(self):
         payload = media_payload("avi", 2_000_000)

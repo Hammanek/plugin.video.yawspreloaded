@@ -318,17 +318,19 @@ class FreePlaybackBuffer:
         if total is not None and download_bps is not None:
             required = required_media_bytes(total, self._bitrate_bps, download_bps)
             if required is None or required >= total or self._media_type == "mkv":
-                raise FreePlaybackUnsupported(
-                    "Free playback requires the complete media file"
+                if self._state == "producing":
+                    raise FreePlaybackUnsupported(
+                        "Free playback requires the complete media file"
+                    )
+            else:
+                if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
+                    raise FreePlaybackUnsupported("MP4 metadata is not available in the prefix")
+                self._required_bytes = required
+                self._remaining_seconds = remaining_media_seconds(
+                    required, self._durable_bytes, download_bps
                 )
-            if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
-                raise FreePlaybackUnsupported("MP4 metadata is not available in the prefix")
-            self._required_bytes = required
-            self._remaining_seconds = remaining_media_seconds(
-                required, self._durable_bytes, download_bps
-            )
-            if self._remaining_seconds is not None:
-                self._progress_phase = "estimated"
+                if self._remaining_seconds is not None:
+                    self._progress_phase = "estimated"
         if ready:
             self._progress_phase = "ready"
             if self._required_bytes is None:
@@ -560,8 +562,8 @@ class FreePlaybackBuffer:
         error = None
         try:
             self._raise_if_released()
-            if not self._media_bitrate_is_valid():
-                raise FreePlaybackUnsupported("Free playback requires valid media bitrate metadata")
+            if not self._media_bitrate_is_valid() or self._media_type == "mkv":
+                raise FreePlaybackUnsupported("Free playback requires supported media and valid bitrate metadata")
             response = self._response_factory()
             with self._condition:
                 self._response = response

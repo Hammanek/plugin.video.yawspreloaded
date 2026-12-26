@@ -561,6 +561,10 @@ msgctxt "#30488"
 msgid "Preparing playback · estimated start in {0} · {1}%"
 msgstr ""
 
+msgctxt "#30489"
+msgid "Preparing playback · measuring download speed…"
+msgstr ""
+
 msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr ""

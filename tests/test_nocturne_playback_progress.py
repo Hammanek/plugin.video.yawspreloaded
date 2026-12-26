@@ -14,6 +14,7 @@ def progress(phase="estimated", durable=500_000, total=2_000_000, required=900_0
 LABELS = {
     30487: "Preparing playback · measuring download speed… · {0}%",
     30488: "Preparing playback · estimated start in {0} · {1}%",
+    30489: "Preparing playback · measuring download speed…",
 }
 
 
@@ -89,13 +90,13 @@ class PlaybackPreparationFormattingTests(unittest.TestCase):
             "Preparing playback · estimated start in 1:01:01 · 25%",
         )
 
-    def test_unknown_length_fallback_does_not_fabricate_percentage(self):
+    def test_unknown_length_measurement_does_not_fabricate_percentage(self):
         self.assertEqual(
             format_playback_preparation(
-                progress(phase="full_download", durable=4096, total=None, required=None, remaining=None),
+                progress(durable=4096, total=None, required=None, remaining=None),
                 self.localize,
             ),
-            "Preparing playback · measuring download speed… · 0%",
+            "Preparing playback · measuring download speed…",
         )
 
     def test_ready_is_not_a_preparation_message(self):

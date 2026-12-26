@@ -13,7 +13,7 @@ This report supersedes the complete-download behavior in the preserved [v2.4.1 r
 - The provider maps only this typed error to `unsupported_free_playback`, then the GUI lane shows localized `30490`: **„Tento soubor nelze s free účtem přehrát“**. Other playback failures retain their previous behavior. VIP/direct playback was not changed.
 - The obsolete `full_download` formatter and Czech, Slovak and English preparation texts were removed. There is no fallback-derived percentage.
 - Hosted CI failures from runs [52005228119](https://github.com/Hammanek/plugin.video.yawspreloaded/actions/runs/52005228119) and [52005227527](https://github.com/Hammanek/plugin.video.yawspreloaded/actions/runs/52005227527) were divided from product behavior: initial `total=None` is valid while measuring, and the deliberately blocked initial callback is released before waiting for newer progress. A valid callback stream may legitimately advance `measuring → ready` when the callback was blocked until actual readiness; the fixture does not require an artificial intermediate phase.
-- Tests first failed for the missing typed exception, generic provider/GUI outcome, obsolete preparation text and release documentation, then passed after implementation. Full discovery before release-document preparation ran **1438 tests — OK (skipped=4)** in 101.329 s. The named producer/download module run passed **76 tests — OK (skipped=1)** and the provider/window/resource lifecycle run passed **596 tests — OK**. These are local Python 3.12 results, not yet hosted-matrix evidence.
+- Tests first failed for the missing typed exception, generic provider/GUI outcome, obsolete preparation text and release documentation, then passed after implementation. Full discovery after review fixes ran **1439 tests — OK (skipped=4)** in 108.016 s via a subprocess whose actual Python exit code was checked. The selected post-review suite passed **280 tests — OK (skipped=1)**. These are local Python 3.12 results, not yet hosted-matrix evidence.
 
 ## Deployment identity and initial discarded observation
 
@@ -39,6 +39,18 @@ The previously saved `sample` search was visually opened, avoiding ambiguous row
 - During actual playback, the same file grew **2,359,296 → 2,883,584 → 3,145,728 → 3,670,016 → 3,932,160 → 4,194,304 → 4,456,448 → 4,718,592 bytes**. It reached **6,815,744 bytes** before the deliberate Stop.
 - `avi-fullscreen-osd.png` and `avi-fullscreen-later.png` show distinct real decoded frames and native OSD at **00:07** and **00:11**. This is visual/native-player evidence, not only a hidden progress label or log message.
 - `avi-stopped.png` shows the original `Sample.avi` row and visible viewport restored. After Stop plus three seconds, the correct cache contained no files.
+
+## Independent review and final deployment
+
+A fresh read-only reviewer found three important edge cases. Each received a RED→GREEN regression: a later slowdown no longer rejects a producer after valid readiness, MKV fails with zero response-factory calls and zero owned filesystem creation, and an unknown total displays a separate percent-less `30489` measuring message rather than fabricated `0%`. A late malformed `Content-Length` intentionally stays a generic transport-metadata error, not a claim that the media itself is unsupported.
+
+An additional stress reproduction found that the adaptive fixture could observe the next chunk before its main-thread estimate assertion. The fixture now gates that chunk deterministically. The two formerly hosted-failing progress fixtures then completed **100 repetitions × 2 = 200 tests OK** in 29.687 s. This is local synchronization evidence, not a claim that GitHub-hosted matrix jobs have already run.
+
+After these fixes, a second separate pre-review backup was retained, only the new runtime/localization bytes were deployed and Kodi was freshly restarted to its home screen. All seven changed runtime files again compared `candidate_match=True`.
+
+- The final supported AVI run opened native playback at **1,835,008 bytes**, below the declared source size; buffer grew through 2,621,440 → 5,242,880 bytes to **7,340,032 bytes before Stop**. The fullscreen OSD screenshots again showed real decoded video progressing; Stop restored `Sample.avi` and left zero owned cache files.
+- The final MKV run now avoided even creating the initial zero-byte media file: all ten one-second samples contained no files, zero `VideoPlayer::OpenFile` was logged and no remaining bytes appeared. That directly verifies rejection before the response factory rather than merely limiting a subsequent chunk.
+- Continuous slowdown after an already accepted handoff was reproduced deterministically by the new unit fixture, not by throttling the user's live account.
 
 ## Bounds and publication status
 

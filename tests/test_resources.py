@@ -151,6 +151,7 @@ NOCTURNE_STRINGS += (
     (30486, "My TV shows", "Moje seriály", "Moje seriály"),
     (30487, "Preparing playback · measuring download speed… · {0}%", "Příprava přehrávání · měřím rychlost stahování… · {0} %", "Príprava prehrávania · meriam rýchlosť sťahovania… · {0} %"),
     (30488, "Preparing playback · estimated start in {0} · {1}%", "Příprava přehrávání · odhad spuštění za {0} · {1} %", "Príprava prehrávania · odhad spustenia za {0} · {1} %"),
+    (30489, "Preparing playback · measuring download speed…", "Příprava přehrávání · měřím rychlost stahování…", "Príprava prehrávania · meriam rýchlosť sťahovania…"),
     (30490, "This file cannot be played with a free account", "Tento soubor nelze s free účtem přehrát", "Tento súbor nemožno prehrať s free účtom"),
 )
 NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}

@@ -91,6 +91,8 @@ def format_playback_preparation(snapshot, localize):
     phase = snapshot.phase
     if phase == "ready":
         return ""
+    if snapshot.total_bytes is None:
+        return localize(30489)
     percent = _percent(snapshot)
     if phase == "estimated":
         remaining = _duration(snapshot.remaining_seconds)

@@ -561,6 +561,10 @@ msgctxt "#30488"
 msgid "Preparing playback · estimated start in {0} · {1}%"
 msgstr "Příprava přehrávání · odhad spuštění za {0} · {1} %"
 
+msgctxt "#30489"
+msgid "Preparing playback · measuring download speed…"
+msgstr "Příprava přehrávání · měřím rychlost stahování…"
+
 msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr "Tento soubor nelze s free účtem přehrát"
