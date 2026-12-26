@@ -565,3 +565,7 @@ msgctxt "#30489"
 msgid "Preparing playback · full download needed before start · {0}%"
 msgstr ""
 
+msgctxt "#30490"
+msgid "Preparing playback · downloading complete file before start"
+msgstr ""
+

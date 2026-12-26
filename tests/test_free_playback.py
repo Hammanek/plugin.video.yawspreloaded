@@ -245,7 +245,7 @@ class FreePlaybackTests(unittest.TestCase):
 
     def test_factory_takes_no_request_arguments_and_handoff_is_owned_local_file(self):
         response = ChunkedResponse(
-            [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+            [EARLY_MP4], declared_length=len(EARLY_MP4)
         )
         calls = []
 
@@ -268,7 +268,7 @@ class FreePlaybackTests(unittest.TestCase):
         identifier = os.path.basename(os.path.dirname(waiter.path))
         self.assertEqual(uuid.UUID(identifier).hex, identifier)
         with open(waiter.path, "rb") as downloaded:
-            self.assertEqual(downloaded.read(), MP4_WITHOUT_MOOV)
+            self.assertEqual(downloaded.read(), EARLY_MP4)
         self.assertEqual(response.requested_chunk_sizes, [256 * 1024])
         self.assertEqual(response.close_calls, 1)
         self.assertEqual(response.session.close_calls, 1)
@@ -294,7 +294,7 @@ class FreePlaybackTests(unittest.TestCase):
         self.assertFalse(second_chunk.is_set())
         self.assertFalse(buffer.cleanup_complete)
 
-    def test_mp4_without_moov_waits_for_declared_completion(self):
+    def test_mp4_without_moov_waits_for_declared_completion_then_fails(self):
         finish = threading.Event()
         cutoff = len(MP4_WITHOUT_MOOV) - 4
         response = ChunkedResponse(
@@ -310,11 +310,13 @@ class FreePlaybackTests(unittest.TestCase):
         self.assertFalse(waiter.done.is_set())
         finish.set()
         self.assertTrue(waiter.done.wait(2))
-        self.assertIsNone(waiter.error)
-        with open(waiter.path, "rb") as downloaded:
-            self.assertEqual(downloaded.read(), MP4_WITHOUT_MOOV)
+        self.assertIsNone(waiter.path)
+        self.assertIsInstance(waiter.error, FreePlaybackError)
+        buffer.release()
+        self.wait_cleanup(buffer)
+        self.assertFalse(os.path.exists(buffer.path))
 
-    def test_mkv_and_avi_wait_for_recognized_header_and_4096_durable_bytes(self):
+    def test_mkv_waits_for_complete_download_while_avi_uses_prefix_readiness(self):
         for media_type in ("mkv", "avi"):
             with self.subTest(media_type=media_type):
                 payload = media_payload(media_type)
@@ -332,11 +334,14 @@ class FreePlaybackTests(unittest.TestCase):
                 self.assertTrue(response.after_chunk[0].wait(2))
                 self.assertFalse(waiter.done.is_set())
                 second_chunk.set()
+                if media_type == "mkv":
+                    self.assertTrue(response.after_chunk[1].wait(2))
+                    self.assertFalse(waiter.done.is_set(), "Unproven MKV must not start progressively")
+                    threshold_chunk.set()
                 self.assertTrue(waiter.done.wait(2))
                 self.assertIsNone(waiter.error)
-                self.assertFalse(threshold_chunk.is_set())
                 with open(waiter.path, "rb") as downloaded:
-                    self.assertEqual(len(downloaded.read()), 4096)
+                    self.assertEqual(len(downloaded.read()), 4096 if media_type == "avi" else len(payload))
 
     def test_html_success_response_is_rejected_before_player_handoff(self):
         payload = b"<!DOCTYPE html><html><body>UNKNOWN</body></html>"
@@ -501,7 +506,7 @@ class FreePlaybackTests(unittest.TestCase):
 
     def test_release_preserves_directory_when_generated_marker_is_missing(self):
         response = ChunkedResponse(
-            [MP4_WITHOUT_MOOV], declared_length=len(MP4_WITHOUT_MOOV)
+            [EARLY_MP4], declared_length=len(EARLY_MP4)
         )
         buffer = self.make_buffer(response, "mp4")
         buffer.start()

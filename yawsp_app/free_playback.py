@@ -211,6 +211,7 @@ class FreePlaybackBuffer:
         self._remaining_seconds = None
         self._progress_phase = "measuring"
         self._progress_callback = None
+        self._progress_delivery_lock = threading.Lock()
         self._last_progress = None
         self._last_progress_seconds = None
         self._download_started = None
@@ -294,7 +295,8 @@ class FreePlaybackBuffer:
         first_seconds, first_bytes = self._download_samples[0]
         if first_seconds > cutoff:
             return total_rate
-        recent_rate = (self._durable_bytes - first_bytes) / _RATE_WINDOW_SECONDS
+        recent_elapsed = max(_RATE_WINDOW_SECONDS, now - first_seconds)
+        recent_rate = (self._durable_bytes - first_bytes) / recent_elapsed
         if not math.isfinite(recent_rate) or recent_rate <= 0:
             return total_rate
         return min(total_rate, recent_rate)
@@ -308,7 +310,7 @@ class FreePlaybackBuffer:
 
         self._required_bytes = None
         self._remaining_seconds = None
-        self._progress_phase = "measuring"
+        self._progress_phase = "measuring" if total is not None else "full_download"
         if total is not None and not self._media_bitrate_is_valid():
             self._required_bytes = total
             self._progress_phase = "full_download"
@@ -318,6 +320,8 @@ class FreePlaybackBuffer:
                 self._required_bytes = total
                 self._progress_phase = "full_download"
             else:
+                if self._media_type == "mkv":
+                    required = total
                 if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
                     required = total
                 self._required_bytes = required
@@ -338,30 +342,31 @@ class FreePlaybackBuffer:
         self._condition.notify_all()
 
     def _emit_progress(self, force=False):
-        with self._condition:
-            callback = self._progress_callback
-            if callback is None:
-                return
-            snapshot = FreePlaybackProgress(
-                self._progress_phase,
-                self._durable_bytes,
-                self._total_bytes,
-                self._required_bytes,
-                self._remaining_seconds,
-            )
-            now = self._cache._monotonic()
-            phase_changed = self._last_progress is None or snapshot.phase != self._last_progress.phase
-            interval_elapsed = (
-                self._last_progress_seconds is None
-                or now - self._last_progress_seconds >= _PROGRESS_CHECK_SECONDS
-            )
-            if snapshot == self._last_progress or not (
-                force or phase_changed or interval_elapsed
-            ):
-                return
-            self._last_progress = snapshot
-            self._last_progress_seconds = now
-        callback(snapshot)
+        with self._progress_delivery_lock:
+            with self._condition:
+                callback = self._progress_callback
+                if callback is None:
+                    return
+                snapshot = FreePlaybackProgress(
+                    self._progress_phase,
+                    self._durable_bytes,
+                    self._total_bytes,
+                    self._required_bytes,
+                    self._remaining_seconds,
+                )
+                now = self._cache._monotonic()
+                phase_changed = self._last_progress is None or snapshot.phase != self._last_progress.phase
+                interval_elapsed = (
+                    self._last_progress_seconds is None
+                    or now - self._last_progress_seconds >= _PROGRESS_CHECK_SECONDS
+                )
+                if snapshot == self._last_progress or not (
+                    force or phase_changed or interval_elapsed
+                ):
+                    return
+                self._last_progress = snapshot
+                self._last_progress_seconds = now
+            callback(snapshot)
 
     def wait_ready(self, cancel=None, progress=None):
         if progress is not None and not callable(progress):
@@ -534,8 +539,7 @@ class FreePlaybackBuffer:
         if self._media_type in ("mkv", "avi") and durable_bytes < _EARLY_PREFIX_BYTES:
             raise FreePlaybackError("Recognized media prefix is incomplete")
         if self._media_type == "mp4" and not tracker.complete:
-            # A complete file is the documented fallback for tail-moov/no-moov media.
-            pass
+            raise FreePlaybackError("MP4 metadata is incomplete")
 
     def _create_owned_directory(self):
         os.makedirs(self._directory, exist_ok=False)

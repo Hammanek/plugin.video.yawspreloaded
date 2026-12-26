@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -61,14 +62,14 @@ class FreePlaybackProgressTests(unittest.TestCase):
         return snapshots, lock_ownership, publish
 
     def test_adaptive_readiness_uses_measured_deficit_and_estimate(self):
-        payload = media_payload("mkv", 2_000_000)
+        payload = media_payload("avi", 2_000_000)
         tail = __import__("threading").Event()
         chunks = (payload[:4096], payload[4096:500_000], payload[500_000:900_000], payload[900_000:])
         response = self.response(
             list(chunks), declared_length=len(payload), gates={3: tail},
             advances={1: 12.5, 2: 10.0},
         )
-        buffer = self.cache().create("mkv", lambda: response, bitrate_bps=400_000)
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=400_000)
         self.buffers.append(buffer)
         snapshots, lock_ownership, publish = self.record(buffer)
 
@@ -82,8 +83,8 @@ class FreePlaybackProgressTests(unittest.TestCase):
         latest = estimated[-1]
         self.assertEqual(latest.durable_bytes, 500_000)
         self.assertEqual(latest.total_bytes, 2_000_000)
-        self.assertEqual(latest.required_bytes, 900_000)
-        self.assertAlmostEqual(latest.remaining_seconds, 10.0)
+        self.assertEqual(latest.required_bytes, 913_108)
+        self.assertAlmostEqual(latest.remaining_seconds, 10.41300332322385)
 
         self.assertTrue(response.after_chunk[2].wait(2))
         self.assertTrue(waiter.done.wait(2))
@@ -122,6 +123,23 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertIsNone(waiter.error)
         self.assertEqual(snapshots[-1].phase, "ready")
 
+    def test_missing_content_length_reports_complete_download_fallback(self):
+        payload = media_payload("avi", 8192)
+        finish = threading.Event()
+        response = self.response([payload[:4096], payload[4096:]], gates={1: finish})
+        buffer = self.cache().create("avi", lambda: response)
+        self.buffers.append(buffer)
+        snapshots, unused, publish = self.record(buffer)
+        buffer.start()
+        BufferWaiter(buffer, progress=publish).start()
+
+        self.assertTrue(response.after_chunk[0].wait(2))
+        self.assertEqual(snapshots[-1].phase, "full_download")
+        self.assertIsNone(snapshots[-1].total_bytes)
+        self.assertIsNone(snapshots[-1].required_bytes)
+        self.assertIsNone(snapshots[-1].remaining_seconds)
+        finish.set()
+
     def test_zero_or_stalled_rate_never_produces_a_deadline(self):
         finish = __import__("threading").Event()
         response = self.response(
@@ -142,14 +160,33 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertIsNone(measuring[-1].remaining_seconds)
         finish.set()
 
+    def test_sparse_download_uses_actual_window_span_after_a_long_gap(self):
+        payload = media_payload("avi", 4_000_000)
+        finish = __import__("threading").Event()
+        response = self.response(
+            [payload[:50_000], payload[50_000:60_000], payload[60_000:]],
+            declared_length=len(payload), advances={0: 1.0, 1: 60.0}, gates={2: finish},
+        )
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=80_000)
+        self.buffers.append(buffer)
+        snapshots, unused, publish = self.record(buffer)
+        buffer.start()
+        BufferWaiter(buffer, progress=publish).start()
+
+        self.assertTrue(response.after_chunk[1].wait(2))
+        self.assertEqual(snapshots[-1].phase, "full_download")
+        self.assertEqual(snapshots[-1].required_bytes, 4_000_000)
+        self.assertIsNone(snapshots[-1].remaining_seconds)
+        finish.set()
+
     def test_recent_slow_window_conservatively_lengthens_the_estimate(self):
-        payload = media_payload("mkv", 2_000_000)
+        payload = media_payload("avi", 2_000_000)
         finish = __import__("threading").Event()
         response = self.response(
             [payload[:400_000], payload[400_000:600_000], payload[600_000:]],
             declared_length=len(payload), advances={0: 1.0, 1: 5.0}, gates={2: finish},
         )
-        buffer = self.cache().create("mkv", lambda: response, bitrate_bps=400_000)
+        buffer = self.cache().create("avi", lambda: response, bitrate_bps=400_000)
         self.buffers.append(buffer)
         snapshots, unused, publish = self.record(buffer)
         buffer.start()
@@ -160,6 +197,46 @@ class FreePlaybackProgressTests(unittest.TestCase):
         self.assertEqual(snapshots[-1].required_bytes, 900_000)
         self.assertAlmostEqual(snapshots[-1].remaining_seconds, 7.5)
         finish.set()
+    def test_blocked_initial_callback_cannot_publish_behind_newer_progress(self):
+        payload = media_payload("avi", 8192)
+        first_chunk = threading.Event()
+        finish = threading.Event()
+        response = self.response(
+            [payload[:4096], payload[4096:]], declared_length=len(payload),
+            gates={0: first_chunk, 1: finish},
+        )
+        buffer = self.cache().create("avi", lambda: response)
+        self.buffers.append(buffer)
+        initial_entered = threading.Event()
+        release_initial = threading.Event()
+        newer_entered = threading.Event()
+        phases = []
+
+        def publish(snapshot):
+            if snapshot.phase == "measuring":
+                initial_entered.set()
+                release_initial.wait(2)
+            else:
+                newer_entered.set()
+            phases.append(snapshot.phase)
+
+        buffer.start()
+        waiter = BufferWaiter(buffer, progress=publish).start()
+        self.assertTrue(initial_entered.wait(2))
+        first_chunk.set()
+        with buffer._condition:
+            for unused in range(40):
+                if buffer._required_bytes is not None:
+                    break
+                buffer._condition.wait(0.05)
+            self.assertEqual(buffer._required_bytes, len(payload))
+        self.assertFalse(newer_entered.wait(0.1), "Newer callback overtook blocked initial callback")
+
+        release_initial.set()
+        finish.set()
+        self.assertTrue(waiter.done.wait(2))
+        self.assertIsNone(waiter.error)
+        self.assertEqual(phases, ["measuring", "full_download", "ready"])
 
 
 if __name__ == "__main__":

@@ -4997,7 +4997,7 @@ class ResourceShapeTests(unittest.TestCase):
         self.assertIsNotNone(kicker)
         self.assertEqual(kicker.findtext("posy"), "152")
         self.assertEqual(kicker.get("id"), "1012")
-        self.assertEqual(kicker.findtext("visible"), "false")
+        self.assertIsNone(kicker.find("visible"), "Static visibility overrides setVisible(True) in Kodi")
         self.assertEqual(kicker.findtext("font"), "font_flag")
         self.assertEqual(kicker.findtext("textcolor"), "FFB5B5B5")
         self.assertEqual(root.find(".//control[@id='1003']").findtext("font"), "font_flag")

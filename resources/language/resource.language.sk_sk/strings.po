@@ -564,3 +564,7 @@ msgstr "Príprava prehrávania · odhad spustenia za {0} · {1} %"
 msgctxt "#30489"
 msgid "Preparing playback · full download needed before start · {0}%"
 msgstr "Príprava prehrávania · pred spustením je potrebné stiahnuť celý súbor · {0} %"
+
+msgctxt "#30490"
+msgid "Preparing playback · downloading complete file before start"
+msgstr "Príprava prehrávania · pred spustením sťahujem celý súbor"

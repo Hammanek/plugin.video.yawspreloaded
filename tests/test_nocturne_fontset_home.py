@@ -154,7 +154,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     control = root.find(".//control[@id='{0}']".format(identifier))
                     self.assertEqual(control.findtext("posy"), position)
                 kicker = root.find(".//control[@id='1012']")
-                self.assertEqual(kicker.findtext("visible"), "false")
+                self.assertIsNone(kicker.find("visible"), "Static visibility overrides setVisible(True) in Kodi")
                 self.assertIsNone(kicker.findtext("label"))
                 for identifier in range(1005, 1012):
                     self.assertEqual(root.find(".//control[@id='{0}']".format(identifier)).findtext("posy"), str(329 + offset))

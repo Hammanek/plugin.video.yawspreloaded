@@ -100,6 +100,13 @@ def format_playback_preparation(snapshot, localize):
         and snapshot.required_bytes >= total
     )
     if full_download:
+        if isinstance(total, bool) or not isinstance(total, (int, float)):
+            return localize(30490)
+        try:
+            if not math.isfinite(total) or total <= 0:
+                return localize(30490)
+        except (OverflowError, TypeError, ValueError):
+            return localize(30490)
         return localize(30489).format(percent)
     if phase == "estimated":
         remaining = _duration(snapshot.remaining_seconds)
