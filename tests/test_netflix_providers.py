@@ -503,8 +503,9 @@ class FakeBuffer:
         self.start_calls += 1
         return self
 
-    def wait_ready(self, cancel=None):
+    def wait_ready(self, cancel=None, progress=None):
         self.cancel = cancel
+        self.progress = progress
         self.response_factory()
         if self.error is not None:
             raise self.error
@@ -520,16 +521,18 @@ class FakeBufferCache:
         self.calls = []
         self.buffers = []
 
-    def create(self, media_type, response_factory):
+    def create(self, media_type, response_factory, bitrate_bps=None):
         self.calls.append(media_type)
         buffer = FakeBuffer(response_factory, self.error)
+        buffer.bitrate_bps = bitrate_bps
         self.buffers.append(buffer)
         return buffer
 
 
 class FakeFreeClient:
-    def __init__(self, is_vip=False):
+    def __init__(self, is_vip=False, bitrate="400000"):
         self.is_vip = is_vip
+        self.bitrate = bitrate
         self.calls = []
 
     def revalidate(self):
@@ -540,7 +543,10 @@ class FakeFreeClient:
         self.calls.append(("info", ident, token))
         from xml.etree.ElementTree import fromstring
 
-        return fromstring("<file><name>Trusted Video.mp4</name></file>")
+        bitrate = "" if self.bitrate is None else "<bitrate>{0}</bitrate>".format(self.bitrate)
+        return fromstring(
+            "<file><name>Trusted Video.mp4</name><size>1744845</size>{0}</file>".format(bitrate)
+        )
 
     def get_link(self, ident, token, dtype="video_stream"):
         self.calls.append(("link", ident, token, dtype))
@@ -587,9 +593,10 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         cache = FakeBufferCache()
         self.prepare(cache=cache)
         cancel = object()
+        progress = object()
 
         status, playback = self.provider.resolve_webshare_action(
-            "play", "file-1", "Untrusted input", cancel=cancel,
+            "play", "file-1", "Untrusted input", cancel=cancel, progress=progress,
         )
 
         self.assertEqual(status, "success")
@@ -600,6 +607,8 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         buffer = cache.buffers[0]
         self.assertEqual(buffer.start_calls, 1)
         self.assertIs(buffer.cancel, cancel)
+        self.assertIs(buffer.progress, progress)
+        self.assertEqual(buffer.bitrate_bps, 400000)
         self.assertEqual(self.client.calls, [
             "revalidate",
             ("info", "file-1", "synthetic-token"),
@@ -623,6 +632,21 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         self.assertEqual(buffer.release_calls, 1)
         self.assertNotIn("private-token", repr(playback))
         self.assertNotIn("released", repr(playback).lower())
+
+    def test_missing_or_invalid_bitrate_selects_complete_download_fallback(self):
+        for bitrate in (None, "", "invalid", "0", "-1", "NaN", "inf", "-inf"):
+            with self.subTest(bitrate=bitrate):
+                cache = FakeBufferCache()
+                self.prepare(cache=cache)
+                self.client.bitrate = bitrate
+
+                status, playback = self.provider.resolve_webshare_action(
+                    "play", "file-1", "Video.mp4",
+                )
+
+                self.assertEqual(status, "success")
+                self.assertIsNotNone(playback)
+                self.assertIsNone(cache.buffers[0].bitrate_bps)
 
     def test_vip_and_absent_cache_keep_direct_path_headers_byte_identical(self):
         for is_vip, include_cache in ((True, True), (False, False)):

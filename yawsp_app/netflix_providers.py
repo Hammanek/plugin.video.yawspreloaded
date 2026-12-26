@@ -5,6 +5,7 @@ The provider never performs parent TMDB HTTP or snapshot/cache mutations.
 
 from dataclasses import replace
 import hashlib
+import math
 import os
 import threading
 
@@ -45,6 +46,14 @@ from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 
 
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
+
+
+def _optional_bitrate(value):
+    try:
+        bitrate = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return bitrate if math.isfinite(bitrate) and bitrate > 0 else None
 
 
 class _FreePlaybackLease:
@@ -612,19 +621,20 @@ class NetflixProviders:
             session.close()
             raise
 
-    def _new_free_playback(self, media_type, link, token, cancel):
+    def _new_free_playback(self, media_type, link, token, cancel, bitrate_bps=None, progress=None):
         buffer = self.free_buffer_cache.create(
             media_type,
             lambda: self._free_playback_response(link, token),
+            bitrate_bps=bitrate_bps,
         )
         try:
             buffer.start()
-            return buffer.wait_ready(cancel=cancel), _FreePlaybackLease(buffer)
+            return buffer.wait_ready(cancel=cancel, progress=progress), _FreePlaybackLease(buffer)
         except Exception:
             buffer.release()
             raise
 
-    def resolve_webshare_action(self, operation, ident, name=None, *, cancel=None):
+    def resolve_webshare_action(self, operation, ident, name=None, *, cancel=None, progress=None):
         """Worker-only typed result; all user notifications belong to the GUI."""
         if self.webshare is None:
             raise WebshareError("Webshare operations are not configured")
@@ -640,7 +650,10 @@ class NetflixProviders:
                     link = self.webshare.client.get_link(ident, token, "file_download")
                     if not link:
                         raise WebshareError("Webshare file link returned no media")
-                    path, lease = self._new_free_playback(media_type, link, token, cancel)
+                    path, lease = self._new_free_playback(
+                        media_type, link, token, cancel,
+                        bitrate_bps=_optional_bitrate(info.findtext("bitrate")), progress=progress,
+                    )
                 except FreePlaybackCancelled:
                     return "cancelled", None
                 except Exception:
