@@ -3008,6 +3008,21 @@ class OwnedPlaybackWindowTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
         window._window.setFocusId(59999)
 
+    def test_unsupported_free_playback_shows_specific_message_without_playback(self):
+        starter = mock.Mock()
+        window, card = self.prepare_file_window(playback_starter=starter)
+        self.providers.resolve_webshare_action = lambda operation, media_id, name: (
+            "unsupported_free_playback", None,
+        )
+        notifications = []
+        self.providers.runtime.notify = notifications.append
+
+        window.onClick(window._grid_control_for_target(0, 0))
+
+        self.assertEqual(notifications, ["30490"])
+        starter.assert_not_called()
+        self.assert_action_quiescent(window)
+
     def test_owned_playback_starts_once_on_gui_and_retains_initialized_owner(self):
         gui_thread = threading.current_thread()
         starter_calls = []

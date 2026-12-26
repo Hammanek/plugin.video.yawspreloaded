@@ -561,11 +561,7 @@ msgctxt "#30488"
 msgid "Preparing playback · estimated start in {0} · {1}%"
 msgstr ""
 
-msgctxt "#30489"
-msgid "Preparing playback · full download needed before start · {0}%"
-msgstr ""
-
 msgctxt "#30490"
-msgid "Preparing playback · downloading complete file before start"
+msgid "This file cannot be played with a free account"
 msgstr ""
 

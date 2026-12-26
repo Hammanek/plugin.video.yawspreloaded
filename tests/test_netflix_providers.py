@@ -722,9 +722,12 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         playback.lease.close()
 
     def test_failed_and_cancelled_preparation_release_unclaimed_buffer(self):
-        from yawsp_app.free_playback import FreePlaybackCancelled, FreePlaybackError
+        from yawsp_app.free_playback import (
+            FreePlaybackCancelled, FreePlaybackError, FreePlaybackUnsupported,
+        )
 
         outcomes = (
+            (FreePlaybackUnsupported("whole file required"), "unsupported_free_playback"),
             (FreePlaybackError("invalid media"), "link_failure"),
             (FreePlaybackCancelled("cancelled"), "cancelled"),
         )

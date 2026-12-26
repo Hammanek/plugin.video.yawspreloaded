@@ -20,7 +20,7 @@ from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_actions import ResolvedPlayback
-from yawsp_app.free_playback import FreePlaybackCancelled
+from yawsp_app.free_playback import FreePlaybackCancelled, FreePlaybackUnsupported
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
     WATCHLIST_LABEL_IDS,
@@ -654,6 +654,8 @@ class NetflixProviders:
                         media_type, link, token, cancel,
                         bitrate_bps=_optional_bitrate(info.findtext("bitrate")), progress=progress,
                     )
+                except FreePlaybackUnsupported:
+                    return "unsupported_free_playback", None
                 except FreePlaybackCancelled:
                     return "cancelled", None
                 except Exception:

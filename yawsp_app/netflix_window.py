@@ -2252,6 +2252,8 @@ def create_window(
                 return False
             if receipt.status == "missing_token":
                 self.providers.runtime.notify(self._labels.text(30101))
+            elif receipt.status == "unsupported_free_playback":
+                self.providers.runtime.notify(self._labels.text(30490))
             elif receipt.status in ("rejected", "service_error", "link_failure"):
                 self.providers.runtime.notify(self._labels.text(30107))
             if intent.kind == "webshare_action_play":
