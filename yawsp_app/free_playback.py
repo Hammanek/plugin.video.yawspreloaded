@@ -6,11 +6,17 @@ import stat
 import threading
 import time
 import uuid
+from collections import deque
 
 from yawsp_app.free_playback_media import (
     MP4MoovTracker,
     is_media_header,
     normalize_media_type,
+)
+from yawsp_app.free_playback_progress import FreePlaybackProgress
+from yawsp_app.free_playback_readiness import (
+    remaining_media_seconds,
+    required_media_bytes,
 )
 
 
@@ -18,6 +24,8 @@ _CHUNK_SIZE = 256 * 1024
 _EARLY_PREFIX_BYTES = 4096
 _MAX_HEADER_BYTES = 64 * 1024
 _CANCEL_CHECK_SECONDS = 0.05
+_PROGRESS_CHECK_SECONDS = 1.0
+_RATE_WINDOW_SECONDS = 5.0
 _OWNER_MARKER = ".yawsp-free-playback-owner"
 _GENERATED_MEDIA_NAMES = ("playback.mp4", "playback.mkv", "playback.avi")
 
@@ -111,16 +119,17 @@ def _remove_marked_directory(directory, identifier):
 class FreePlaybackCache:
     """Reserve one owned buffer and conservatively collect stale UUID trees."""
 
-    def __init__(self, root, clock=time.time):
+    def __init__(self, root, clock=time.time, monotonic=time.monotonic):
         root = os.fspath(root)
         if not isinstance(root, str) or not root:
             raise ValueError("Free playback cache requires a local root directory")
         self._root = os.path.abspath(root)
         self._clock = clock
+        self._monotonic = monotonic
         self._condition = threading.Condition()
         self._active = None
 
-    def create(self, media_type, response_factory):
+    def create(self, media_type, response_factory, bitrate_bps=None):
         media_type = normalize_media_type(media_type)
         if not callable(response_factory):
             raise ValueError("Free playback requires a response factory")
@@ -129,7 +138,7 @@ class FreePlaybackCache:
                 raise FreePlaybackError("Another free playback buffer is active")
             identifier = uuid.uuid4().hex
             buffer = FreePlaybackBuffer(
-                self, identifier, media_type, response_factory
+                self, identifier, media_type, response_factory, bitrate_bps
             )
             self._active = buffer
             return buffer
@@ -178,8 +187,9 @@ class FreePlaybackCache:
 class FreePlaybackBuffer:
     """Produce one local file and coordinate readiness, cancellation and release."""
 
-    def __init__(self, cache, identifier, media_type, response_factory):
+    def __init__(self, cache, identifier, media_type, response_factory, bitrate_bps=None):
         self._cache = cache
+        self._bitrate_bps = bitrate_bps
         self._identifier = identifier
         self._media_type = media_type
         self._response_factory = response_factory
@@ -195,6 +205,16 @@ class FreePlaybackBuffer:
         self._output = None
         self._prefix = bytearray()
         self._header_valid = False
+        self._durable_bytes = 0
+        self._total_bytes = None
+        self._required_bytes = None
+        self._remaining_seconds = None
+        self._progress_phase = "measuring"
+        self._progress_callback = None
+        self._last_progress = None
+        self._last_progress_seconds = None
+        self._download_started = None
+        self._download_samples = deque()
         self._network_lock = threading.Lock()
         self._response_closed = False
         self._session_closed = False
@@ -246,7 +266,109 @@ class FreePlaybackBuffer:
             self._condition.notify_all()
         return self
 
-    def wait_ready(self, cancel=None):
+    def _media_bitrate_is_valid(self):
+        if isinstance(self._bitrate_bps, bool) or not isinstance(
+            self._bitrate_bps, (int, float)
+        ):
+            return False
+        try:
+            bitrate = float(self._bitrate_bps)
+        except (OverflowError, TypeError, ValueError):
+            return False
+        return math.isfinite(bitrate) and bitrate > 0
+
+    def _measured_download_bps(self, now):
+        if self._download_started is None:
+            return None
+        elapsed = now - self._download_started
+        if not math.isfinite(elapsed) or elapsed <= 0 or self._durable_bytes <= 0:
+            return None
+        total_rate = self._durable_bytes / elapsed
+        if not math.isfinite(total_rate) or total_rate <= 0:
+            return None
+        if elapsed < _RATE_WINDOW_SECONDS:
+            return total_rate
+        cutoff = now - _RATE_WINDOW_SECONDS
+        while len(self._download_samples) > 1 and self._download_samples[1][0] <= cutoff:
+            self._download_samples.popleft()
+        first_seconds, first_bytes = self._download_samples[0]
+        if first_seconds > cutoff:
+            return total_rate
+        recent_rate = (self._durable_bytes - first_bytes) / _RATE_WINDOW_SECONDS
+        if not math.isfinite(recent_rate) or recent_rate <= 0:
+            return total_rate
+        return min(total_rate, recent_rate)
+
+    def _update_progress_values(self, structural_ready):
+        now = self._cache._monotonic()
+        self._download_samples.append((now, self._durable_bytes))
+        download_bps = self._measured_download_bps(now)
+        total = self._total_bytes
+        ready = self._state in ("ready", "complete")
+
+        self._required_bytes = None
+        self._remaining_seconds = None
+        self._progress_phase = "measuring"
+        if total is not None and not self._media_bitrate_is_valid():
+            self._required_bytes = total
+            self._progress_phase = "full_download"
+        elif total is not None and download_bps is not None:
+            required = required_media_bytes(total, self._bitrate_bps, download_bps)
+            if required is None:
+                self._required_bytes = total
+                self._progress_phase = "full_download"
+            else:
+                if self._media_type == "mp4" and not structural_ready and self._durable_bytes >= required:
+                    required = total
+                self._required_bytes = required
+                if required >= total:
+                    self._progress_phase = "full_download"
+                else:
+                    self._remaining_seconds = remaining_media_seconds(
+                        required, self._durable_bytes, download_bps
+                    )
+                    self._progress_phase = (
+                        "estimated" if self._remaining_seconds is not None else "full_download"
+                    )
+        if ready:
+            self._progress_phase = "ready"
+            if self._required_bytes is None:
+                self._required_bytes = total
+            self._remaining_seconds = 0.0
+        self._condition.notify_all()
+
+    def _emit_progress(self, force=False):
+        with self._condition:
+            callback = self._progress_callback
+            if callback is None:
+                return
+            snapshot = FreePlaybackProgress(
+                self._progress_phase,
+                self._durable_bytes,
+                self._total_bytes,
+                self._required_bytes,
+                self._remaining_seconds,
+            )
+            now = self._cache._monotonic()
+            phase_changed = self._last_progress is None or snapshot.phase != self._last_progress.phase
+            interval_elapsed = (
+                self._last_progress_seconds is None
+                or now - self._last_progress_seconds >= _PROGRESS_CHECK_SECONDS
+            )
+            if snapshot == self._last_progress or not (
+                force or phase_changed or interval_elapsed
+            ):
+                return
+            self._last_progress = snapshot
+            self._last_progress_seconds = now
+        callback(snapshot)
+
+    def wait_ready(self, cancel=None, progress=None):
+        if progress is not None and not callable(progress):
+            raise TypeError("Free playback progress must be callable")
+        with self._condition:
+            self._progress_callback = progress
+        self._emit_progress(force=True)
         cancelled = False
         with self._condition:
             while True:
@@ -384,16 +506,25 @@ class FreePlaybackBuffer:
         with self._condition:
             if self._released:
                 raise FreePlaybackCancelled("Free playback buffer was released")
-            ready = False
+            self._durable_bytes = durable_bytes
             if self._media_type == "mp4":
-                ready = self._header_valid and tracker.complete
+                structural_ready = self._header_valid and tracker.complete
             elif durable_bytes >= _EARLY_PREFIX_BYTES:
                 if not self._header_valid:
                     raise FreePlaybackError("Response is not recognized media")
-                ready = True
-            if ready and self._state == "producing":
+                structural_ready = True
+            else:
+                structural_ready = False
+            self._update_progress_values(structural_ready)
+            if (
+                structural_ready
+                and self._required_bytes is not None
+                and durable_bytes >= self._required_bytes
+                and self._state == "producing"
+            ):
                 self._state = "ready"
-            self._condition.notify_all()
+                self._update_progress_values(structural_ready)
+        self._emit_progress()
 
     def _validate_complete(self, durable_bytes, declared_length, tracker):
         if declared_length is not None and durable_bytes != declared_length:
@@ -434,6 +565,9 @@ class FreePlaybackBuffer:
             self._raise_if_released()
             response.raise_for_status()
             declared_length = _declared_length(response)
+            with self._condition:
+                self._total_bytes = declared_length
+            self._emit_progress(force=True)
             self._raise_if_released()
 
             # No filesystem effects occur until HTTP status and length validation pass.
@@ -444,6 +578,7 @@ class FreePlaybackBuffer:
                 self._output = open(self._path, "wb")
             tracker = MP4MoovTracker() if self._media_type == "mp4" else None
             durable_bytes = 0
+            self._download_started = self._cache._monotonic()
             for chunk in response.iter_content(chunk_size=_CHUNK_SIZE):
                 self._raise_if_released()
                 if not chunk:
@@ -478,7 +613,13 @@ class FreePlaybackBuffer:
                 else:
                     self._state = "complete"
                     self._error = None
+                if self._state in ("ready", "complete"):
+                    self._progress_phase = "ready"
+                    if self._required_bytes is None:
+                        self._required_bytes = self._total_bytes
+                    self._remaining_seconds = 0.0
                 self._condition.notify_all()
+            self._emit_progress(force=self._state in ("ready", "complete"))
             with self._cleanup_lock:
                 # No file/network operation remains beyond this handoff boundary.
                 self._producer_quiescent = True

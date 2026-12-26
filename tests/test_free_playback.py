@@ -36,6 +36,16 @@ def media_payload(media_type, size=8192):
     return prefix + bytes((value % 251 for value in range(size - len(prefix))))
 
 
+def incremental_clock():
+    current = [0.0]
+
+    def tick():
+        current[0] += 0.001
+        return current[0]
+
+    return tick
+
+
 class FakeSession:
     def __init__(self, close_gate=None):
         self.close_calls = 0
@@ -62,6 +72,8 @@ class ChunkedResponse:
         gates=None,
         stream_error=None,
         close_gate=None,
+        clock=None,
+        advances=None,
     ):
         self.chunks = list(chunks)
         self.headers = {}
@@ -71,6 +83,8 @@ class ChunkedResponse:
         self.gates = gates or {}
         self.stream_error = stream_error
         self.session = FakeSession()
+        self.clock = clock
+        self.advances = advances or {}
         self.raise_for_status_calls = 0
         self.close_calls = 0
         self.close_gate = close_gate
@@ -99,6 +113,8 @@ class ChunkedResponse:
                 gate.wait()
             if self.closed.is_set():
                 raise RuntimeError("response closed")
+            if self.clock is not None and index in self.advances:
+                self.clock.advance(self.advances[index])
             yield chunk
             self.after_chunk[index].set()
         if self.stream_error is not None:
@@ -139,9 +155,10 @@ class SyntheticWrite:
 
 
 class BufferWaiter:
-    def __init__(self, buffer, cancel=None):
+    def __init__(self, buffer, cancel=None, progress=None):
         self.buffer = buffer
         self.cancel = cancel
+        self.progress = progress
         self.done = threading.Event()
         self.path = None
         self.error = None
@@ -153,7 +170,10 @@ class BufferWaiter:
 
     def run(self):
         try:
-            self.path = self.buffer.wait_ready(cancel=self.cancel)
+            if self.progress is None:
+                self.path = self.buffer.wait_ready(cancel=self.cancel)
+            else:
+                self.path = self.buffer.wait_ready(cancel=self.cancel, progress=self.progress)
         except Exception as error:
             self.error = error
         finally:
@@ -183,9 +203,11 @@ class FreePlaybackTests(unittest.TestCase):
         root = os.path.join(self.tempdir.name, "cache-{0}".format(self.cache_number))
         return FreePlaybackCache(root, **kwargs)
 
-    def make_buffer(self, response, media_type="mkv", cache=None):
-        cache = cache or self.make_cache()
-        buffer = cache.create(media_type, lambda: response)
+    def make_buffer(self, response, media_type="mkv", cache=None, bitrate_bps=0.8):
+        cache = cache or self.make_cache(monotonic=incremental_clock())
+        # Tiny synthetic streams keep the ten-second reserve below these
+        # legacy fixtures' first chunks; adaptive behavior has dedicated tests.
+        buffer = cache.create(media_type, lambda: response, bitrate_bps=bitrate_bps)
         self.buffers.append(buffer)
         if hasattr(response, "unblock"):
             self.unblockers.append(response.unblock)
