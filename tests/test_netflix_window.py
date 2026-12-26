@@ -4872,6 +4872,28 @@ class PresentationInvalidationTests(unittest.TestCase):
 
         self.assertEqual([spy.call_count for spy in spies], [0] * len(spies))
 
+    def test_hero_artwork_reuses_kodi_cache_for_a_b_a_focus_changes(self):
+        first = media_card(1, "One")
+        second = media_card(2, "Two")
+        image = self.spy(1001, "setImage")
+
+        for card in (first, second, first):
+            self.window.controller.rails = (
+                Rail("watchlist_movies", "Movies", (card,), status="content"),
+            )
+            self.window._update_hero()
+
+        self.assertEqual(
+            image.call_args_list,
+            [
+                mock.call("backdrop-1", True),
+                mock.call("backdrop-2", True),
+                mock.call("backdrop-1", True),
+            ],
+        )
+        self.assertEqual(self.window.getControl(1001).image, "backdrop-1")
+        self.assertIs(self.window.controller.hero, first)
+
     def test_identical_action_document_still_recomputes_state_without_native_writes(self):
         self.window.doModal()
         spies = []

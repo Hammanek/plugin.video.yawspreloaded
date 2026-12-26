@@ -1860,7 +1860,7 @@ def create_window(
                 self.getControl(1001).setImage("")
                 self.getControl(1001).setVisible(False)
             else:
-                self.getControl(1001).setImage(image, False)
+                self.getControl(1001).setImage(image, True)
                 self.getControl(1001).setVisible(True)
             self._hero_signature = signature
 
