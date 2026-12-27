@@ -1,6 +1,7 @@
 """Pure visual geometry for the vertically scrolling Nocturne card grid."""
 
-from dataclasses import dataclass
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
 
@@ -32,9 +33,14 @@ class GridDocument:
     blocks: tuple
     content_height: int
     section_rows: object
+    _block_tops: tuple = field(init=False, repr=False, compare=False)
+    _block_bottoms: tuple = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        object.__setattr__(self, "blocks", tuple(self.blocks))
+        blocks = tuple(self.blocks)
+        object.__setattr__(self, "blocks", blocks)
+        object.__setattr__(self, "_block_tops", tuple(block.top for block in blocks))
+        object.__setattr__(self, "_block_bottoms", tuple(block.top + block.height for block in blocks))
         object.__setattr__(
             self,
             "section_rows",
@@ -167,7 +173,9 @@ def page_scroll(document, offset, delta, viewport_top, viewport_bottom, bottom_m
 
 def visible_blocks(document, offset, viewport_top, viewport_bottom):
     placements = []
-    for block in document.blocks:
+    first = bisect_right(document._block_bottoms, offset + viewport_top)
+    stop = bisect_left(document._block_tops, offset + viewport_bottom)
+    for block in document.blocks[first:stop]:
         block_top = block.top - offset
         block_bottom = block_top + block.height
         top = max(block_top, viewport_top)

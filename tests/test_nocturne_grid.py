@@ -2,6 +2,7 @@ import unittest
 
 from yawsp_app.netflix_data import Card, Rail
 from yawsp_app.nocturne_grid import (
+    GridPlacement,
     build_grid_document,
     clamp_scroll,
     max_scroll,
@@ -18,6 +19,35 @@ def card(index):
         original_title="", year=2024, genres=(), rating=0.0,
         plot="", art={}, action="",
     )
+
+
+def linear_visible_blocks(document, offset, viewport_top, viewport_bottom):
+    placements = []
+    for block in document.blocks:
+        block_top = block.top - offset
+        block_bottom = block_top + block.height
+        top = max(block_top, viewport_top)
+        bottom = min(block_bottom, viewport_bottom)
+        if top < bottom:
+            placements.append(GridPlacement(block, top, bottom - top))
+    return tuple(placements)
+
+
+class CountingBlocks:
+    def __init__(self, blocks):
+        self.blocks = tuple(blocks)
+        self.candidates = 0
+
+    def __iter__(self):
+        for block in self.blocks:
+            self.candidates += 1
+            yield block
+
+    def __getitem__(self, index):
+        selected = self.blocks[index]
+        if isinstance(index, slice):
+            self.candidates += len(selected)
+        return selected
 
 
 class GridDocumentTests(unittest.TestCase):
@@ -128,6 +158,54 @@ class GridDocumentTests(unittest.TestCase):
             visible_blocks(document, offset=10_000, viewport_top=60, viewport_bottom=702),
             (),
         )
+
+    def test_large_file_lookup_processes_only_visible_candidates(self):
+        document = build_grid_document(
+            (Rail("files", "Files", tuple(card(index) for index in range(1000))),),
+            hero_bottom=391,
+            file_rows=True,
+        )
+        counted = CountingBlocks(document.blocks)
+        object.__setattr__(document, "blocks", counted)
+        bottom_offset = max_scroll(document, 702, 18)
+
+        for offset, expected_visible in ((bottom_offset // 2, 11), (bottom_offset, 10)):
+            with self.subTest(offset=offset):
+                counted.candidates = 0
+                placements = visible_blocks(document, offset, 60, 702)
+
+                self.assertEqual(len(placements), expected_visible)
+                self.assertLessEqual(counted.candidates, len(placements))
+
+    def test_visible_blocks_match_linear_geometry_at_all_block_boundaries(self):
+        rails = (
+            Rail("movies", "Movies", tuple(card(index) for index in range(19))),
+            Rail("broken", "Broken", status="error"),
+            Rail("shows", "Shows", tuple(card(index + 19) for index in range(13))),
+        )
+
+        for file_rows in (False, True):
+            document = build_grid_document(rails, 391, file_rows=file_rows)
+            for viewport_top, viewport_bottom in ((60, 702), (-72, 834), (60, 60), (702, 60)):
+                offsets = {-10_000, -1, 0, 1, 10_000}
+                for block in document.blocks:
+                    for boundary in (
+                        block.top - viewport_top,
+                        block.top + block.height - viewport_top,
+                        block.top - viewport_bottom,
+                        block.top + block.height - viewport_bottom,
+                    ):
+                        offsets.update((boundary - 1, boundary, boundary + 1))
+                for offset in sorted(offsets):
+                    with self.subTest(
+                        file_rows=file_rows,
+                        viewport=(viewport_top, viewport_bottom),
+                        offset=offset,
+                    ):
+                        self.assertEqual(
+                            visible_blocks(document, offset, viewport_top, viewport_bottom),
+                            linear_visible_blocks(document, offset, viewport_top, viewport_bottom),
+                        )
 
 
 class GridNavigationTests(unittest.TestCase):

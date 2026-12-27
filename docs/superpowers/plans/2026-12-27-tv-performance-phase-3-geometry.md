@@ -51,13 +51,13 @@ The measured whole-document scans justify indexing. `NativeGridRenderer` and vis
 - Retain `visible_blocks(document, offset, viewport_top, viewport_bottom) -> tuple[GridPlacement, ...]`.
 - Keep public three-argument `GridDocument` construction and add only private, derived immutable index fields.
 
-- [ ] **Step 1: RED bounded-candidate test**
+- [x] **Step 1: RED bounded-candidate test**
   Instrument a 1001-block file-row document after construction. Require a middle and bottom lookup to inspect at most 11 candidates each rather than all 1001. Record baseline failure; keep an independent linear reference in tests for exact output comparison.
-- [ ] **Step 2: Differential boundary coverage**
+- [x] **Step 2: Differential boundary coverage**
   Compare indexed output with the original linear calculation on mixed card/file documents at every block `top` and `bottom`, both ±1 pixel after viewport transforms, plus negative and oversized offsets. Existing partial-heading and far-bottom tests remain authoritative.
-- [ ] **Step 3: Minimal index implementation**
+- [x] **Step 3: Minimal index implementation**
   Build private top/bottom tuples in `GridDocument.__post_init__`, use the two exact bisect predicates above and leave intersection/clipping arithmetic unchanged. Do not introduce heuristic thresholds or alternate geometry results.
-- [ ] **Step 4: GREEN and repeated measurement**
+- [x] **Step 4: GREEN and repeated measurement**
   Run `tests.test_nocturne_grid`, `tests.test_nocturne_grid_view`, `tests.test_netflix_grid_view` and `tests.test_netflix_window`, then full unittest discovery. Repeat the same baseline counters/timings and compare complete placement tuples against the linear reference.
-- [ ] **Step 5: Independent review and final gate**
+- [x] **Step 5: Independent review and final gate**
   Record construction/memory trade-offs and verified evidence, commit only phase 3 after narrow read-only review and report measured results. Do not merge, release or claim physical-TV performance.
