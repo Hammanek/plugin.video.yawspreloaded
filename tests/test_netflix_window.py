@@ -4871,6 +4871,39 @@ class PresentationInvalidationTests(unittest.TestCase):
                 self.assertEqual(window.getFocusId(), window._active_rail_control)
                 timer.assert_not_called()
 
+    def test_unchanged_hero_layout_skips_writes_but_offset_change_repositions(self):
+        self.window.doModal()
+        spies = []
+        for control_id in range(1002, 1014):
+            for method in ("setPosition", "setVisible"):
+                spies.append(self.spy(control_id, method))
+
+        self.window._render_rail_controls()
+
+        self.assertEqual(sum(spy.call_count for spy in spies), 0)
+        for spy in spies:
+            spy.reset_mock()
+        previous_y = self.window.getControl(1003).position[1]
+        self.window._grid_offset = 132
+
+        self.window._position_grid_hero()
+
+        self.assertGreater(sum(spy.call_count for spy in spies), 0)
+        self.assertEqual(self.window.getControl(1003).position[1], previous_y - 132)
+
+    def test_unchanged_navigation_skips_visibility_but_screen_change_relayouts(self):
+        self.window.doModal()
+        spies = [self.spy(control_id, "setVisible") for control_id in range(2001, 2009)]
+
+        self.window._update_navigation()
+
+        self.assertEqual(sum(spy.call_count for spy in spies), 0)
+        self.window.screen = "shows"
+        self.window._update_navigation()
+
+        self.assertGreater(sum(spy.call_count for spy in spies), 0)
+        self.assertEqual(self.window._active_navigation(), 2003)
+
     def test_identical_hero_document_skips_all_hero_writes(self):
         self.window.doModal()
         spies = [

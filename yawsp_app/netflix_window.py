@@ -240,6 +240,7 @@ def create_window(
             self._queue_membership = None
             self._queue_epoch = 0
             self._navigation_signature = None
+            self._grid_hero_layout_signature = None
             self._category_restore = None
             self.detail_origin = None
             self._detail_source_key = None
@@ -1297,14 +1298,15 @@ def create_window(
                 1004: (32, 261 if fontset else 265),
             }
             heights = {1002: 66, 1003: 25, 1004: 62 if fontset else 68}
+            desired = []
             for control_id, (x, y) in positions.items():
-                self.getControl(control_id).setPosition(x, y - offset)
+                desired.append((control_id, "setPosition", (x, y - offset)))
             for control_id, height in heights.items():
                 y = positions[control_id][1] - offset
                 fully_visible = viewport_top <= y and y + height <= viewport_bottom
                 if control_id == 1002:
                     fully_visible = fully_visible and bool(self._hero_signature and self._hero_signature[1])
-                self.getControl(control_id).setVisible(fully_visible)
+                desired.append((control_id, "setVisible", (fully_visible,)))
             unused_signature, unused_labels, visibility, visible_actions, unused_widths, unused_text_widths, unused_text_offsets, positions = self._action_presentation()
             for control_id in range(1005, 1012):
                 if control_id in positions:
@@ -1312,12 +1314,21 @@ def create_window(
                 else:
                     x = {1005: 32, 1006: 213, 1007: 395, 1008: 571, 1009: 654, 1010: 729, 1011: 881}[control_id]
                     y = action_layout.ACTION_Y + action_layout.plot_reflow_offset(self._action_layout_family)
-                self.getControl(control_id).setPosition(x, y - offset)
+                desired.append((control_id, "setPosition", (x, y - offset)))
                 fully_visible = viewport_top <= y - offset and y - offset + 36 <= viewport_bottom
-                self.getControl(control_id).setVisible(control_id in visible_actions and fully_visible)
+                desired.append((control_id, "setVisible", (control_id in visible_actions and fully_visible,)))
             icon_y = 342 + action_layout.plot_reflow_offset(self._action_layout_family) - offset
-            self.getControl(1013).setPosition(46, icon_y)
-            self.getControl(1013).setVisible(bool(visibility[1013]) and viewport_top <= icon_y and icon_y + 10 <= viewport_bottom)
+            desired.append((1013, "setPosition", (46, icon_y)))
+            desired.append((1013, "setVisible", (bool(visibility[1013]) and viewport_top <= icon_y and icon_y + 10 <= viewport_bottom,)))
+            signature = (
+                tuple(self.getControl(control_id) for control_id, unused_method, unused_args in desired),
+                tuple(desired),
+            )
+            if signature == self._grid_hero_layout_signature:
+                return
+            for control_id, method, args in desired:
+                getattr(self.getControl(control_id), method)(*args)
+            self._grid_hero_layout_signature = signature
 
         def _render_rail_controls(self):
             self._grid_screen = self.screen
@@ -1628,8 +1639,6 @@ def create_window(
 
         def _update_navigation(self):
             active = self._active_navigation()
-            for control_id in range(2001, 2009):
-                self.getControl(control_id).setVisible(True)
             localized = [
                 (control_id, self._labels.text(label_id))
                 for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463))
@@ -1643,12 +1652,20 @@ def create_window(
             for (control_id, text), preferred_x in zip(localized, action_layout.NAVIGATION_ORIGINS):
                 entries.append((control_id, text, preferred_x, y, self.getControl(control_id).getWidth()))
             widths, positions = action_layout.layout_navigation(self._action_layout_family, entries)
+            hidden = []
+            for control_id in range(2001, 2009):
+                is_visible = getattr(self.getControl(control_id), "isVisible", None)
+                if callable(is_visible) and not is_visible():
+                    hidden.append(control_id)
             signature = (
                 active, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized),
+                tuple(hidden),
             )
             if signature == self._navigation_signature:
                 return
+            for control_id in range(2001, 2009):
+                self.getControl(control_id).setVisible(True)
             for control_id, text in localized + utilities:
                 control = self.getControl(control_id)
                 color = "FFF6F6F7" if control_id == active else "FF9D9D9D"
@@ -2716,6 +2733,7 @@ def create_window(
             self._hero_signature = None
             self._action_signature = None
             self._navigation_signature = None
+            self._grid_hero_layout_signature = None
             self._grid_document = None
             self._grid_document_signature = None
             self._grid_renderer.reset()
