@@ -420,19 +420,27 @@ class NetflixProviderTests(ProvidersFixture):
                     operation()
         self.assertEqual(self.background.operations, [])
 
-    def test_cold_open_uses_service_and_metadata_submission_is_limited_to_fifty(self):
-        self.background.watchlist_results["movies"] = [result(index) for index in range(1, 61)]
-        self.runtime.settings["tmdb_sort"] = "1"  # added-date mode preserves fixture insertion order
-        rail = self.provider.open_watchlist("movies")
+    def test_cold_open_keeps_all_cards_but_limits_metadata_to_the_initial_viewport(self):
+        for media, category in (("movie", "movies"), ("tv", "shows")):
+            with self.subTest(media=media):
+                self.setUp()
+                source = "movies" if category == "movies" else "tv"
+                self.background.watchlist_results[source] = [
+                    result(index, media=media) for index in range(1, 61)
+                ]
+                self.runtime.settings["tmdb_sort"] = "1"
 
-        self.assertEqual(rail.status, "content")
-        self.assertEqual(len(rail.cards), 60)
-        self.assertEqual(len(self.background.watchlist_ops), 1)
-        self.assertEqual(self.metadata_reads, [("movie", list(range(1, 61)))])
-        trailers, shows, _ = self.background.metadata_submissions[0][1:]
-        self.assertEqual(trailers, list(range(1, 51)))
-        self.assertEqual(shows, [])
-        self.assertEqual(self.background.watchlist_submissions, [])
+                rail = self.provider.open_watchlist(category)
+
+                self.assertEqual(rail.status, "content")
+                self.assertEqual(len(rail.cards), 60)
+                self.assertEqual([rail.cards[0].media_id, rail.cards[-1].media_id], [1, 60])
+                self.assertEqual(len(self.background.watchlist_ops), 1)
+                self.assertEqual(self.metadata_reads, [(media, list(range(1, 25)))])
+                trailers, shows, _ = self.background.metadata_submissions[0][1:]
+                self.assertEqual(trailers, list(range(1, 25)))
+                self.assertEqual(shows, list(range(1, 25)) if media == "tv" else [])
+                self.assertEqual(self.background.watchlist_submissions, [])
 
     def test_sort_hide_unreleased_and_episode_metadata_follow_current_settings(self):
         scope = SnapshotScope("42", "movies", "en-US")

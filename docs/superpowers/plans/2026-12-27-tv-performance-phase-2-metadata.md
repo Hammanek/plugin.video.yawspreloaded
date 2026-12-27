@@ -49,11 +49,11 @@ The candidate count is trailer + next-show IDs in `Background.metadata_submissio
 - Retain `_metadata(category, values)` signature and normal service/cache/background submission interfaces.
 - Keep `_WATCHLIST_PREVIEW_MEDIA_LIMIT=23` separate from the new Nocturne eager-metadata cap.
 
-- [ ] **Step 1: RED full cold movie/TV tests**
+- [x] **Step 1: RED full cold movie/TV tests**
   Expand the cold-open boundary to require all 60 cards but metadata reader and submissions limited to 24 for each relevant family. Run it before implementation and record the actual baseline excess.
-- [ ] **Step 2: Minimal provider cap**
+- [x] **Step 2: Minimal provider cap**
   Compute media IDs once, slice only the Nocturne eager metadata list at 24, and use those same IDs throughout metadata reading and submission. Do not pass this cap into card construction or the global Classic limit.
-- [ ] **Step 3: GREEN and before/after comparison**
+- [x] **Step 3: GREEN and before/after comparison**
   Run provider tests, then window/grid tests and full unittest discovery. Repeat the exact two-scope cold/warm candidate-measuring fixture, requiring preview 69/0, full 72/0 and unchanged full-card output.
 - [ ] **Step 4: Independent review and user gate**
   Commit the phase-2 result after a narrow read-only review. Present before/after counts and stop for explicit approval before any geometry work.

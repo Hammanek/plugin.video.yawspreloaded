@@ -47,6 +47,7 @@ from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 
 _IMAGE_URL = "https://image.tmdb.org/t/p/"
 _WATCHLIST_PREVIEW_MEDIA_LIMIT = 23
+_NOCTURNE_METADATA_PREFETCH_LIMIT = 24
 
 
 def _optional_bitrate(value):
@@ -263,7 +264,7 @@ class NetflixProviders:
 
     def _metadata(self, category, values):
         media, _ = self._category(category)
-        media_ids = [value["id"] for value in values]
+        media_ids = [value["id"] for value in values][:_NOCTURNE_METADATA_PREFETCH_LIMIT]
         trailers, missing_trailers, shows, missing_shows = self.metadata_reader(media, media_ids)
         self.last_metadata = {
             "trailers": trailers,
