@@ -1661,6 +1661,7 @@ def create_window(
                 active, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized),
                 tuple(hidden),
+                tuple(self.getControl(control_id) for control_id in range(2001, 2009)),
             )
             if signature == self._navigation_signature:
                 return
@@ -1791,6 +1792,7 @@ def create_window(
                 self.getControl(control_id).setPosition(*positions[control_id])
             self.getControl(1013).setPosition(action_layout.PLAY_ICON_X, 342 + action_layout.plot_reflow_offset(self._action_layout_family))
             self._action_signature = signature
+            self._grid_hero_layout_signature = None
 
         def _rail_control_visible(self, control_id):
             target = self._grid_renderer.slot_target(control_id)
@@ -1832,6 +1834,7 @@ def create_window(
             original = self.getControl(1002)
             original.setLabel(text or "")
             original.setVisible(bool(text))
+            self._grid_hero_layout_signature = None
 
         def _card_metadata(self, card):
             metadata = []

@@ -4904,6 +4904,60 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertGreater(sum(spy.call_count for spy in spies), 0)
         self.assertEqual(self.window._active_navigation(), 2003)
 
+    def test_title_change_reasserts_offscreen_layout_without_changing_geometry(self):
+        self.window.doModal()
+        self.window._grid_offset = 132
+        self.window._position_grid_hero()
+        self.assertFalse(self.window.getControl(1002).visible)
+        rail = self.window.controller.rails[0]
+        changed = replace(rail.cards[0], title="Changed title")
+        self.window.controller.rails = (
+            Rail(rail.key, rail.title, (changed,) + rail.cards[1:], status=rail.status),
+        )
+        self.window._update_hero()
+        self.assertTrue(self.window.getControl(1002).visible)
+
+        self.window._position_grid_hero()
+
+        self.assertFalse(self.window.getControl(1002).visible)
+
+    def test_action_label_change_reasserts_scrolled_position_with_same_geometry(self):
+        self.window.doModal()
+        original_label = self.addon.getLocalizedString
+        label = ["A"]
+        self.addon.getLocalizedString = lambda string_id: (
+            label[0] if string_id == 30452 else original_label(string_id)
+        )
+        self.window._grid_offset = 132
+        self.window._position_grid_hero()
+        previous_y = self.window.getControl(1005).position[1]
+        label[0] = "B"
+        self.window._update_action_buttons()
+        self.assertNotEqual(self.window.getControl(1005).position[1], previous_y)
+
+        self.window._position_grid_hero()
+
+        self.assertEqual(self.window.getControl(1005).label, "B")
+        self.assertEqual(self.window.getControl(1005).position[1], previous_y)
+
+    def test_recreated_navigation_control_is_initialized_then_deduplicated(self):
+        self.window.doModal()
+        self.window.controls[2006] = Control(2006)
+        spies = [
+            self.spy(2006, method)
+            for method in ("setLabel", "setWidth", "setPosition", "setVisible")
+        ]
+
+        self.window._update_navigation()
+
+        self.assertEqual(self.window.getControl(2006).label, "Fronta")
+        self.assertTrue(self.window.getControl(2006).visible)
+        for spy in spies:
+            spy.reset_mock()
+        self.window._update_navigation()
+
+        self.assertEqual(sum(spy.call_count for spy in spies), 0)
+
     def test_identical_hero_document_skips_all_hero_writes(self):
         self.window.doModal()
         spies = [
