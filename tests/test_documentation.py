@@ -277,6 +277,26 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("Tato historická zdrojová matice před verzí 2.4.0", self.readme)
         self.assertNotIn("Aktuální zdrojová matice níže", self.readme)
 
+    def test_current_watchlist_and_hero_cache_release_details_are_documented(self):
+        self.assertIn("**Rozsah verze 2.4.3:**", self.readme)
+        for phrase in (
+            "23 nejnověji přidaných filmů",
+            "23 nejnověji přidaných seriálů",
+            "nejvýše čtyři řady",
+            "zobrazit vše ›",
+            "mezipaměť textur Kodi",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.readme)
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        for phrase in (
+            "23 skutečných karet + akční `show_all`",
+            "setImage(image, True)",
+            "existující texturovou cache Kodi",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, technical)
+
     def test_user_readme_preserves_free_playback_limits_and_live_evidence_scope(self):
         section = self.readme.split("### Přehrávání Webshare bez VIP předplatného", 1)[1]
         section = section.split("## Co potřebujete", 1)[0]
@@ -356,7 +376,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.4.2")
+        self.assertEqual(addon_version, "2.4.3")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -448,18 +468,19 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.4.2")
+        self.assertEqual(addon.get("version"), "2.4.3")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.4.2", "free Webshare", "bez VIP", "Range", "cache", "moov",
-            "rámeček", "utility navigac", "Back fokus", "ukončení Nocturne", "Nocturne", "tří řádků", "šesti sloupc", "17 pixelů", "bezpečný typ příčiny", "Moje filmy", "Moje seriály", "vybran",
-            "created_at.desc", "zobrazit vše", "nativní služba", "32",
-            "watchlist", "front", "histori", "Kodi", "router", "SELECT",
-            "loading", "Nastavení", "původní řady",
+            "2.4.3", "čtyři řady", "23 nejnovějších",
+            "hned za posledním titulem", "při plném náhledu na 24. pozici",
+            "free Webshare", "bez VIP", "Range", "cache", "moov",
+            "Moje filmy", "Moje seriály", "created_at.desc", "zobrazit vše",
+            "vybrané globální řazení", "texturovou cache Kodi",
+            "watchlist", "front", "histori", "Kodi", "Nocturne",
         ):
             with self.subTest(phrase=phrase):
                 self.assertRegex(normalized, "(?i)" + re.escape(phrase))
