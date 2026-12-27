@@ -203,14 +203,17 @@ class NetflixProviders:
             )
         return results
 
-    def _cards(self, category, values):
+    def _cards(self, category, values, preview_limit=None):
         media, _ = self._category(category)
         language = self.language()
         genre_map = self.genres.get_cached(media, language) if values else {}
         genre_refresh = bool(values) and genre_map is None
         genre_map = genre_map or {}
         cards = []
+        valid_values = []
         for value in values:
+            if preview_limit is not None and len(cards) >= preview_limit:
+                break
             enriched = dict(value)
             enriched["genre_map"] = genre_map
             if media == "movie":
@@ -235,7 +238,8 @@ class NetflixProviders:
             )
             if card is not None:
                 cards.append(card)
-        return tuple(cards), genre_refresh
+                valid_values.append(value)
+        return tuple(cards), tuple(valid_values), genre_refresh
 
     def _read_repositories(self, media, media_ids):
         from yawsp_app.tmdb_ui import _cached_shows, _cached_trailers
@@ -278,10 +282,8 @@ class NetflixProviders:
 
     def _watchlist_rail(self, category, values, status="content", error="", warm=None, generation=0, refresh_due=False, genre_refresh=False, preview_limit=None, preserve_order=False):
         values = self._sort(category, values, preserve_order=preserve_order)
-        if preview_limit is not None:
-            values = values[:preview_limit]
-        cards, needs_genres = self._cards(category, values)
-        self._metadata(category, values)
+        cards, valid_values, needs_genres = self._cards(category, values, preview_limit=preview_limit)
+        self._metadata(category, valid_values)
         if preview_limit is not None and cards:
             title = self.runtime.localized(30456)
             cards += (Card(

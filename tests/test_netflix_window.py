@@ -901,30 +901,41 @@ class NativeWindowTests(unittest.TestCase):
                 self.assertEqual(rails["watchlist_" + category].title, "Moje " + ("filmy" if category == "movies" else "seriály"))
                 self.window._show_home()
 
-    def test_final_watchlist_action_opens_its_own_full_collection_without_media_actions(self):
-        cards = tuple(media_card(index, "Movie {0}".format(index)) for index in range(1, 24)) + (show_all_card(),)
-        self.window._reset_rails([Rail("watchlist_movies", "Movies", cards, status="cache")])
-        self.window.initialized = True
-        self.window.getControl(5001).selectItem(23)
-        control_id = self.window._grid_control_for_target(0, 23)
-        self.assertIsNotNone(control_id)
-        opened = mock.Mock()
-        details = mock.Mock()
-        searches = mock.Mock()
-        primary = mock.Mock()
-        self.window.open_show_more = opened
-        self.window._open_detail = details
-        self.window._show_webshare_results = searches
-        self.window._primary = primary
+    def test_final_watchlist_actions_open_and_focus_their_own_complete_category(self):
+        self.providers.watchlist_values = [media_card(index, "Movie {0}".format(index)) for index in range(1, 26)]
+        self.providers.show_values = [media_card(index, "Show {0}".format(index), "tvshow") for index in range(1, 24)]
+        for category, expected_section, expected_media in (
+            ("movies", 0, "movie"), ("shows", 1, "tvshow"),
+        ):
+            with self.subTest(category=category):
+                real = media_card(100, "Preview", "tvshow" if category == "shows" else "movie")
+                rail = Rail(
+                    "watchlist_" + category, category.title(),
+                    (real, show_all_card(category)), status="cache",
+                )
+                self.window._reset_rails([rail])
+                self.window.initialized = True
+                self.window.getControl(5001).selectItem(1)
+                control_id = self.window._grid_control_for_target(0, 1)
+                details = mock.Mock()
+                searches = mock.Mock()
+                primary = mock.Mock()
+                self.window._open_detail = details
+                self.window._show_webshare_results = searches
+                self.window._primary = primary
 
-        self.window.onClick(control_id)
+                self.window.onClick(control_id)
 
-        opened.assert_called_once_with(0)
-        details.assert_not_called()
-        searches.assert_not_called()
-        primary.assert_not_called()
-        self.assertEqual(self.window.controller.hero.media, "show_all")
-        self.assertEqual(self.window._visible_actions, [])
+                self.assertEqual(self.window.screen, "watchlist")
+                self.assertEqual(self.window.controller.section_index, expected_section)
+                self.assertEqual(self.window.controller.rails[expected_section].key, "watchlist_" + category)
+                self.assertEqual(self.window.controller.hero.media, expected_media)
+                self.assertEqual(len(self.window.controller.rails[0].cards), 25)
+                self.assertEqual(len(self.window.controller.rails[1].cards), 23)
+                self.assertNotIn("show_all", {card.media for card in self.window.controller.rails[expected_section].cards})
+                details.assert_not_called()
+                searches.assert_not_called()
+                primary.assert_not_called()
 
     def test_twenty_fourth_real_media_keeps_its_original_activation(self):
         cards = tuple(media_card(index, "Movie {0}".format(index)) for index in range(1, 25))

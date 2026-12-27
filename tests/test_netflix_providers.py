@@ -355,6 +355,50 @@ class NetflixProviderTests(ProvidersFixture):
         self.assertTrue(all(len(rail.cards) == 51 for rail in full))
         self.assertTrue(all(card.media != "show_all" for rail in full for card in rail.cards))
 
+    def test_watchlist_preview_fills_four_rows_only_with_valid_media_and_matching_metadata(self):
+        scope = SnapshotScope("42", "movies", "en-US")
+        invalid = [result(0, "Invalid") for unused in range(3)]
+        values = invalid + [result(index) for index in range(1, 27)]
+        self.store.values[self.store.key(scope)] = snapshot(values, scope)
+
+        preview = self.provider.read_watchlist_preview("movies")
+
+        self.assertEqual(len(preview.cards), 24)
+        self.assertEqual([card.media_id for card in preview.cards[:-1]], list(range(1, 24)))
+        self.assertEqual(preview.cards[-1].media, "show_all")
+        self.assertEqual(self.metadata_reads, [("movie", list(range(1, 24)))])
+        full = self.provider.open_watchlist("movies")
+        self.assertEqual(len(full.cards), 26)
+        self.assertNotIn("show_all", {card.media for card in full.cards})
+
+    def test_paired_watchlist_previews_do_not_let_invalid_prefixes_hide_valid_media(self):
+        movies_scope = SnapshotScope("42", "movies", "en-US")
+        shows_scope = SnapshotScope("42", "tv", "en-US")
+        self.store.values[self.store.key(movies_scope)] = snapshot(
+            [result(0, "Invalid") for unused in range(3)]
+            + [result(index) for index in range(1, 27)],
+            movies_scope,
+        )
+        self.store.values[self.store.key(shows_scope)] = snapshot(
+            [result(None, "Invalid", media="tv") for unused in range(23)]
+            + [result(1, media="tv")],
+            shows_scope,
+        )
+        self.store.refresh_states = lambda scopes, clock: tuple(
+            self.store.refresh_state(scope, clock()) for scope in scopes
+        )
+
+        rails = tuple(self.provider.read_watchlist_previews())
+
+        self.assertEqual([len(rail.cards) for rail in rails], [24, 2])
+        self.assertEqual([card.media_id for card in rails[0].cards[:-1]], list(range(1, 24)))
+        self.assertEqual([card.title for card in rails[1].cards], ["Show 1", "zobrazit vše ›"])
+        self.assertEqual([rail.cards[-1].media for rail in rails], ["show_all", "show_all"])
+        self.assertEqual(
+            self.metadata_reads,
+            [("movie", list(range(1, 24))), ("tv", [1])],
+        )
+
     def test_empty_watchlist_preview_does_not_create_a_show_all_action(self):
         scope = SnapshotScope("42", "movies", "en-US")
         self.store.values[self.store.key(scope)] = snapshot([], scope)

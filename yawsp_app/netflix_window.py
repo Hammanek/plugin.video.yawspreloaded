@@ -1054,7 +1054,10 @@ def create_window(
         def _show_watchlist(self, manual_refresh=False, original_focus=None):
             original_focus = self.getFocusId() if original_focus is None else original_focus
             previous_card = self.detail_card or self.controller.hero
-            category = "movies" if previous_card is None or previous_card.media == "movie" else "shows"
+            if previous_card is not None and previous_card.media == "show_all" and previous_card.media_id in ("movies", "shows"):
+                category = previous_card.media_id
+            else:
+                category = "movies" if previous_card is None or previous_card.media == "movie" else "shows"
             previous = (
                 previous_card,
                 0 if category == "movies" else 1,
