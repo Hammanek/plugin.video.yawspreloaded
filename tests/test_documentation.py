@@ -297,6 +297,35 @@ class UserReadmeDocumentationTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, technical)
 
+    def test_current_performance_release_details_and_limits_are_documented(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        self.assertIn("**Rozsah verze 2.4.4:**", user)
+        for phrase in (
+            "opakované zápisy",
+            "prvních 24",
+            "viditelné bloky",
+            "plné kolekce",
+            "fyzické televizi",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, user)
+        for phrase in (
+            "`_NOCTURNE_METADATA_PREFETCH_LIMIT = 24`",
+            "`bisect_right`",
+            "`bisect_left`",
+            "`_grid_hero_layout_signature`",
+            "fyzické TV",
+            "Plné otevření Classic předá metadata nejvýše prvních 50 viditelných řádků",
+            "plné otevření Nocturne je omezí na prvních 24 validních položek",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, technical)
+        self.assertNotIn(
+            "Plné otevření předá metadata nejvýše prvních 50 viditelných řádků",
+            technical,
+        )
+
     def test_user_readme_preserves_free_playback_limits_and_live_evidence_scope(self):
         section = self.readme.split("### Přehrávání Webshare bez VIP předplatného", 1)[1]
         section = section.split("## Co potřebujete", 1)[0]
@@ -376,7 +405,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.4.3")
+        self.assertEqual(addon_version, "2.4.4")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -468,18 +497,17 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.4.3")
+        self.assertEqual(addon.get("version"), "2.4.4")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.4.3", "čtyři řady", "23 nejnovějších",
-            "hned za posledním titulem", "při plném náhledu na 24. pozici",
+            "2.4.4", "opakované zápisy", "prvních 24", "viditelné bloky",
             "free Webshare", "bez VIP", "Range", "cache", "moov",
-            "Moje filmy", "Moje seriály", "created_at.desc", "zobrazit vše",
-            "vybrané globální řazení", "texturovou cache Kodi",
+            "Moje filmy", "Moje seriály", "zobrazit vše",
+            "plné kolekce", "texturovou cache Kodi", "fyzické TV",
             "watchlist", "front", "histori", "Kodi", "Nocturne",
         ):
             with self.subTest(phrase=phrase):
