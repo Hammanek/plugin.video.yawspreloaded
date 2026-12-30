@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.5.0" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.5.1" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Nocturne 2.5.0 přidává lokální SMB knihovnu s řadami Filmy / Seriály a kartami TMDB. Umožňuje přímé přehrávání souborů z nastavené síťové cesty. Seriály procházejí sezónou a epizodou; i soubor bez rozpoznání nebo chybějící obrázek zůstane přehratelný a karta dostane textový zástupný název. Přihlašovací údaje SMB zůstávají pouze v nastavení Kodi. Webshare hledání s uloženými dotazy, jednořádkové výsledky s velikostí souborů, watchlist, fronta, historie i free Webshare bez VIP zůstávají zachované.</news>
+        <news>Nocturne 2.5.1 přidává procházení sítových umístění při výběru cesty lokální SMB knihovny, takže ji lze zvolit v nativním Kodi dialogu včetně Síť Windows (SMB) místo pouhého textového pole. Lokální knihovna dále nabízí řady Filmy / Seriály a karty TMDB. Umožňuje přímé přehrávání souborů z nastavené síťové cesty. Seriály procházejí sezónou a epizodou; i soubor bez rozpoznání nebo chybějící obrázek zůstane přehratelný a karta dostane textový zástupný název. Přihlašovací údaje SMB zůstávají pouze v nastavení Kodi. Webshare hledání s uloženými dotazy, jednořádkové výsledky s velikostí souborů, watchlist, fronta, historie i free Webshare bez VIP zůstávají zachované.</news>
     </extension>
 </addon>

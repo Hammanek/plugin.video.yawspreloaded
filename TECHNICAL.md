@@ -4,14 +4,14 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Starší reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`; aktuální router má samostatnou [unit/mock matici a otevřený TV checklist](docs/verification/2026-12-07-nocturne-remote-router.md), nikoli nový důkaz nativního běhu.
 
-[![Version](https://img.shields.io/badge/verze-2.5.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.5.1-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.5.0** – Webshare, TMDB, lokální SMB katalog, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.5.1** – Webshare, TMDB, lokální SMB katalog, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
 - 🎞️ **Free Webshare přehrávání v Nocturne** – ověřený `vip=0` se směruje do obyčejného full-file downloaderu bez `Range`; ověření VIP zůstává na původní direct URL cestě. Validace `user_data/vip` probíhá i po novém nebo obnoveném tokenu, takže první Play nespadne zpět na nepodporovaný direct transport. Dočasná lokální média se nepředávají jako veřejný URL stream.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, vertikální mřížkou šesti sloupců, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
@@ -37,7 +37,7 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.5.0.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.0/plugin.video.yawspreloaded-2.5.0.zip)** z [release v2.5.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.0) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.5.1.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.1/plugin.video.yawspreloaded-2.5.1.zip)** z [release v2.5.1](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.1) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
@@ -54,6 +54,8 @@ Dva schválené archivy `yawsp-main-profile-pre35b4e4a.zip` a `yawsp-main-profil
 3. Klikněte **Připojit k TMDB...** a naskenujte telefonem zobrazený **QR kód** – po schválení je vše nastavené (jednorázově).
 
 ## 📼 Lokální SMB knihovna
+
+Nastavení používá `<setting id="local_path" type="folder" ... />`, takže Kodi otevírá standardní dialog procházení sítových umístění včetně Síť Windows (SMB) místo pouhého textového editoru. Uložená cesta a předání zdroji scanneru se od verze 2.5.0 nemění. Živě bylo ověřeno otevření dialogu s nabídkou Síť Windows (SMB), bez potvrzení nové cesty nebo změny uloženého nastavení.
 
 `yawsp_app/local_scanner.py` provádí rekurzivní průchod výhradně přes `xbmcvfs`, bez externí SMB knihovny nebo zápisu do centrální Kodi knihovny. `yawsp_app/local_media.py` rozpoznává filmy a epizody; `yawsp_app/local_library.py` seskupuje soubory a doplňuje je o veřejná TMDB metadata. Nerozpoznaný soubor nemá Webshare fallback a zůstává přehratelný. Soubory se stejným výsledným TMDB ID seriálu se sloučí i při různých aliasech názvu a Unicode normalizace nemaže nelatinské znaky.
 
@@ -77,7 +79,9 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** aktuální vydání `v2.5.0` přidává lokální SMB knihovnu popsanou výše s přímým přehráváním filmů a epizod, řadami Filmy / Seriály, dostupnými TMDB kartami a použitelnými fallbacky bez artworku. Veřejné funkce a výkonové změny starších vydání zůstávají zachované.
+**Stav dodání:** aktuální vydání `v2.5.1` používá standardní `type="folder"` pro nativní výběr cesty lokální SMB knihovny v Kodi procházení.
+
+**Historie v2.5.0:** vydání přidalo lokální SMB knihovnu popsanou výše s přímým přehráváním filmů a epizod, řadami Filmy / Seriály, dostupnými TMDB kartami a použitelnými fallbacky bez artworku. Veřejné funkce a výkonové změny starších vydání zůstávají zachované.
 
 **Historie v2.4.4:** vydání přidalo deduplikaci nezměněných nativních zápisů přes `_grid_hero_layout_signature` včetně identity prvků a invalidace po overlapping zápisech. `_NOCTURNE_METADATA_PREFETCH_LIMIT = 24` omezuje pouze Nocturne eager metadata; Classic `WATCHLIST_PREFETCH_LIMIT = 50` zůstává oddělený a plné karty se nekrátí. `GridDocument` drží immutable indexy hranic a `visible_blocks()` vybírá kandidáty pomocí `bisect_right` a `bisect_left`, přičemž původní ořezání zůstává beze změny. Podrobná syntetická měření a cena indexu jsou v `docs/verification/`; CPU/GPU, FPS, RSS ani odezva fyzické TV nebyly měřeny.
 

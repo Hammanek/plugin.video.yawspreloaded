@@ -349,6 +349,13 @@ class UserReadmeDocumentationTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, technical)
 
+    def test_current_folder_browse_patch_is_documented(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        self.assertIn("**Rozsah verze 2.5.1:**", user)
+        self.assertIn("procházení sítových umístění", user)
+        self.assertIn('id="local_path" type="folder"', technical)
+
     def test_user_readme_preserves_free_playback_limits_and_live_evidence_scope(self):
         section = self.readme.split("### Přehrávání Webshare bez VIP předplatného", 1)[1]
         section = section.split("## Co potřebujete", 1)[0]
@@ -428,7 +435,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.5.0")
+        self.assertEqual(addon_version, "2.5.1")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -520,14 +527,14 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.5.0")
+        self.assertEqual(addon.get("version"), "2.5.1")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.5.0", "lokální SMB knihovn", "Filmy / Seriály",
+            "2.5.1", "lokální SMB knihovn", "Filmy / Seriály", "procházení sítových umístění",
             "přímé přehrávání", "TMDB", "chybějící obrázek",
             "přihlašovací údaje", "Kodi", "Nocturne",
             "free Webshare", "bez VIP", "watchlist", "front", "histori",
