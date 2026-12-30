@@ -568,3 +568,31 @@ msgstr "Príprava prehrávania · meriam rýchlosť sťahovania…"
 msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr "Tento súbor nemožno prehrať s free účtom"
+
+msgctxt "#30495"
+msgid "Local movies"
+msgstr "Lokálne filmy"
+
+msgctxt "#30496"
+msgid "Local TV shows"
+msgstr "Lokálne seriály"
+
+msgctxt "#30497"
+msgid "Set up the local library in settings"
+msgstr "Nastavte lokálnu knižnicu v nastavení doplnku"
+
+msgctxt "#30498"
+msgid "No local videos found"
+msgstr "Neboli nájdené žiadne lokálne video súbory"
+
+msgctxt "#30499"
+msgid "Local library unavailable"
+msgstr "Lokálna knižnica nie je dostupná"
+
+msgctxt "#30500"
+msgid "Some folders could not be read"
+msgstr "Niektoré priečinky sa nepodarilo prečítať"
+
+msgctxt "#30501"
+msgid "Unrecognized"
+msgstr "Nerozpoznané"

@@ -569,3 +569,31 @@ msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr ""
 
+msgctxt "#30495"
+msgid "Local movies"
+msgstr ""
+
+msgctxt "#30496"
+msgid "Local TV shows"
+msgstr ""
+
+msgctxt "#30497"
+msgid "Set up the local library in settings"
+msgstr ""
+
+msgctxt "#30498"
+msgid "No local videos found"
+msgstr ""
+
+msgctxt "#30499"
+msgid "Local library unavailable"
+msgstr ""
+
+msgctxt "#30500"
+msgid "Some folders could not be read"
+msgstr ""
+
+msgctxt "#30501"
+msgid "Unrecognized"
+msgstr ""
+
