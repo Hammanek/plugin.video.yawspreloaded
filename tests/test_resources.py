@@ -384,6 +384,7 @@ class ResourceContractTests(unittest.TestCase):
             with self.subTest(setting_id=setting_id):
                 self.assertEqual(values[setting_id].get("label"), label)
         self.assertEqual(values["local_password"].get("option"), "hidden")
+        self.assertEqual(values["local_path"].get("type"), "folder")
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(filename=filename):
                 path = ROOT / "resources/skins/default/720p" / filename
