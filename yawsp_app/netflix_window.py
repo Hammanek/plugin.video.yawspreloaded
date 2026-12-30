@@ -1185,12 +1185,13 @@ def create_window(
             for index, rail in enumerate(self.controller.rails):
                 if rail.status not in statuses:
                     continue
-                registered = self._screen_read_descriptors.get(rail.key)
-                if registered is None:
-                    if not local_reload:
-                        continue
+                if local_reload:
                     descriptor = ("local_library", ("local_library",), tuple(range(len(self.controller.rails))))
                     registered = (self.screen, tuple(item.key for item in self.controller.rails), descriptor)
+                else:
+                    registered = self._screen_read_descriptors.get(rail.key)
+                    if registered is None:
+                        continue
                 screen, rail_keys, descriptor = registered
                 if screen != self.screen:
                     continue
@@ -1201,13 +1202,7 @@ def create_window(
                     for position in indices
                 )
                 if current_keys != rail_keys:
-                    if not local_reload:
-                        continue
-                    descriptor = self._read_restart_descriptors.get(rail.key)
-                    if descriptor is None:
-                        continue
-                    kind, source_key, indices = descriptor
-                    rail_keys = (rail.key,)
+                    continue
                 in_flight = False
                 if len(indices) > 1:
                     registration = presentation_domain(kind, source_key)

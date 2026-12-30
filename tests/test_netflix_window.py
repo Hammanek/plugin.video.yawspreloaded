@@ -5463,6 +5463,27 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.assertEqual("new-local-movie", self.window.controller.rails[0].cards[0].media_id)
         self.assertEqual("new-local-show", self.window.controller.rails[1].cards[0].media_id)
 
+    def test_repeated_settings_close_uses_one_local_reload(self):
+        self.providers.local_rails = (
+            Rail("local_movies", "Filmy", status="configuration", error="Nastavte lokální knihovnu"),
+        )
+        self.window.onClick(2009)
+        self.providers.local_rails = None
+        self.window._open_settings()
+        OwnerDrainedWindow.drain(self.window)
+        self.assertEqual(2, self.providers.calls.count(("local_library",)))
+        movie = media_card("single-reload-movie", "Single reload movie", "movie", "single-reload-movie")
+        show = media_card("single-reload-show", "Single reload show", "tvshow", "single-reload-show")
+        self.providers.local_rails = (
+            Rail("local_movies", "Filmy", (movie,), status="content"),
+            Rail("local_shows", "Seriály", (show,), status="content"),
+        )
+        self.window._open_settings()
+        OwnerDrainedWindow.drain(self.window)
+        self.assertEqual(3, self.providers.calls.count(("local_library",)))
+        self.assertEqual("single-reload-movie", self.window.controller.rails[0].cards[0].media_id)
+        self.assertEqual("single-reload-show", self.window.controller.rails[1].cards[0].media_id)
+
     def test_restored_local_content_reloads_after_settings(self):
         self.window.onClick(2009)
         snapshot = self.window.capture_presentation_snapshot()
