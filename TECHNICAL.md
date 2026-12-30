@@ -4,14 +4,14 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Starší reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`; aktuální router má samostatnou [unit/mock matici a otevřený TV checklist](docs/verification/2026-12-07-nocturne-remote-router.md), nikoli nový důkaz nativního běhu.
 
-[![Version](https://img.shields.io/badge/verze-2.4.4-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.5.0-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.4.4** – Webshare, TMDB, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.5.0** – Webshare, TMDB, lokální SMB katalog, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
 - 🎞️ **Free Webshare přehrávání v Nocturne** – ověřený `vip=0` se směruje do obyčejného full-file downloaderu bez `Range`; ověření VIP zůstává na původní direct URL cestě. Validace `user_data/vip` probíhá i po novém nebo obnoveném tokenu, takže první Play nespadne zpět na nepodporovaný direct transport. Dočasná lokální média se nepředávají jako veřejný URL stream.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, vertikální mřížkou šesti sloupců, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
@@ -31,16 +31,17 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 📋 Požadavky
 
-- Kodi **19 (Matrix) a novější** podle runtime rozhraní. Živě ověřená finální implementace je **Kodi 21.2 (Omega), Windows Store x64** s Estuary. Běh na Kodi 19, ARM, Linux/POSIX, SMB/NFS nebo vzdáleném VFS zde není prezentován jako ověřený; více viz [Ověření pro vývojáře](#-ověření-pro-vývojáře).
+- Kodi **19 (Matrix) a novější** podle runtime rozhraní. Živě ověřená finální implementace je **Kodi 21.2 (Omega), Windows Store x64** s Estuary. Běh na Kodi 19, ARM, Linux/POSIX, NFS nebo vzdáleném VFS zde není prezentován jako ověřený; lokální Windows SMB má samostatnou živou evidenci níže, více viz [Ověření pro vývojáře](#-ověření-pro-vývojáře).
 - Účet na [Webshare](https://webshare.cz)
 - Účet na [TMDB](https://www.themoviedb.org) (zdarma) – potřebný pro watchlist
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.4.4.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.4.4/plugin.video.yawspreloaded-2.4.4.zip)** z [release v2.4.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.4.4) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.5.0.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.0/plugin.video.yawspreloaded-2.5.0.zip)** z [release v2.5.0](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.0) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
+5. Volitelnou lokální knihovnu nastavte v **Nastavení doplňku → Lokální knihovna** zadáním sítové cesty SMB a případně jejich přihlašovacích údajů.
 
 ### Trvalé zálohy profilu
 
@@ -51,6 +52,16 @@ Dva schválené archivy `yawsp-main-profile-pre35b4e4a.zip` a `yawsp-main-profil
 1. Na [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api) si zdarma **vyžádejte API klíč** (okamžité schválení).
 2. Zkopírujte **API Key** (32 znaků) do nastavení doplňku, sekce **TMDB**.
 3. Klikněte **Připojit k TMDB...** a naskenujte telefonem zobrazený **QR kód** – po schválení je vše nastavené (jednorázově).
+
+## 📼 Lokální SMB knihovna
+
+`yawsp_app/local_scanner.py` provádí rekurzivní průchod výhradně přes `xbmcvfs`, bez externí SMB knihovny nebo zápisu do centrální Kodi knihovny. `yawsp_app/local_media.py` rozpoznává filmy a epizody; `yawsp_app/local_library.py` seskupuje soubory a doplňuje je o veřejná TMDB metadata. Nerozpoznaný soubor nemá Webshare fallback a zůstává přehratelný. Soubory se stejným výsledným TMDB ID seriálu se sloučí i při různých aliasech názvu a Unicode normalizace nemaže nelatinské znaky.
+
+Playback identita zůstává fail-closed: relativní cesta musí patřit aktuálnímu zdroji a prokazatelně naskenovanému souboru. Přihlašovací URL se sestaví až po validaci z aktuálního nastavení Kodi. Při selhání disku cache použije pouze immutable `_playback_files` snapshot posledního úspěšně dokončeného scanu; zrušený rescan tedy nemůže povolit částečně nalezenou cestu. Lokální čtení sdílejí reentrant mutation lock a cancellation tokenu odcházející z operačního koordinátoru; zastaralý výsledek nemůže nahradit novější katalog. Neúplný scan bez karet je retryable `error`, nikoli inertní prázdná knihovna.
+
+Karty bez artworku používají omezený pool neinteraktivních monogramů `5900–5935` na neprůhledném pozadí. Primární tlačítko Play má skrytý glyph a centrovaný text v obou XML; stejná focus/no-focus textura jako ostatní akce. Horní navigace lokální knihovny používá rovněž existující `primary-action.png` / `nav-idle.png` textury.
+
+Živá evidence v [2026-12-30-local-smb-library.md](docs/verification/2026-12-30-local-smb-library.md) pokrývá anonymní Windows SMB scan, filmy, seriál/sezónu/epizody, skutečný start filmu a epizody a obnovení detailu po Stop. Nepotvrzuje přirozený konec videa, alternativní fontset, nesprávné přihlašovací údaje, reálnou nečitelnou větev ani všechny transientní stavy po přehrání. Uvedené Unicode/alias/cache/cancellation regrese jsou automatizované testy, nikoli nativní simulace těchto chyb.
 
 ## 🧭 Objevit a pohledy
 
@@ -66,7 +77,9 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** aktuální vydání `v2.4.4` přidává deduplikaci nezměněných nativních zápisů přes `_grid_hero_layout_signature` včetně identity prvků a invalidace po overlapping zápisech. `_NOCTURNE_METADATA_PREFETCH_LIMIT = 24` omezuje pouze Nocturne eager metadata; Classic `WATCHLIST_PREFETCH_LIMIT = 50` zůstává oddělený a plné karty se nekrátí. `GridDocument` drží immutable indexy hranic a `visible_blocks()` vybírá kandidáty pomocí `bisect_right` a `bisect_left`, přičemž původní ořezání zůstává beze změny. Podrobná syntetická měření a cena indexu jsou v `docs/verification/`; CPU/GPU, FPS, RSS ani odezva fyzické TV nebyly měřeny.
+**Stav dodání:** aktuální vydání `v2.5.0` přidává lokální SMB knihovnu popsanou výše s přímým přehráváním filmů a epizod, řadami Filmy / Seriály, dostupnými TMDB kartami a použitelnými fallbacky bez artworku. Veřejné funkce a výkonové změny starších vydání zůstávají zachované.
+
+**Historie v2.4.4:** vydání přidalo deduplikaci nezměněných nativních zápisů přes `_grid_hero_layout_signature` včetně identity prvků a invalidace po overlapping zápisech. `_NOCTURNE_METADATA_PREFETCH_LIMIT = 24` omezuje pouze Nocturne eager metadata; Classic `WATCHLIST_PREFETCH_LIMIT = 50` zůstává oddělený a plné karty se nekrátí. `GridDocument` drží immutable indexy hranic a `visible_blocks()` vybírá kandidáty pomocí `bisect_right` a `bisect_left`, přičemž původní ořezání zůstává beze změny. Podrobná syntetická měření a cena indexu jsou v `docs/verification/`; CPU/GPU, FPS, RSS ani odezva fyzické TV nebyly měřeny.
 
 **Historie v2.4.3:** obsahuje dokončený režim Nocturne s vertikální mřížkou, návrat po přehrání, textboxem popisu, hero o 17 layout pixelů výše, šesti sloupci karet 194×120 px a nejvýše **36** sdílenými sloty `5600..5635`. Každý samostatný náhled watchlistu obsahuje nejvýše **23 skutečných karet + akční `show_all`** jako 24. pozici ve čtvrté řadě; kratší neprázdný náhled umístí akci bez prázdných fillerů hned za poslední skutečnou kartu. Plný watchlist sentinel neobsahuje a zachovává globální řazení. Hlavičková duplicita se skryje pouze u řady s koncovou akční kartou a aktivace předá skutečný `(section, card)` cíl existujícímu `open_show_more`. Hero předává `setImage(image, True)`, tedy používá existující texturovou cache Kodi bez nové cache doplňku; předchozí vydání `v2.4.2` přidalo validovanou lokální free cache, vlastnictví producenta a uzavření producenta až po rozhodnutí nativního přehrávače. Rámeček je svázaný s identitou `(section, card)`, operace jsou kooperativně zrušitelné a pozdní výsledky starého handoffu se nepřehrají. Diagnostika ponechává typy příčin bez tokenů či definitivních zdrojových URL. Starší release `v2.1.0` Nocturne neobsahoval; měření free cesty se váže na `v2.4.2`, nikoli na novou watchlist/cache změnu.
 
@@ -209,7 +222,7 @@ Fixtures jsou syntetické loopback údaje a artwork je lokální kontrolní PNG,
 
 Vizuální PASS tedy není publikace účtů, tajemství nebo generovaného binárního profilu. Tento repozitář neobsahuje profilové credentials, screenshot-fixtures ani odkazy na neveřejné dočasné profily. Tag, push, GitHub release a main-profile nasazení zůstávají samostatnými pozdějšími rozhodnutími.
 
-Kompatibilita **Python 3.8** je kontrolovaná staticky pomocí **AST**/syntaxe a lokální testy běží také na **Python 3.12**; ani jedno nedokazuje spuštění na **Kodi 19**. POSIX adapter má pouze statické testy s doubles: Linux/POSIX flock, NFS/SMB a remote VFS runtime nejsou prokázány. Nebylo provedeno skutečné přehrávání na Kodi 19, ARM ani SMB/NFS a žádné z těchto prostředí se neprezentuje jako úspěšně otestované.
+Kompatibilita **Python 3.8** je kontrolovaná staticky pomocí **AST**/syntaxe a lokální testy běží také na **Python 3.12**; ani jedno nedokazuje spuštění na **Kodi 19**. POSIX adapter má pouze statické testy s doubles: Linux/POSIX flock, NFS/SMB a remote VFS runtime nejsou prokázány. Nebylo provedeno skutečné přehrávání na Kodi 19, ARM ani SMB/NFS v těchto alternativních prostředích a žádné z nich se neprezentuje jako úspěšně otestované. Samostatná Windows SMB evidence z 2.5.0 nemění tyto limity.
 
 ## ✅ Ověření pro vývojáře
 
@@ -241,7 +254,7 @@ python .superpowers/sdd/2026-11-25-performance-remediation/task-6-benchmark.py -
 
 Historický `benchmark_backup_db.py` a jeho výstupy zůstávají v SDD evidenci, ale nejsou součástí ověření aktuálního zdroje po odstranění Backup DB.
 
-Testy používají syntetická data a testovací dvojníky pro HTTP i Kodi. Běží offline, bez přístupu k síti a bez přihlašovacích údajů. Samy o sobě nedokazují aktuální chování vzdálených služeb ani hardware. Nebyla provedena živá ověření na ARM, NFS/SMB či vzdáleném VFS. Oddělený hlavní smoke test na Kodi 21.2 doplňuje ověření Webshare, TMDB a UI bez nové QR reautentizace; skutečné stahování filmu ani přehrávání v něm nebyly součástí testu.
+Testy používají syntetická data a testovací dvojníky pro HTTP i Kodi. Běží offline, bez přístupu k síti a bez přihlašovacích údajů. Samy o sobě nedokazují aktuální chování vzdálených služeb ani hardware. Nebyla ověřena podpora Kodi 19. Nebyla provedena živá ověření na ARM, NFS ani Linux/SMB. Živý Windows SMB scan a přehrání lokálních souborů má samostatnou evidenci 2.5.0; nejde o obecný důkaz všech VFS. Oddělený hlavní smoke test na Kodi 21.2 doplňuje ověření Webshare, TMDB a UI bez nové QR reautentizace; skutečné stahování filmu ani přehrávání v něm nebyly součástí testu.
 
 ## 📝 Changelog
 

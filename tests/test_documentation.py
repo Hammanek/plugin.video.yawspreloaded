@@ -326,6 +326,29 @@ class UserReadmeDocumentationTests(unittest.TestCase):
             technical,
         )
 
+    def test_current_local_library_release_and_setup_are_documented(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        for phrase in (
+            "**Rozsah verze 2.5.0:**",
+            "lokální SMB knihovn",
+            "přímé přehrávání",
+            "Filmy / Seriály",
+            "Nastavení doplňku → Lokální knihovna",
+            "chybějící obrázek",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, user)
+        for phrase in (
+            "`yawsp_app/local_scanner.py`",
+            "`yawsp_app/local_library.py`",
+            "`xbmcvfs`",
+            "`_playback_files`",
+            "2026-12-30-local-smb-library.md",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, technical)
+
     def test_user_readme_preserves_free_playback_limits_and_live_evidence_scope(self):
         section = self.readme.split("### Přehrávání Webshare bez VIP předplatného", 1)[1]
         section = section.split("## Co potřebujete", 1)[0]
@@ -405,7 +428,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.4.4")
+        self.assertEqual(addon_version, "2.5.0")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -452,7 +475,7 @@ class DocumentationContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.readme)
         self.assertRegex(self.readme, r"(?i)sidecar|postranní")
         self.assertRegex(self.readme, r"(?i)jeden JSON dokument|jednoho JSON dokumentu")
-        self.assertIn("Nebyla provedena živá ověření na ARM, NFS/SMB či vzdáleném VFS", self.readme)
+        self.assertIn("Nebyla provedena živá ověření na ARM, NFS ani Linux/SMB", self.readme)
         self.assertRegex(self.readme, r"(?i)medián.{0,80}(?:rozsah|minimum|maximum)|rozsah.{0,80}medián")
         self.assertIn("performance-coverage.json", self.readme)
         for benchmark in (
@@ -497,18 +520,17 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.4.4")
+        self.assertEqual(addon.get("version"), "2.5.0")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.4.4", "opakované zápisy", "prvních 24", "viditelné bloky",
-            "free Webshare", "bez VIP", "Range", "cache", "moov",
-            "Moje filmy", "Moje seriály", "zobrazit vše",
-            "plné kolekce", "texturovou cache Kodi", "fyzické TV",
-            "watchlist", "front", "histori", "Kodi", "Nocturne",
+            "2.5.0", "lokální SMB knihovn", "Filmy / Seriály",
+            "přímé přehrávání", "TMDB", "chybějící obrázek",
+            "přihlašovací údaje", "Kodi", "Nocturne",
+            "free Webshare", "bez VIP", "watchlist", "front", "histori",
         ):
             with self.subTest(phrase=phrase):
                 self.assertRegex(normalized, "(?i)" + re.escape(phrase))
