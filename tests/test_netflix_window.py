@@ -5223,11 +5223,15 @@ class ResourceShapeTests(unittest.TestCase):
 
     def test_empty_art_placeholder_is_an_opaque_card_surface(self):
         from pathlib import Path
-        from PIL import Image
-        path = Path(__file__).resolve().parents[1] / "resources/skins/default/media/poster-empty.png"
-        with Image.open(path) as image:
-            self.assertEqual(image.size, (1, 1))
-            self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (23, 23, 26, 255))
+        import zlib
+        data = (Path(__file__).resolve().parents[1] / "resources/skins/default/media/poster-empty.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(int.from_bytes(data[16:20], "big"), 1)
+        self.assertEqual(int.from_bytes(data[20:24], "big"), 1)
+        marker = data.index(b"IDAT")
+        length = int.from_bytes(data[marker - 4:marker], "big")
+        compressed = data[marker + 4:marker + 4 + length]
+        self.assertEqual(zlib.decompress(compressed), bytes((0, 23, 23, 26, 255)))
 
     def test_reference_typography_and_grid_spacing(self):
         from pathlib import Path
