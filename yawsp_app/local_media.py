@@ -31,9 +31,14 @@ _SEASON_FOLDER = re.compile(r"^(?:season|s)[ ._-]*\d{0,2}$", re.IGNORECASE)
 def normalize_media_title(value):
     if not isinstance(value, str):
         return ""
-    decomposed = unicodedata.normalize("NFKD", value.casefold())
-    ascii_text = "".join(character for character in decomposed if not unicodedata.combining(character))
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", ascii_text).strip().split())
+    decomposed = "".join(
+        character for character in unicodedata.normalize("NFKD", value.casefold())
+        if not unicodedata.combining(character)
+    )
+    normalized = unicodedata.normalize("NFC", decomposed)
+    return " ".join("".join(
+        character if character.isalnum() else " " for character in normalized
+    ).split())
 
 
 def _clean_title(value, current_year):

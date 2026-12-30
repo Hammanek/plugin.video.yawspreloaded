@@ -2,11 +2,12 @@ import copy
 from datetime import date
 import os
 import tempfile
+import threading
 import unittest
 
 from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.local_media import ParsedMedia
-from yawsp_app.local_scanner import LocalFile, LocalSource, ScanResult
+from yawsp_app.local_scanner import LocalFile, LocalScanAborted, LocalSource, ScanResult
 from yawsp_app.local_library import LocalLibraryService
 from yawsp_app.tmdb import TMDBError
 
@@ -321,6 +322,156 @@ class LocalLibraryTests(unittest.TestCase):
         self.source = LocalSource("smb://OTHER/Share")
         result = service.playback(movies.cards[0].action)
         self.assertFalse(result.succeeded)
+
+    def test_non_latin_shows_remain_distinct_and_match_exactly(self):
+        tmdb = FakeTMDB({
+            "/3/search/tv": lambda params: {
+                "怪獣": {"results": [show(71, "怪獣")]},
+                "오징어 게임": {"results": [show(72, "오징어 게임")]},
+            }.get(params["query"], {"results": []}),
+        })
+        files = [
+            local("Kaiju/怪獣.S01E01.mkv", ParsedMedia("episode", "怪獣", 0, 1, 1)),
+            local("Squid/오징어 게임.S01E01.mkv", ParsedMedia("episode", "오징어 게임", 0, 1, 1)),
+        ]
+        service = self.service(files, tmdb)
+        unused_movies, shows = service.open_library()
+        self.assertEqual(2, len(shows.cards))
+        self.assertEqual({"怪獣", "오징어 게임"}, {card.title for card in shows.cards})
+        self.assertEqual(2, len({card.media_id for card in shows.cards}))
+        self.assertEqual({"怪獣", "오징어 게임"}, {params["query"] for path, params in tmdb.calls})
+
+    def test_aliases_resolving_to_one_tmdb_id_keep_every_episode(self):
+        original = show(10, "Yellowjackets")
+        alias = show(10, "Yellow Jackets")
+        alias["original_name"] = "Yellowjackets"
+        tmdb = FakeTMDB({
+            "/3/search/tv": lambda params: {
+                "results": [original if params["query"] == "Yellowjackets" else alias],
+            },
+            "/3/tv/10/season/1": {"episodes": []},
+        })
+        files = [
+            local("A/Yellowjackets.S01E01.mkv", ParsedMedia("episode", "Yellowjackets", 0, 1, 1)),
+            local("B/Yellow Jackets.S01E02.mkv", ParsedMedia("episode", "Yellow Jackets", 0, 1, 2)),
+        ]
+        service = self.service(files, tmdb)
+        unused_movies, shows = service.open_library()
+        self.assertEqual(1, len(shows.cards))
+        episodes = service.open_episodes(shows.cards[0].media_id, 1)
+        self.assertEqual(2, len(episodes.cards))
+        self.assertEqual({1, 2}, {card.episode for card in episodes.cards})
+
+    def test_incomplete_scan_without_cards_is_retryable_error_not_empty(self):
+        result = scan([], complete=("",), incomplete=True)
+        service = self.service([], self.matched_tmdb(), result=result)
+        movies, = service.open_library()
+        self.assertEqual("error", movies.status)
+        self.assertEqual("Some folders could not be read", movies.error)
+
+    def test_failed_cache_save_does_not_block_scanned_playback(self):
+        cache = AtomicJsonCache(os.path.join(self.tempdir.name, "unwritable.json"))
+        cache.save = lambda mapping: False
+        service = self.service(self.mixed_files(), self.matched_tmdb(), cache=cache)
+        movies, unused_shows = service.open_library()
+        result = service.playback(movies.cards[0].action)
+        self.assertTrue(result.succeeded)
+        self.assertIn("Oppenheimer.2023.mkv", result.list_item.getPath())
+
+    def test_cancelled_rescan_cannot_extend_memory_playback_authorization(self):
+        cache = AtomicJsonCache(os.path.join(self.tempdir.name, "unwritable.json"))
+        cache.save = lambda mapping: False
+        files = [local("Committed.2020.mkv", ParsedMedia("movie", "Committed", 2020))]
+        cancel = threading.Event()
+        calls = []
+
+        def search(params):
+            calls.append(params["query"])
+            if len(calls) > 1:
+                cancel.set()
+            return {"results": []}
+
+        def scanner(source, current_year, cancellation=None):
+            return scan(files)
+
+        service = LocalLibraryService(
+            Runtime(), FakeTMDB({"/3/search/movie": search}), cache,
+            lambda: self.source, lambda: self.language[0], scanner,
+            genre_repository=Genres(),
+        )
+        movies, = service.open_library()
+        self.assertTrue(service.playback(movies.cards[0].action).succeeded)
+        files[:] = [local("Partial.2024.mkv", ParsedMedia("movie", "Partial", 2024))]
+        with self.assertRaises(LocalScanAborted):
+            service.open_library(cancel)
+        partial = service.playback(self.source.file_id("Partial.2024.mkv"))
+        committed = service.playback(movies.cards[0].action)
+        self.assertFalse(partial.succeeded)
+        self.assertTrue(committed.succeeded)
+
+    def test_older_scan_cannot_replace_newer_catalog(self):
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        calls = []
+        results = {}
+
+        def scanner(source, current_year):
+            calls.append(source.root)
+            if len(calls) == 1:
+                first_entered.set()
+                self.assertTrue(release_first.wait(2))
+                return scan([local("Old/Show.S01E01.mkv", ParsedMedia("episode", "Old", 0, 1, 1))])
+            return scan([local("New/Show.S01E01.mkv", ParsedMedia("episode", "New", 0, 1, 1))])
+
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), self.cache, lambda: self.source,
+            lambda: self.language[0], scanner, genre_repository=Genres(),
+        )
+
+        def read(name):
+            results[name] = service.open_library()
+
+        first = threading.Thread(target=read, args=("old",))
+        second = threading.Thread(target=read, args=("new",))
+        first.start()
+        self.assertTrue(first_entered.wait(2))
+        second.start()
+        second.join(0.2)
+        release_first.set()
+        first.join(2)
+        second.join(2)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        episodes = service.open_episodes(results["new"][1].cards[0].media_id, 1)
+        self.assertEqual(1, len(episodes.cards))
+
+    def test_cancelled_detail_read_does_not_start(self):
+        service = self.service(self.mixed_files(), self.matched_tmdb())
+        unused_movies, shows = service.open_library()
+        show_id = shows.cards[0].media_id
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(LocalScanAborted):
+            service.open_seasons(show_id, cancel)
+        with self.assertRaises(LocalScanAborted):
+            service.open_episodes(show_id, 1, cancel)
+
+    def test_cancelled_scan_is_forwarded_and_does_not_commit(self):
+        cancel = threading.Event()
+
+        def scanner(source, current_year, cancellation):
+            self.assertIs(cancel, cancellation)
+            cancel.set()
+            return scan([local("Old.2020.mkv")])
+
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), self.cache, lambda: self.source,
+            lambda: self.language[0], scanner, genre_repository=Genres(),
+        )
+        with self.assertRaises(LocalScanAborted):
+            service.open_library(cancel)
+        self.assertIsNone(service._catalog)
+        self.assertEqual({}, dict(self.cache.load().get("sources", {})))
 
 
 if __name__ == "__main__":

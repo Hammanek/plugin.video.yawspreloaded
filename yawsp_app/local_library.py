@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import hashlib
 import math
 import posixpath
+import threading
 
 from yawsp_app.local_media import normalize_media_title
 from yawsp_app.local_scanner import LocalScanAborted, LocalSourceError
@@ -42,9 +43,16 @@ class LocalLibraryService:
         self._catalog = None
         self._document = None
         self._source_state = None
+        self._playback_files = frozenset()
+        self._operation_lock = threading.RLock()
 
     def _new_document(self):
         return {"version": _CACHE_VERSION, "sources": {}}
+
+    @staticmethod
+    def _check_cancel(cancel):
+        if cancel is not None and cancel.is_set():
+            raise LocalScanAborted("Local library scan was cancelled")
 
     def _load_state(self, source):
         document = self.cache.load()
@@ -159,8 +167,14 @@ class LocalLibraryService:
             "episode": parsed.episode,
         }
 
-    def _scan(self, source):
-        result = self.source_scanner(source, self.runtime.today().year)
+    def _scan(self, source, cancel=None):
+        self._check_cancel(cancel)
+        result = (
+            self.source_scanner(source, self.runtime.today().year)
+            if cancel is None
+            else self.source_scanner(source, self.runtime.today().year, cancel)
+        )
+        self._check_cancel(cancel)
         state = self._load_state(source)
         previous_files = dict(state["files"])
         current_paths = set()
@@ -170,6 +184,7 @@ class LocalLibraryService:
         resolved_groups = {}
 
         for file in result.files:
+            self._check_cancel(cancel)
             parsed = file.parsed
             if parsed.media not in ("movie", "episode"):
                 continue
@@ -208,37 +223,59 @@ class LocalLibraryService:
             show_id = hashlib.sha256((source.source_id + "|" + raw_identity).encode("utf-8")).hexdigest()
             title, unused_original = self._name(metadata, movie=False)
             year = self._year(metadata.get("first_air_date")) if metadata else parsed.year
-            shows[show_id] = _LocalShow(
+            current = _LocalShow(
                 show_id,
                 title or parsed.title or self.runtime.localized(30501),
                 year or parsed.year,
                 metadata,
                 tuple(files),
             )
+            existing = shows.get(show_id)
+            if existing is None:
+                shows[show_id] = current
+                continue
+            merged = {
+                file.relative_path.casefold(): file
+                for file in existing.files + current.files
+            }
+            shows[show_id] = _LocalShow(
+                show_id, existing.title, existing.year or current.year,
+                existing.metadata or current.metadata,
+                tuple(merged[key] for key in sorted(merged)),
+            )
+        self._check_cancel(cancel)
         self._save()
         return _Catalog(movies, shows, result.incomplete, "tmdb" in errors)
 
     def _signature_for(self, source):
         return source.root, source.username, source.password, self.language()
 
-    def open_library(self):
+    def open_library(self, cancel=None):
+        with self._operation_lock:
+            return self._open_library(cancel)
+
+    def _open_library(self, cancel=None):
+        self._check_cancel(cancel)
         source = self.source_loader()
         if source is None:
             return (Rail("local_movies", self.runtime.localized(30495), status="configuration", error=self.runtime.localized(30497)),)
         try:
-            catalog = self._scan(source)
+            catalog = self._scan(source, cancel)
         except LocalScanAborted:
             raise
         except LocalSourceError:
             return (Rail("local_movies", self.runtime.localized(30495), status="error", error=self.runtime.localized(30499)),)
+        self._check_cancel(cancel)
         self._signature = self._signature_for(source)
         self._catalog = catalog
+        self._playback_files = frozenset(self._source_state.get("files", ()))
         error = self.runtime.localized(30500) if catalog.incomplete else self.runtime.localized(30402) if catalog.tmdb_error else ""
+        empty = not catalog.movies and not catalog.shows
         movies = Rail(
             "local_movies", self.runtime.localized(30495),
             tuple(sorted((self._movie_card(file, metadata) for file, metadata in catalog.movies), key=lambda card: czech_sort_key(card.title))),
-            status="content" if catalog.movies else "empty",
-            error=self.runtime.localized(30498) if not catalog.movies and not catalog.shows else error,
+            status="error" if empty and catalog.incomplete else "content" if catalog.movies else "empty",
+            error=self.runtime.localized(30500) if empty and catalog.incomplete else self.runtime.localized(30498) if empty else error,
         )
         rails = [movies]
         if catalog.shows:
@@ -249,12 +286,13 @@ class LocalLibraryService:
             ))
         return tuple(rails)
 
-    def _ensure_catalog(self):
+    def _ensure_catalog(self, cancel=None):
+        self._check_cancel(cancel)
         source = self.source_loader()
         if source is None:
             raise LocalSourceError("Local source is not configured")
         if self._catalog is None or self._signature != self._signature_for(source):
-            self.open_library()
+            self.open_library(cancel)
         if self._catalog is None:
             raise LocalSourceError("Local catalog is unavailable")
         return source
@@ -265,7 +303,8 @@ class LocalLibraryService:
             raise LocalSourceError("Local show is unavailable")
         return show
 
-    def _detail(self, metadata, path):
+    def _detail(self, metadata, path, cancel=None):
+        self._check_cancel(cancel)
         if not metadata or metadata.get("id") is None or not self.runtime.get_setting("tmdb_api_key").strip():
             return None
         key = self.language() + "|" + path
@@ -276,16 +315,18 @@ class LocalLibraryService:
             metadata_value = self.client.get(path)
         except (TMDBError, TypeError, ValueError, OverflowError):
             return None
+        self._check_cancel(cancel)
         if not isinstance(metadata_value, dict):
             return None
         details[key] = {"metadata": metadata_value}
         self._save()
         return metadata_value
 
-    def open_seasons(self, show_id):
-        self._ensure_catalog()
-        show = self._show(show_id)
-        detail = self._detail(show.metadata, "/3/tv/{0}".format(show.metadata["id"])) if show.metadata else None
+    def open_seasons(self, show_id, cancel=None):
+        with self._operation_lock:
+            self._ensure_catalog(cancel)
+            show = self._show(show_id)
+            detail = self._detail(show.metadata, "/3/tv/{0}".format(show.metadata["id"]), cancel) if show.metadata else None
         season_values = {
             value.get("season_number"): value
             for value in (detail or {}).get("seasons", ())
@@ -313,38 +354,43 @@ class LocalLibraryService:
         return Rail("local_seasons", show.title, tuple(cards), status="content" if cards else "empty")
 
     def playback(self, file_id):
-        source = self.source_loader()
-        failed = False
-        relative_path = ""
-        if source is not None:
-            try:
-                relative_path = source.relative_path(file_id)
-            except ValueError:
+        with self._operation_lock:
+            source = self.source_loader()
+            failed = False
+            relative_path = ""
+            if source is not None:
+                try:
+                    relative_path = source.relative_path(file_id)
+                except ValueError:
+                    failed = True
+            else:
                 failed = True
-        else:
-            failed = True
-        if not failed:
-            document = self.cache.load()
-            sources = document.get("sources", {}) if isinstance(document, dict) else {}
-            state = sources.get(source.source_id, {}) if isinstance(sources, dict) else {}
-            files = state.get("files", {}) if isinstance(state, dict) else {}
-            failed = not isinstance(files, dict) or relative_path not in files
-        if failed:
-            return PlaybackResult(False, self.runtime.list_item(label=self.runtime.localized(30502)))
-        path = source.authenticated_root + "/" + relative_path
-        return PlaybackResult(True, self.runtime.list_item(label=posixpath.basename(relative_path), path=path))
+            if not failed:
+                document = self.cache.load()
+                sources = document.get("sources", {}) if isinstance(document, dict) else {}
+                state = sources.get(source.source_id, {}) if isinstance(sources, dict) else {}
+                files = state.get("files", {}) if isinstance(state, dict) else {}
+                failed = not isinstance(files, dict) or relative_path not in files
+                if failed and self._signature and self._signature[0] == source.root:
+                    failed = relative_path not in self._playback_files
+            if failed:
+                return PlaybackResult(False, self.runtime.list_item(label=self.runtime.localized(30502)))
+            path = source.authenticated_root + "/" + relative_path
+            return PlaybackResult(True, self.runtime.list_item(label=posixpath.basename(relative_path), path=path))
 
-    def open_episodes(self, show_id, season):
-        self._ensure_catalog()
-        show = self._show(show_id)
-        files = sorted(
-            (file for file in show.files if file.parsed.season == season),
-            key=lambda file: (file.parsed.episode, file.relative_path.casefold()),
-        )
-        detail = self._detail(
-            show.metadata,
-            "/3/tv/{0}/season/{1}".format(show.metadata["id"], season),
-        ) if show.metadata else None
+    def open_episodes(self, show_id, season, cancel=None):
+        with self._operation_lock:
+            self._ensure_catalog(cancel)
+            show = self._show(show_id)
+            files = sorted(
+                (file for file in show.files if file.parsed.season == season),
+                key=lambda file: (file.parsed.episode, file.relative_path.casefold()),
+            )
+            detail = self._detail(
+                show.metadata,
+                "/3/tv/{0}/season/{1}".format(show.metadata["id"], season),
+                cancel,
+            ) if show.metadata else None
         episodes = {
             value.get("episode_number"): value
             for value in (detail or {}).get("episodes", ())

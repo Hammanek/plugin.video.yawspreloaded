@@ -554,11 +554,11 @@ class NetflixWebshareTests(NativeWindowTests):
                 if media in ("movie", "query"):
                     self.assertEqual(self.window.screen, "files")
                     self.assertIsNone(self.window.detail_card)
-                    self.assertTrue(self.window.getControl(1013).visible)
+                    self.assertFalse(self.window.getControl(1013).visible)
                     continue
 
                 self.assertEqual(self.window.detail_card.media, media)
-                self.assertEqual(self.window.getControl(1013).visible, media == "file")
+                self.assertFalse(self.window.getControl(1013).visible)
                 if media == "file":
                     continue
 
@@ -570,7 +570,7 @@ class NetflixWebshareTests(NativeWindowTests):
                     self.assertEqual(
                         self.providers.searches[-1], ("Alpha", 0, None, "largest"),
                     )
-                    self.assertEqual(self.window.getControl(1013).visible, True)
+                    self.assertFalse(self.window.getControl(1013).visible)
 
     def test_file_play_closes_once_while_info_download_and_trailer_stay_open(self):
         self.open_file()

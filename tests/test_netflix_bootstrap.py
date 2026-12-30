@@ -88,9 +88,16 @@ class NetflixLocalBootstrapTests(unittest.TestCase):
                 addon.settings["local_username"],
                 addon.settings["local_password"],
             )
-            kwargs["source_scanner"](source, date.today().year)
+            cancel = mock.Mock()
+            cancel.is_set.return_value = False
+            xbmc.Monitor.return_value.abortRequested.return_value = False
+            kwargs["source_scanner"](source, date.today().year, cancel)
             self.assertEqual(source, scanner.call_args.args[1])
             self.assertEqual(date.today().year, scanner.call_args.args[2])
+            abort = scanner.call_args.kwargs["abort"]
+            self.assertFalse(abort())
+            cancel.is_set.return_value = True
+            self.assertTrue(abort())
             self.assertEqual(kwargs["language"](), "en-US")
             close()
             parent_session.close.assert_called_once_with()

@@ -217,6 +217,17 @@ class NetflixProviderTests(ProvidersFixture):
         local.open_episodes.assert_called_once_with("show-id", 2)
         local.playback.assert_called_once_with("file-id")
 
+    def test_local_reads_forward_worker_cancellation(self):
+        local = mock.Mock()
+        provider = self.build(local_library=local)
+        cancel = object()
+        provider.open_local_library(cancel)
+        provider.open_local_seasons("show-id", cancel)
+        provider.open_local_episodes("show-id", 2, cancel)
+        local.open_library.assert_called_once_with(cancel)
+        local.open_seasons.assert_called_once_with("show-id", cancel)
+        local.open_episodes.assert_called_once_with("show-id", 2, cancel)
+
     def test_discovery_titles_share_one_canonical_source_mapping(self):
         from yawsp_app.netflix_data import CATALOG_LABEL_IDS
 

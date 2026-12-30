@@ -96,8 +96,8 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertIsNone(control.find("textwidth"))
                     self.assertEqual(control.findtext("height"), "36")
                 primary = root.find(".//control[@id='1005']")
-                self.assertEqual(primary.findtext("textoffsetx"), "22")
-                self.assertEqual(expected[1005][0] - 2 * 22 - 2, 129)
+                self.assertIsNone(primary.find("textoffsetx"))
+                self.assertEqual(primary.findtext("align"), "center")
                 self.assertTrue(root.find(".//control[@id='5600']") is not None)
                 self.assertTrue(root.find(".//control[@id='59999']") is not None)
 
@@ -115,6 +115,8 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                     self.assertEqual(control.findtext("focusedcolor"), "FF101014")
                 primary = root.find(".//control[@id='1005']")
                 self.assertEqual(primary.findtext("textcolor"), "FFF6F6F7")
+                self.assertEqual(primary.findtext("align"), "center")
+                self.assertIsNone(primary.find("textoffsetx"))
 
     def test_monogram_pool_is_bounded_and_identical_in_both_layouts(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
@@ -143,9 +145,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertTrue(primary.findtext("texturefocus").endswith("/primary-action.png"))
                 icon = root.find(".//control[@id='1013']")
                 self.assertIsNotNone(icon)
-                self.assertEqual(icon.findtext("visible"), "Control.IsVisible(1005)")
-                expected_y = "346" if filename == "NetflixFontsetHome.xml" else "348"
-                self.assertEqual((icon.findtext("posx"), icon.findtext("posy"), icon.findtext("width"), icon.findtext("height")), ("38", expected_y, "8", "10"))
+                self.assertEqual(icon.findtext("visible"), "false")
 
     def test_navigation_focus_uses_existing_nocturne_geometry_not_red_outline(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
@@ -176,7 +176,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 self.assertIsNone(kicker.findtext("label"))
                 for identifier in range(1005, 1012):
                     self.assertEqual(root.find(".//control[@id='{0}']".format(identifier)).findtext("posy"), str(329 + offset))
-                self.assertEqual(root.find(".//control[visible='Control.IsVisible(1005)']").findtext("posy"), str(342 + offset))
+                self.assertEqual(root.find(".//control[@id='1013']").findtext("posy"), str(342 + offset))
                 self.assertEqual(int(root.find(".//control[@id='5660']").findtext("posy")) - (329 + offset + 36), 20)
 
     def test_live_grid_title_and_more_positions_follow_reference(self):

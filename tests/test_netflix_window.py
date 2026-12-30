@@ -333,6 +333,7 @@ class Providers:
         self.show_values = [media_card(3, "Series", "tvshow")]
         self.local_rails = None
         self.local_playback_result = None
+        self.local_cancels = []
 
     def read_watchlist_preview(self, category):
         self.calls.append(("preview", category))
@@ -361,7 +362,9 @@ class Providers:
         card = media_card(show_id, "Pilot", "episode", episode_search(BASE, title, season, 4))
         return (replace(card, season=season, episode=4, duration=1440, genres=()),)
 
-    def open_local_library(self):
+    def open_local_library(self, cancel=None):
+        if cancel is not None:
+            self.local_cancels.append(cancel)
         self.calls.append(("local_library",))
         if self.local_rails is not None:
             return self.local_rails() if callable(self.local_rails) else self.local_rails
@@ -372,12 +375,16 @@ class Providers:
             Rail("local_shows", "Seriály", (show,), status="content"),
         )
 
-    def open_local_seasons(self, show_id):
+    def open_local_seasons(self, show_id, cancel=None):
+        if cancel is not None:
+            self.local_cancels.append(cancel)
         self.calls.append(("local_seasons", show_id))
         season = media_card("local-season", "Sezóna 1", "season", "local-show")
         return Rail("local_seasons", "Local show", (season,), status="content")
 
-    def open_local_episodes(self, show_id, season):
+    def open_local_episodes(self, show_id, season, cancel=None):
+        if cancel is not None:
+            self.local_cancels.append(cancel)
         self.calls.append(("local_episodes", show_id, season))
         episode = media_card("local-episode", "Local episode", "episode", "local-episode")
         return Rail("local_episodes", "Sezóna 1", (episode,), status="content")
@@ -3616,13 +3623,13 @@ class DelayedProviders(Providers):
         self.delayed()
         return super().webshare_search(what, offset, category, sort)
 
-    def open_local_library(self):
+    def open_local_library(self, cancel=None):
         self.delayed()
-        return super().open_local_library()
+        return super().open_local_library(cancel)
 
-    def open_local_seasons(self, show_id):
+    def open_local_seasons(self, show_id, cancel=None):
         self.delayed()
-        return super().open_local_seasons(show_id)
+        return super().open_local_seasons(show_id, cancel)
 
 
 class DelayedReadWindowTests(unittest.TestCase):
@@ -4905,7 +4912,7 @@ class PresentationInvalidationTests(unittest.TestCase):
 
                 for control_id in window._visible_actions:
                     self.assertEqual(window.getControl(control_id).position[1], 329 + offset)
-                self.assertEqual(window.getControl(1013).position, (38, 342 + offset))
+                self.assertFalse(window.getControl(1013).visible)
                 for control_id, baseline in (
                     (5660, 385), (5301, 385), (5500, 417), (5600, 417),
                     (5661, 549), (5302, 549), (5501, 581), (5601, 581),
@@ -5262,14 +5269,14 @@ class ResourceShapeTests(unittest.TestCase):
         self.assertEqual(root.find(".//control[@id='1009']").findtext("width"), "69")
         self.assertEqual(root.find(".//control[@id='1009']").findtext("height"), "36")
         self.assertEqual(root.find(".//control[@id='1009']/texturenofocus").get("border"), "4")
-        self.assertEqual(root.find(".//control[@id='1005']").findtext("align"), "left")
-        self.assertEqual(root.find(".//control[@id='1005']").findtext("textoffsetx"), "22")
+        self.assertEqual(root.find(".//control[@id='1005']").findtext("align"), "center")
+        self.assertIsNone(root.find(".//control[@id='1005']").find("textoffsetx"))
         self.assertIsNone(root.find(".//control[@id='1005']").find("textwidth"))
         self.assertEqual(root.find(".//control[@id='1005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30452]")
         self.assertEqual(root.find(".//control[@id='2005']").findtext("label"), "$ADDON[plugin.video.yawspreloaded 30463]")
         play_icon = next((control for control in root.findall(".//control") if (control.findtext("texture") or "").endswith("/play-dark.png")), None)
         self.assertIsNotNone(play_icon)
-        self.assertEqual([play_icon.findtext(name) for name in ("posx", "posy", "width", "height")], ["38", "348", "8", "10"])
+        self.assertEqual(play_icon.findtext("visible"), "false")
         resources = Path(__file__).resolve().parents[1] / "resources/skins/default"
         self.assertTrue((resources / "media/play-dark.png").is_file())
 
@@ -5337,6 +5344,8 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.assertEqual("Seriály", window.controller.rails[1].title)
         self.assertIn(("local_library",), self.providers.calls)
         self.assertNotIn(("seasons", "local-show"), self.providers.calls)
+        self.assertEqual(1, len(self.providers.local_cancels))
+        self.assertFalse(self.providers.local_cancels[0].is_set())
 
     def test_local_movie_and_episode_play_directly_and_play_secret_free_ctas(self):
         self.window.onClick(2009)
@@ -5344,6 +5353,7 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.assertEqual("detail", self.window.screen)
         self.assertEqual([1005], self.window._visible_actions)
         self.assertEqual("Přehrát", self.window.getControl(1005).label)
+        self.assertFalse(self.window.getControl(1013).visible)
         movie = self.window.detail_card
         self.window._primary(movie)
         self.assertTrue(self.window.destination.succeeded)

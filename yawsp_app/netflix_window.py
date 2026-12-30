@@ -447,19 +447,19 @@ def create_window(
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "local_library":
                         try:
-                            rails = tuple(self.providers.open_local_library())
+                            rails = tuple(self.providers.open_local_library(cancel))
                         except (LocalSourceError, TMDBError, WebshareError, OSError, TypeError, ValueError, OverflowError):
                             rails = (Rail("local_movies", self._labels.text(30495), status="error", error=self._labels.text(30499)),)
                         return Outcome(intent, rails, tuple(handles))
                     if intent.kind == "local_seasons":
                         rail = guarded(
-                            lambda: self.providers.open_local_seasons(source[0]),
+                            lambda: self.providers.open_local_seasons(source[0], cancel),
                             "local_seasons", source[1],
                         )
                         return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "local_episodes":
                         rail = guarded(
-                            lambda: self.providers.open_local_episodes(source[0], source[1]),
+                            lambda: self.providers.open_local_episodes(source[0], source[1], cancel),
                             "local_episodes", source[2],
                         )
                         return Outcome(intent, rail, tuple(handles))
@@ -1810,7 +1810,7 @@ def create_window(
                 1009: show_trailer or show_remove,
                 1010: self.screen == "files" and self.next_offset is not None,
                 1011: self.screen == "files" and self.previous_offset is not None,
-                1013: is_file or is_local and media in ("movie", "episode"),
+                1013: False,
             }
             visible_actions = [1005] if has_primary and not utility_card else []
             visible_actions.extend(
@@ -1824,7 +1824,7 @@ def create_window(
             for control_id in range(1005, 1012):
                 width, text_width, text_offset = action_layout.measure_action(
                     self._action_layout_family, labels_by_id[control_id], legacy_widths[control_id],
-                    primary=control_id == 1005, play_icon=control_id == 1005 and (is_file or is_local and media in ("movie", "episode")),
+                    primary=control_id == 1005, play_icon=False,
                 )
                 widths[control_id], text_widths[control_id], text_offsets[control_id] = width, text_width, text_offset
             positions = {}

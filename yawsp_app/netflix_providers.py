@@ -771,14 +771,17 @@ class NetflixProviders:
             raise LocalSourceError("Local library is not configured")
         return self.local_library
 
-    def open_local_library(self):
-        return self._local_service().open_library()
+    def open_local_library(self, cancel=None):
+        service = self._local_service()
+        return service.open_library(cancel) if cancel is not None else service.open_library()
 
-    def open_local_seasons(self, show_id):
-        return self._local_service().open_seasons(show_id)
+    def open_local_seasons(self, show_id, cancel=None):
+        service = self._local_service()
+        return service.open_seasons(show_id, cancel) if cancel is not None else service.open_seasons(show_id)
 
-    def open_local_episodes(self, show_id, season):
-        return self._local_service().open_episodes(show_id, season)
+    def open_local_episodes(self, show_id, season, cancel=None):
+        service = self._local_service()
+        return service.open_episodes(show_id, season, cancel) if cancel is not None else service.open_episodes(show_id, season)
 
     def local_playback(self, file_id):
         return self._local_service().playback(file_id)

@@ -48,6 +48,9 @@ class LocalMediaParsingTests(unittest.TestCase):
         self.assertEqual(ParsedMedia("movie", ""), parse_media_path("", 2026))
         self.assertEqual(ParsedMedia("movie", "movie"), parse_media_path("movie.mkv", 2026))
         self.assertEqual("prilis zlutoucky", normalize_media_title(" Příliš_Žluťoučký "))
+        self.assertEqual("怪獣8号", normalize_media_title("怪獣8号"))
+        self.assertEqual("오징어 게임", normalize_media_title("오징어 게임"))
+        self.assertEqual("привет мир", normalize_media_title("Привет.Мир"))
 
 
 if __name__ == "__main__":

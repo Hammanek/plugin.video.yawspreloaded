@@ -128,9 +128,10 @@ def build_netflix_environment(addon):
         except ValueError:
             return None
 
-    def local_source_scanner(source, current_year):
+    def local_source_scanner(source, current_year, cancel=None):
         return scan_vfs(
-            xbmcvfs, source, current_year, abort=monitor.abortRequested,
+            xbmcvfs, source, current_year,
+            abort=lambda: monitor.abortRequested() or cancel is not None and cancel.is_set(),
         )
 
     local_library = LocalLibraryService(
