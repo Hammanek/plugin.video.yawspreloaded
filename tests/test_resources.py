@@ -155,6 +155,21 @@ NOCTURNE_STRINGS += (
     (30490, "This file cannot be played with a free account", "Tento soubor nelze s free účtem přehrát", "Tento súbor nemožno prehrať s free účtom"),
 )
 NOCTURNE_IDS = {entry[0] for entry in NOCTURNE_STRINGS}
+LOCAL_LIBRARY_STRINGS = (
+    (30491, "Local library", "Lokální knihovna", "Lokálna knižnica"),
+    (30492, "Network path (SMB)", "Síťová cesta (SMB)", "Sieťová cesta (SMB)"),
+    (30493, "Username", "Uživatelské jméno", "Používateľské meno"),
+    (30494, "Password", "Heslo", "Heslo"),
+    (30495, "Local movies", "Lokální filmy", "Lokálne filmy"),
+    (30496, "Local TV shows", "Lokální seriály", "Lokálne seriály"),
+    (30497, "Set up the local library in settings", "Nastavte lokální knihovnu v nastavení doplňku", "Nastavte lokálnu knižnicu v nastavení doplnku"),
+    (30498, "No local videos found", "Nebyly nalezeny žádné lokální video soubory", "Neboli nájdené žiadne lokálne video súbory"),
+    (30499, "Local library unavailable", "Lokální knihovna není dostupná", "Lokálna knižnica nie je dostupná"),
+    (30500, "Some folders could not be read", "Některé složky se nepodařilo přečíst", "Niektoré priečinky sa nepodarilo prečítať"),
+    (30501, "Unrecognized", "Nerozpoznáno", "Nerozpoznané"),
+    (30502, "Local file cannot be played", "Lokální soubor nelze přehrát", "Lokálny súbor nemožno prehrať"),
+)
+LOCAL_LIBRARY_IDS = {entry[0] for entry in LOCAL_LIBRARY_STRINGS}
 
 
 def load_catalog(language):
@@ -351,6 +366,32 @@ class ResourceContractTests(unittest.TestCase):
                         expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]
                         self.assertEqual(entries[string_id]["msgstr"], expected)
 
+    def test_local_library_ids_have_exact_native_wording(self):
+        self.assertEqual(LOCAL_LIBRARY_IDS, set(range(30491, 30503)))
+        for language, translation_index in (("cs_CZ", 2), ("sk_SK", 3), ("en_GB", None)):
+            with self.subTest(language=language):
+                _, entries = load_catalog(language)
+                for string_id, msgid, czech, slovak in LOCAL_LIBRARY_STRINGS:
+                    with self.subTest(language=language, string_id=string_id):
+                        self.assertEqual(entries[string_id]["msgid"], msgid)
+                        expected = "" if translation_index is None else (czech, slovak)[translation_index - 2]
+                        self.assertEqual(entries[string_id]["msgstr"], expected)
+
+    def test_local_library_settings_and_both_skin_navigation_controls_exist(self):
+        settings = ET.parse(str(ROOT / "resources/settings.xml")).getroot()
+        values = {setting.get("id"): setting for setting in settings.iter("setting")}
+        for setting_id, label in (("local_path", "30492"), ("local_username", "30493"), ("local_password", "30494")):
+            with self.subTest(setting_id=setting_id):
+                self.assertEqual(values[setting_id].get("label"), label)
+        self.assertEqual(values["local_password"].get("option"), "hidden")
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(filename=filename):
+                path = ROOT / "resources/skins/default/720p" / filename
+                identifiers = [control.get("id") for control in ET.parse(str(path)).getroot().iter("control")]
+                self.assertEqual(1, identifiers.count("2009"))
+                for control_id in range(2001, 2010):
+                    self.assertIn(str(control_id), identifiers)
+
     def test_all_settings_numeric_labels_and_lvalues_resolve(self):
         settings = ET.parse(str(ROOT / "resources/settings.xml")).getroot()
         references = set()
@@ -366,7 +407,7 @@ class ResourceContractTests(unittest.TestCase):
                 values = lvalues.split("|")
                 self.assertTrue(all(value.isdigit() for value in values), lvalues)
                 references.update(int(value) for value in values)
-        self.assertEqual(new_tmdb_labels, set(range(30426, 30433)) | {30444, 30445})
+        self.assertEqual(new_tmdb_labels, set(range(30426, 30433)) | {30444, 30445} | set(range(30491, 30495)))
         for language in CATALOGS:
             with self.subTest(language=language):
                 _, entries = load_catalog(language)

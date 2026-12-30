@@ -26,6 +26,9 @@ _ALLOWED_KINDS = frozenset((
     "discovery",
     "seasons",
     "episodes",
+    "local_library",
+    "local_seasons",
+    "local_episodes",
     "webshare_search",
     "webshare_collection",
     "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
@@ -34,7 +37,7 @@ _ACTION_KINDS = frozenset((
     "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
 ))
 _SYMBOLIC_FAILURES = frozenset((
-    "TMDB", "Webshare", "configuration", "storage", "unsupported",
+    "TMDB", "Webshare", "SMB", "configuration", "storage", "unsupported",
 ))
 _PRIMITIVES = (type(None), bool, int, float, str, bytes)
 _WATCHLIST_PAIR_KINDS = frozenset((

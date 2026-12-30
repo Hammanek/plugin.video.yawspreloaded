@@ -5,7 +5,7 @@ from yawsp_app.netflix_data import Rail
 from yawsp_app.nocturne_grid import build_grid_document
 from yawsp_app.nocturne_remote_router import (
     ActionRouteTargets, GridRouteTargets, NavigationRouteTargets,
-    PresentationRouteState, RouteCommand, RemoteRouter,
+    PresentationRouteState, RouteCommand, RemoteRouter, navigation_for_screen,
 )
 
 
@@ -21,6 +21,12 @@ class FakeClock:
 
 
 class RemoteRouterTests(unittest.TestCase):
+    def test_local_screens_and_details_keep_local_navigation_active(self):
+        for origin in ("local_library", "local_seasons", "local_episodes"):
+            with self.subTest(origin=origin):
+                self.assertEqual(2009, navigation_for_screen(origin, origin, None))
+                self.assertEqual(2009, navigation_for_screen("detail", origin, None))
+
     def test_click_select_echo_is_consumed_once_and_cannot_cross_epoch(self):
         clock = FakeClock()
         router = RemoteRouter(clock)

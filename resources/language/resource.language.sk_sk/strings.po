@@ -569,6 +569,22 @@ msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr "Tento súbor nemožno prehrať s free účtom"
 
+msgctxt "#30491"
+msgid "Local library"
+msgstr "Lokálna knižnica"
+
+msgctxt "#30492"
+msgid "Network path (SMB)"
+msgstr "Sieťová cesta (SMB)"
+
+msgctxt "#30493"
+msgid "Username"
+msgstr "Používateľské meno"
+
+msgctxt "#30494"
+msgid "Password"
+msgstr "Heslo"
+
 msgctxt "#30495"
 msgid "Local movies"
 msgstr "Lokálne filmy"

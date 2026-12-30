@@ -1753,11 +1753,13 @@ class NetflixWebshareTests(NativeWindowTests):
     def test_remote_arrows_reach_every_top_navigation_item_in_both_directions(self):
         self.window.doModal()
         self.window.setFocusId(2001)
-        for expected in range(2002, 2009):
+        for expected in range(2002, 2010):
             self.window.onAction(mock.Mock(getId=lambda: 2))
             self.assertEqual(self.window.getFocusId(), expected)
         self.window.onAction(mock.Mock(getId=lambda: 2))
         self.assertEqual(self.window.getFocusId(), 2001)
+        self.window.onAction(mock.Mock(getId=lambda: 1))
+        self.assertEqual(self.window.getFocusId(), 2009)
         for expected in range(2008, 2000, -1):
             self.window.onAction(mock.Mock(getId=lambda: 1))
             self.assertEqual(self.window.getFocusId(), expected)

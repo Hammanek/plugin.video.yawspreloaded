@@ -12,6 +12,7 @@ from yawsp_app.netflix_data import Card, Rail, episode_search, largest_search
 from yawsp_app.netflix_providers import NetflixProviders
 from yawsp_app.netflix_window import create_window as create_native_window
 from yawsp_app.nocturne_grid import scroll_to_target
+from yawsp_app.runtime import PlaybackResult
 from yawsp_app.tmdb import TMDBError
 from yawsp_app.watchlist_snapshot import SnapshotScope, WatchlistSnapshotStore
 from yawsp_app.webshare_operations import SearchResult
@@ -68,6 +69,10 @@ class Addon:
             30480: "Nejlépe hodnocené filmy", 30481: "Populární seriály", 30482: "Nejlépe hodnocené seriály",
             30483: "Přidat do fronty", 30484: "Odebrat z fronty",
             30485: "Moje filmy", 30486: "Moje seriály",
+            30491: "Lokální knihovna", 30495: "Lokální filmy", 30496: "Lokální seriály",
+            30497: "Nastavte lokální knihovnu", 30498: "Žádná lokální videa",
+            30499: "Lokální knihovna není dostupná", 30500: "Neúplný scan",
+            30502: "Lokální soubor nelze přehrát",
             30487: "Příprava přehrávání · měřím rychlost stahování… · {0} %",
             30488: "Příprava přehrávání · odhad spuštění za {0} · {1} %",
             30489: "Příprava přehrávání · před spuštěním je nutné stáhnout celý soubor · {0} %",
@@ -87,6 +92,9 @@ class ListItem:
 
     def setProperty(self, key, value):
         self.properties[key] = value
+
+    def getPath(self):
+        return self.path
 
 
 def legacy_grid_section(window, control_id):
@@ -323,6 +331,8 @@ class Providers:
         self.watched = []
         self.watchlist_values = [media_card(1, "Alpha"), media_card(2, "Beta")]
         self.show_values = [media_card(3, "Series", "tvshow")]
+        self.local_rails = None
+        self.local_playback_result = None
 
     def read_watchlist_preview(self, category):
         self.calls.append(("preview", category))
@@ -350,6 +360,33 @@ class Providers:
         self.calls.append(("episodes", show_id, season, title))
         card = media_card(show_id, "Pilot", "episode", episode_search(BASE, title, season, 4))
         return (replace(card, season=season, episode=4, duration=1440, genres=()),)
+
+    def open_local_library(self):
+        self.calls.append(("local_library",))
+        if self.local_rails is not None:
+            return self.local_rails() if callable(self.local_rails) else self.local_rails
+        movie = media_card("local-file", "Local movie", "movie", "local-file")
+        show = media_card("local-show", "Local show", "tvshow", "local-show")
+        return (
+            Rail("local_movies", "Lokální filmy", (movie,), status="content"),
+            Rail("local_shows", "Lokální seriály", (show,), status="content"),
+        )
+
+    def open_local_seasons(self, show_id):
+        self.calls.append(("local_seasons", show_id))
+        season = media_card("local-season", "Sezóna 1", "season", "local-show")
+        return Rail("local_seasons", "Local show", (season,), status="content")
+
+    def open_local_episodes(self, show_id, season):
+        self.calls.append(("local_episodes", show_id, season))
+        episode = media_card("local-episode", "Local episode", "episode", "local-episode")
+        return Rail("local_episodes", "Sezóna 1", (episode,), status="content")
+
+    def local_playback(self, file_id):
+        self.calls.append(("local_playback", file_id))
+        if self.local_playback_result is not None:
+            return self.local_playback_result
+        return PlaybackResult(True, ListItem("Local playback", "smb://MINIPC/Elements/Filmy/" + str(file_id)))
 
     def mark_watched(self, media_id, category):
         self.watched.append(media_id)
@@ -3579,6 +3616,14 @@ class DelayedProviders(Providers):
         self.delayed()
         return super().webshare_search(what, offset, category, sort)
 
+    def open_local_library(self):
+        self.delayed()
+        return super().open_local_library()
+
+    def open_local_seasons(self, show_id):
+        self.delayed()
+        return super().open_local_seasons(show_id)
+
 
 class DelayedReadWindowTests(unittest.TestCase):
     def setUp(self):
@@ -5268,6 +5313,152 @@ class ResourceShapeTests(unittest.TestCase):
             self.assertEqual(len(root.findall(".//control[@id='{0}']".format(5600 + slot))), 1)
         for control_id, namespace in ((5701, "image"), (5702, "image"), (5703, "button")):
             self.assertEqual(root.find(".//control[@id='{0}']".format(control_id)).get("type"), namespace)
+
+
+class LocalLibraryWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.providers = Providers()
+        self.xbmcgui = mock.Mock(WindowXML=WindowXML, ListItem=ListItem)
+        self.window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+        self.addCleanup(self.window.close_resources)
+
+    def click_card(self, section, index=0):
+        self.window.controller.focus(section, index)
+        self.window._render_rail_controls()
+        self.window.onClick(self.window._grid_control_for_target(section, index))
+
+    def test_local_navigation_loads_movies_and_shows_without_tmdb_account(self):
+        addon = Addon()
+        addon.settings.update(tmdb_access_token="", tmdb_account_id="")
+        window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+        self.addCleanup(window.close_resources)
+        window.onClick(2009)
+        self.assertEqual("local_library", window.screen)
+        self.assertEqual(["local_movies", "local_shows"], [rail.key for rail in window.controller.rails])
+        self.assertEqual("Lokální filmy", window.controller.rails[0].title)
+        self.assertEqual("Lokální seriály", window.controller.rails[1].title)
+        self.assertIn(("local_library",), self.providers.calls)
+        self.assertNotIn(("seasons", "local-show"), self.providers.calls)
+
+    def test_local_movie_and_episode_play_directly_and_play_secret_free_ctas(self):
+        self.window.onClick(2009)
+        self.click_card(0)
+        self.assertEqual("detail", self.window.screen)
+        self.assertEqual([1005], self.window._visible_actions)
+        self.assertEqual("Přehrát", self.window.getControl(1005).label)
+        movie = self.window.detail_card
+        self.window._primary(movie)
+        self.assertTrue(self.window.destination.succeeded)
+        self.assertEqual("local-file", self.providers.calls[-1][1])
+        self.assertNotIn("plugin", self.window.destination.list_item.getPath())
+
+        self.providers.local_playback_result = None
+        cards = self.providers.open_local_episodes("local-show", 1).cards
+        self.window.screen = "local_episodes"
+        self.window.detail_origin = "local_episodes"
+        self.window._reset_rails([self.providers.open_local_episodes("local-show", 1)])
+        self.window._open_detail(cards[0])
+        self.assertEqual([1005], self.window._visible_actions)
+        self.window._primary(cards[0])
+        self.assertTrue(self.window.destination.succeeded)
+
+    def test_local_show_season_episode_and_back_flow(self):
+        self.window.onClick(2009)
+        self.click_card(1)
+        show = self.window.detail_card
+        self.window.onClick(1005)
+        self.assertEqual("local_seasons", self.window.screen)
+        self.assertIn(("local_seasons", "local-show"), self.providers.calls)
+        season = self.window.controller.hero
+        self.window.onClick(1005)
+        self.assertEqual("local_episodes", self.window.screen)
+        self.assertIn(("local_episodes", "local-show", 1), self.providers.calls)
+        episode = self.window.controller.hero
+        self.window._open_detail(episode)
+        self.window.onAction(type("Action", (), {"getId": lambda self: 10})())
+        self.assertEqual("local_episodes", self.window.screen)
+        self.assertNotIn(("seasons", "local-show"), self.providers.calls)
+        self.assertIsNotNone(season)
+
+    def test_local_states_and_retry(self):
+        cases = (
+            (Rail("local_movies", "Lokální filmy", status="configuration", error="Nastavte lokální knihovnu"), "configuration"),
+            (Rail("local_movies", "Lokální filmy", status="empty", error="Žádná lokální videa"), "empty"),
+            (Rail("local_movies", "Lokální filmy", status="error", error="Lokální knihovna není dostupná"), "error"),
+        )
+        for rail, status in cases:
+            with self.subTest(status=status):
+                self.providers.local_rails = (rail,)
+                self.window.onClick(2009)
+                self.assertEqual(status, self.window.controller.rails[0].status)
+
+        self.providers.local_rails = (
+            Rail("local_movies", "Lokální filmy", (media_card("local-file", "Available", action="local-file"),), status="content", error="Neúplný scan"),
+        )
+        self.window.onClick(2009)
+        self.assertEqual("Neúplný scan", self.window.controller.rails[0].error)
+        self.providers.local_rails = (
+            Rail("local_movies", "Lokální filmy", status="error", error="Lokální knihovna není dostupná"),
+        )
+        self.window.onClick(2009)
+        self.providers.local_rails = None
+        status_control = self.window._grid_control_for_target(0, 0)
+        self.window.onClick(status_control)
+        self.assertEqual("content", self.window.controller.rails[0].status)
+        self.assertEqual("local-file", self.window.controller.hero.media_id)
+
+    def test_local_playback_snapshot_restores_without_secrets(self):
+        self.window.onClick(2009)
+        self.click_card(0)
+        snapshot = self.window.capture_presentation_snapshot()
+        serialized = repr(snapshot)
+        self.assertNotIn("fake-password", serialized)
+        self.assertNotIn("smb://fake-user", serialized)
+        restored = create_native_window(
+            Addon(), providers=self.providers, gui=self.xbmcgui,
+            presentation_snapshot=snapshot,
+        )
+        self.addCleanup(restored.close_resources)
+        restored.doModal()
+        self.assertEqual("detail", restored.screen)
+        self.assertEqual("local_library", restored.detail_origin)
+        self.assertEqual("local-file", restored.detail_card.media_id)
+
+
+class LocalDelayedReadWindowTests(DelayedReadWindowTests):
+    def test_stale_local_read_is_ignored_after_navigation_and_settings(self):
+        for scenario in ("navigation", "settings"):
+            with self.subTest(scenario=scenario):
+                self.setUp()
+                try:
+                    window = self.make_window()
+                    window.initialized = True
+                    window.onClick(2009)
+                    self.assertTrue(self.providers.provider_entered.wait(2))
+                    old_intent = window._nocturne_active_intent
+                    applied = []
+                    apply_outcome = window._apply_nocturne_outcome
+
+                    def record(outcome):
+                        if apply_outcome(outcome):
+                            applied.append(outcome.intent)
+
+                    window._apply_nocturne_outcome = record
+                    if scenario == "navigation":
+                        window._show_home()
+                    else:
+                        window._open_settings()
+                    self.providers.release.set()
+                    self.drain()
+                    self.assertNotIn(old_intent, applied)
+                    if scenario == "navigation":
+                        self.assertEqual("home", window.screen)
+                        self.assertFalse(any(rail.key.startswith("local_") for rail in window.controller.rails))
+                    else:
+                        self.assertEqual("local_library", window.screen)
+                        self.assertGreaterEqual(self.window._nocturne_sequence, old_intent.sequence + 1)
+                finally:
+                    self.finish()
 
 
 if __name__ == "__main__":

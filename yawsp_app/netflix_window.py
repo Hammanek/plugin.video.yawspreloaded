@@ -11,6 +11,7 @@ except ImportError:  # pragma: no cover
     from urllib import urlencode
     from urlparse import parse_qs, urlsplit
 
+from yawsp_app.local_scanner import LocalSourceError
 from yawsp_app.netflix_controller import NetflixController
 from yawsp_app.netflix_data import CATALOG_LABEL_IDS, WATCHLIST_LABEL_IDS, Card, Rail
 from yawsp_app.netflix_grid_view import NativeGridRenderer
@@ -60,7 +61,9 @@ _NAVIGATION = {
     2005: "search",
     2006: "queue",
     2007: "history",
+    2009: "local_library",
 }
+_LOCAL_SCREENS = frozenset(("local_library", "local_seasons", "local_episodes"))
 _NATIVE_WINDOW_TYPES = {}
 
 
@@ -303,6 +306,8 @@ def create_window(
                     raise
 
             def error_symbol(error):
+                if isinstance(error, LocalSourceError):
+                    return "SMB"
                 if isinstance(error, WebshareError):
                     return "Webshare"
                 if isinstance(error, OSError):
@@ -320,7 +325,7 @@ def create_window(
                 def guarded(read, key, title):
                     try:
                         return read()
-                    except (TMDBError, WebshareError, OSError, TypeError, ValueError, OverflowError):
+                    except (LocalSourceError, TMDBError, WebshareError, OSError, TypeError, ValueError, OverflowError):
                         return Rail(key, title, status="error")
 
                 def guarded_detail(read, key, title):
@@ -440,6 +445,24 @@ def create_window(
                     if intent.kind == "discovery":
                         rail = guarded(lambda: discovery(source[0], source[1]), source[0], source[2])
                         return Outcome(intent, rail, tuple(handles))
+                    if intent.kind == "local_library":
+                        try:
+                            rails = tuple(self.providers.open_local_library())
+                        except (LocalSourceError, TMDBError, WebshareError, OSError, TypeError, ValueError, OverflowError):
+                            rails = (Rail("local_movies", self._labels.text(30495), status="error", error=self._labels.text(30499)),)
+                        return Outcome(intent, rails, tuple(handles))
+                    if intent.kind == "local_seasons":
+                        rail = guarded(
+                            lambda: self.providers.open_local_seasons(source[0]),
+                            "local_seasons", source[1],
+                        )
+                        return Outcome(intent, rail, tuple(handles))
+                    if intent.kind == "local_episodes":
+                        rail = guarded(
+                            lambda: self.providers.open_local_episodes(source[0], source[1]),
+                            "local_episodes", source[2],
+                        )
+                        return Outcome(intent, rail, tuple(handles))
                     if intent.kind == "seasons":
                         reader = getattr(self.providers, "nocturne_open_seasons", None)
                         read = lambda: reader(source[0], service) if reader is not None else self.providers.open_seasons(source[0])
@@ -514,7 +537,8 @@ def create_window(
                 kind: read_operation for kind in (
                     "previews", "watchlist", "watchlist_open",
                     "watchlist_open_manual", "watchlist_refresh", "discovery",
-                    "seasons", "episodes", "webshare_search", "webshare_collection",
+                    "seasons", "episodes", "local_library", "local_seasons",
+                    "local_episodes", "webshare_search", "webshare_collection",
                     "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
                 )
             }
@@ -1079,6 +1103,42 @@ def create_window(
                 (0, 1), previous=previous, original_focus=original_focus,
             )
 
+        def _show_local_library(self):
+            original_focus = self.getFocusId()
+            self._invalidate_nocturne_reads()
+            self._clear_history()
+            self.screen = "local_library"
+            self.detail_card = None
+            self._reset_rails([
+                Rail("local_movies", self._labels.text(30495), status="loading"),
+                Rail("local_shows", self._labels.text(30496), status="loading"),
+            ])
+            self._begin_nocturne_read(
+                "local_library", ("local_library",), (0, 1),
+                original_focus=original_focus,
+            )
+
+        def _show_local_seasons(self, card):
+            self.destination = None
+            self._season_show_card = card
+            self.detail_card = card
+            self._push_screen("local_seasons", ())
+            self.screen = "local_seasons"
+            self._reset_rails([Rail("local_seasons", card.title, status="loading")])
+            self._begin_nocturne_read(
+                "local_seasons", (card.media_id, card.title), (0,),
+            )
+
+        def _show_local_episodes(self, card):
+            self.destination = None
+            self.detail_card = card
+            self._push_screen("local_episodes", ())
+            self.screen = "local_episodes"
+            self._reset_rails([Rail("local_episodes", card.title, status="loading")])
+            self._begin_nocturne_read(
+                "local_episodes", (card.action, card.season, card.title), (0,),
+            )
+
         def _show_utility(self, name, origin="navigation"):
             restore_search = origin == "search" and self.screen == "search" and name != "search"
             if restore_search:
@@ -1410,7 +1470,7 @@ def create_window(
             if focus_id is None:
                 focus_id = self.getFocusId()
             navigation = tuple(
-                control_id for control_id in range(2001, 2009)
+                control_id for control_id in range(2001, 2010)
                 if not callable(getattr(self.getControl(control_id), "isVisible", None))
                 or self.getControl(control_id).isVisible()
             )
@@ -1641,7 +1701,7 @@ def create_window(
             active = self._active_navigation()
             localized = [
                 (control_id, self._labels.text(label_id))
-                for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463))
+                for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463), (2009, 30491))
             ]
             utilities = [
                 (control_id, self._labels.text(label_id))
@@ -1653,7 +1713,7 @@ def create_window(
                 entries.append((control_id, text, preferred_x, y, self.getControl(control_id).getWidth()))
             widths, positions = action_layout.layout_navigation(self._action_layout_family, entries)
             hidden = []
-            for control_id in range(2001, 2009):
+            for control_id in range(2001, 2010):
                 is_visible = getattr(self.getControl(control_id), "isVisible", None)
                 if callable(is_visible) and not is_visible():
                     hidden.append(control_id)
@@ -1661,11 +1721,11 @@ def create_window(
                 active, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized),
                 tuple(hidden),
-                tuple(self.getControl(control_id) for control_id in range(2001, 2009)),
+                tuple(self.getControl(control_id) for control_id in range(2001, 2010)),
             )
             if signature == self._navigation_signature:
                 return
-            for control_id in range(2001, 2009):
+            for control_id in range(2001, 2010):
                 self.getControl(control_id).setVisible(True)
             for control_id, text in localized + utilities:
                 control = self.getControl(control_id)
@@ -1717,6 +1777,7 @@ def create_window(
             is_file = media == "file"
             tmdb_retry = self._tmdb_matches(card)
             origin = self._effective_origin()
+            is_local = origin in _LOCAL_SCREENS
             primary_label = self._labels.text(30476) if tmdb_retry else self._labels.text(30458) if is_file else self._labels.text(30465) if media == "tvshow" else self._labels.text(30475) if media == "season" else self._labels.text(30205) if media == "new_query" else self._labels.text(30452)
             if self.screen == "detail" and card is not None and card.media == "season":
                 primary_label = self._labels.text(30410).format(card.season)
@@ -1725,6 +1786,13 @@ def create_window(
             show_refresh = is_file or self.screen == "watchlist"
             show_trailer = not tmdb_retry and media in ("movie", "tvshow")
             show_remove = origin == "history" and is_file and not tmdb_retry
+            if is_local:
+                primary_label = self._labels.text(30458) if media in ("movie", "episode") else self._labels.text(30465) if media == "tvshow" else self._labels.text(30475)
+                show_secondary = False
+                show_download = False
+                show_refresh = False
+                show_trailer = False
+                show_remove = False
             labels_by_id = {
                 1005: primary_label,
                 1006: self._labels.text(30211) if is_file else self._labels.text(30213) if media == "query" else self._labels.text(30414),
@@ -1742,7 +1810,7 @@ def create_window(
                 1009: show_trailer or show_remove,
                 1010: self.screen == "files" and self.next_offset is not None,
                 1011: self.screen == "files" and self.previous_offset is not None,
-                1013: is_file,
+                1013: is_file or is_local and media in ("movie", "episode"),
             }
             visible_actions = [1005] if has_primary and not utility_card else []
             visible_actions.extend(
@@ -1756,7 +1824,7 @@ def create_window(
             for control_id in range(1005, 1012):
                 width, text_width, text_offset = action_layout.measure_action(
                     self._action_layout_family, labels_by_id[control_id], legacy_widths[control_id],
-                    primary=control_id == 1005, play_icon=control_id == 1005 and is_file,
+                    primary=control_id == 1005, play_icon=control_id == 1005 and (is_file or is_local and media in ("movie", "episode")),
                 )
                 widths[control_id], text_widths[control_id], text_offsets[control_id] = width, text_width, text_offset
             positions = {}
@@ -2153,6 +2221,9 @@ def create_window(
             if self.screen == "detail" and self.detail_card == card:
                 return
             self._invalidate_nocturne_reads()
+            if card.media == "season" and self._effective_origin() in _LOCAL_SCREENS:
+                self._show_local_episodes(card)
+                return
             if card.media == "season":
                 self.destination = None
                 operation = ("episodes", card.media_id, card.season, card.original_title)
@@ -2360,7 +2431,23 @@ def create_window(
             self.search_sort = None
             self._show_webshare_results(card.original_title)
 
+        def _play_local(self, card):
+            result = self.providers.local_playback(card.action)
+            if not result.succeeded:
+                self.providers.runtime.notify(self._labels.text(30502))
+                return
+            self.destination = result
+            self._close_once()
+
         def _primary(self, card):
+            if self._effective_origin() in _LOCAL_SCREENS:
+                if card.media in ("movie", "episode"):
+                    self._play_local(card)
+                elif card.media == "tvshow":
+                    self._show_local_seasons(card)
+                elif card.media == "season":
+                    self._show_local_episodes(card)
+                return
             if self._tmdb_matches(card):
                 if card.media == "tvshow":
                     self._show_seasons(card)
@@ -2513,6 +2600,29 @@ def create_window(
                 self._present_rail(
                     index, rail, context["previous_focus"],
                     context["preserve_slots"].get(index, False),
+                    focus_revision=context["focus_revision"],
+                    focused_target=context["focused_target"],
+                    focused_card=context["focused_card"],
+                )
+                return True
+            if kind == "local_library":
+                if isinstance(payload, str):
+                    rails = tuple(self._read_error_rail(rail.key, rail.title) for rail in self.controller.rails)
+                else:
+                    rails = payload
+                rails = tuple(
+                    Rail(
+                        rail.key,
+                        rail.title + " · " + rail.error if rail.cards and rail.error else rail.title,
+                        rail.cards, status=rail.status, error=rail.error,
+                    ) for rail in rails
+                )
+                self._finish_read_group(context, rails, len(rails))
+                return True
+            if kind in ("local_seasons", "local_episodes"):
+                rail = self._read_error_rail(kind, source[-1]) if isinstance(payload, str) else payload
+                self._present_rail(
+                    0, rail, context["previous_focus"],
                     focus_revision=context["focus_revision"],
                     focused_target=context["focused_target"],
                     focused_card=context["focused_card"],
@@ -2800,7 +2910,7 @@ def create_window(
                     self._render_rail_controls()
                 else:
                     self._grid_renderer.hide_focus_frame()
-            elif 2001 <= controlId <= 2008:
+            elif controlId in _NAVIGATION:
                 self._grid_renderer.hide_focus_frame()
             elif controlId == 5703:
                 self._grid_dragging = True
@@ -2949,6 +3059,8 @@ def create_window(
                     self._show_media(target)
                 elif target == "watchlist":
                     self._show_watchlist()
+                elif target == "local_library":
+                    self._show_local_library()
                 else:
                     self._show_utility(target, origin="navigation")
                 return
@@ -2997,7 +3109,7 @@ def create_window(
             if controlId == 1011 and self.previous_offset is not None:
                 self._show_webshare_results(offset=self.previous_offset)
                 return
-            if controlId == 1005 and self.screen in ("seasons", "episodes"):
+            if controlId == 1005 and self.screen in ("seasons", "episodes", "local_seasons", "local_episodes"):
                 card = self.controller.hero
             else:
                 card = self.detail_card or self.controller.hero
@@ -3070,7 +3182,7 @@ def create_window(
                 else:
                     self._focus_after_actions(self.getFocusId())
                 return None
-            except (WebshareError, OSError, TypeError, ValueError):
+            except (LocalSourceError, WebshareError, OSError, TypeError, ValueError):
                 runtime = getattr(self.providers, "runtime", None)
                 logger = getattr(runtime, "logger", None)
                 if logger is not None:

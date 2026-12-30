@@ -41,6 +41,9 @@ def navigation_for_screen(screen, detail_origin, detail_source_key):
         "queue": 2006,
         "history": 2007,
         "settings": 2008,
+        "local_library": 2009,
+        "local_seasons": 2009,
+        "local_episodes": 2009,
         "seasons": 2003,
         "episodes": 2003,
     }.get(origin, 2001)

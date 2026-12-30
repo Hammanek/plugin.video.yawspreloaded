@@ -569,6 +569,22 @@ msgctxt "#30490"
 msgid "This file cannot be played with a free account"
 msgstr ""
 
+msgctxt "#30491"
+msgid "Local library"
+msgstr ""
+
+msgctxt "#30492"
+msgid "Network path (SMB)"
+msgstr ""
+
+msgctxt "#30493"
+msgid "Username"
+msgstr ""
+
+msgctxt "#30494"
+msgid "Password"
+msgstr ""
+
 msgctxt "#30495"
 msgid "Local movies"
 msgstr ""
