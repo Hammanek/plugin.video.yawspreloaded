@@ -1187,7 +1187,10 @@ def create_window(
                     continue
                 registered = self._screen_read_descriptors.get(rail.key)
                 if registered is None:
-                    continue
+                    if not local_reload:
+                        continue
+                    descriptor = ("local_library", ("local_library",), tuple(range(len(self.controller.rails))))
+                    registered = (self.screen, tuple(item.key for item in self.controller.rails), descriptor)
                 screen, rail_keys, descriptor = registered
                 if screen != self.screen:
                     continue

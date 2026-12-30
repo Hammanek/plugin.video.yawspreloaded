@@ -5451,8 +5451,41 @@ class LocalLibraryWindowTests(unittest.TestCase):
     def test_changed_local_source_refreshes_existing_content_after_settings(self):
         self.window.onClick(2009)
         self.assertEqual(1, self.providers.calls.count(("local_library",)))
+        movie = media_card("new-local-movie", "New local movie", "movie", "new-local-movie")
+        show = media_card("new-local-show", "New local show", "tvshow", "new-local-show")
+        self.providers.local_rails = (
+            Rail("local_movies", "Filmy", (movie,), status="content"),
+            Rail("local_shows", "Seriály", (show,), status="content"),
+        )
         self.window._open_settings()
+        OwnerDrainedWindow.drain(self.window)
         self.assertEqual(2, self.providers.calls.count(("local_library",)))
+        self.assertEqual("new-local-movie", self.window.controller.rails[0].cards[0].media_id)
+        self.assertEqual("new-local-show", self.window.controller.rails[1].cards[0].media_id)
+
+    def test_restored_local_content_reloads_after_settings(self):
+        self.window.onClick(2009)
+        snapshot = self.window.capture_presentation_snapshot()
+        restored = create_native_window(
+            Addon(), providers=self.providers, gui=self.xbmcgui,
+            presentation_snapshot=snapshot,
+        )
+        self.addCleanup(restored.close_resources)
+        restored.doModal()
+        self.assertEqual("local_library", restored.screen)
+        self.assertFalse(restored._screen_read_descriptors)
+        movie = media_card("restored-new-movie", "Restored new movie", "movie", "restored-new-movie")
+        show = media_card("restored-new-show", "Restored new show", "tvshow", "restored-new-show")
+        self.providers.local_rails = (
+            Rail("local_movies", "Filmy", (movie,), status="content"),
+            Rail("local_shows", "Seriály", (show,), status="content"),
+        )
+        calls = self.providers.calls.count(("local_library",))
+        restored._open_settings()
+        OwnerDrainedWindow.drain(restored)
+        self.assertEqual(calls + 1, self.providers.calls.count(("local_library",)))
+        self.assertEqual("restored-new-movie", restored.controller.rails[0].cards[0].media_id)
+        self.assertEqual("restored-new-show", restored.controller.rails[1].cards[0].media_id)
 
     def test_navigation_focus_follows_visual_order_around_local_library(self):
         self.window.onClick(2009)
@@ -5465,6 +5498,15 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.window.setFocusId(2006)
         state = self.window._presentation_route_state(2006)
         self.assertEqual(2009, self.window._remote_router.route_direction("left", state).target)
+        for current, direction, expected in (
+            (2006, "right", 2007), (2007, "right", 2008),
+            (2008, "right", 2001), (2001, "left", 2008),
+            (2008, "left", 2007), (2007, "left", 2006),
+        ):
+            with self.subTest(current=current, direction=direction):
+                self.window.setFocusId(current)
+                state = self.window._presentation_route_state(current)
+                self.assertEqual(expected, self.window._remote_router.route_direction(direction, state).target)
 
     def test_local_playback_snapshot_restores_without_secrets(self):
         self.window.onClick(2009)
