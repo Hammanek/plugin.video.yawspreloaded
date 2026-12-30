@@ -181,7 +181,7 @@ class Background:
 
 
 class ProvidersFixture(unittest.TestCase):
-    def build(self):
+    def build(self, local_library=None):
         self.runtime = Runtime()
         self.store = SnapshotStore()
         self.background = Background(self.store)
@@ -197,6 +197,7 @@ class ProvidersFixture(unittest.TestCase):
             self.runtime, self.background, self.genres,
             snapshot_store=self.store, language=lambda: self.runtime.language,
             metadata_reader=metadata_reader,
+            local_library=local_library,
         )
         return self.provider
 
@@ -204,6 +205,17 @@ class ProvidersFixture(unittest.TestCase):
 class NetflixProviderTests(ProvidersFixture):
     def setUp(self):
         self.build()
+
+    def test_local_service_delegates_preserve_arguments_and_results(self):
+        local = mock.Mock()
+        provider = self.build(local_library=local)
+        self.assertIs(local.open_library.return_value, provider.open_local_library())
+        self.assertIs(local.open_seasons.return_value, provider.open_local_seasons("show-id"))
+        self.assertIs(local.open_episodes.return_value, provider.open_local_episodes("show-id", 2))
+        self.assertIs(local.playback.return_value, provider.local_playback("file-id"))
+        local.open_seasons.assert_called_once_with("show-id")
+        local.open_episodes.assert_called_once_with("show-id", 2)
+        local.playback.assert_called_once_with("file-id")
 
     def test_discovery_titles_share_one_canonical_source_mapping(self):
         from yawsp_app.netflix_data import CATALOG_LABEL_IDS

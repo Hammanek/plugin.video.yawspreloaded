@@ -596,3 +596,7 @@ msgstr "Niektoré priečinky sa nepodarilo prečítať"
 msgctxt "#30501"
 msgid "Unrecognized"
 msgstr "Nerozpoznané"
+
+msgctxt "#30502"
+msgid "Local file cannot be played"
+msgstr "Lokálny súbor nemožno prehrať"

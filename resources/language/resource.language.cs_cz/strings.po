@@ -596,3 +596,7 @@ msgstr "Některé složky se nepodařilo přečíst"
 msgctxt "#30501"
 msgid "Unrecognized"
 msgstr "Nerozpoznáno"
+
+msgctxt "#30502"
+msgid "Local file cannot be played"
+msgstr "Lokální soubor nelze přehrát"

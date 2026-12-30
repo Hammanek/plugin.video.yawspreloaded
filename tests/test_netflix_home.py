@@ -804,11 +804,13 @@ class BootstrapFreePlaybackTests(unittest.TestCase):
         xbmc.translatePath.side_effect = lambda value: value
         xbmcgui = mock.Mock()
         xbmcplugin = mock.Mock()
+        xbmcvfs = mock.Mock()
         providers = object()
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict("sys.modules", {
                 "xbmc": xbmc, "xbmcgui": xbmcgui, "xbmcplugin": xbmcplugin,
+                "xbmcvfs": xbmcvfs,
             }))
             session_factory = stack.enter_context(mock.patch(
                 "requests.Session", return_value=parent_session,

@@ -8,6 +8,7 @@ import posixpath
 from yawsp_app.local_media import normalize_media_title
 from yawsp_app.local_scanner import LocalScanAborted, LocalSourceError
 from yawsp_app.netflix_data import Card, Rail
+from yawsp_app.runtime import PlaybackResult
 from yawsp_app.search import czech_sort_key
 from yawsp_app.tmdb import TMDBError
 
@@ -310,6 +311,28 @@ class LocalLibraryService:
                 episode=sum(file.parsed.season == number for file in show.files),
             ))
         return Rail("local_seasons", show.title, tuple(cards), status="content" if cards else "empty")
+
+    def playback(self, file_id):
+        source = self.source_loader()
+        failed = False
+        relative_path = ""
+        if source is not None:
+            try:
+                relative_path = source.relative_path(file_id)
+            except ValueError:
+                failed = True
+        else:
+            failed = True
+        if not failed:
+            document = self.cache.load()
+            sources = document.get("sources", {}) if isinstance(document, dict) else {}
+            state = sources.get(source.source_id, {}) if isinstance(sources, dict) else {}
+            files = state.get("files", {}) if isinstance(state, dict) else {}
+            failed = not isinstance(files, dict) or relative_path not in files
+        if failed:
+            return PlaybackResult(False, self.runtime.list_item(label=self.runtime.localized(30502)))
+        path = source.authenticated_root + "/" + relative_path
+        return PlaybackResult(True, self.runtime.list_item(label=posixpath.basename(relative_path), path=path))
 
     def open_episodes(self, show_id, season):
         self._ensure_catalog()

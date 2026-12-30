@@ -21,6 +21,7 @@ from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.nocturne_actions import ResolvedPlayback
 from yawsp_app.free_playback import FreePlaybackCancelled, FreePlaybackUnsupported
+from yawsp_app.local_scanner import LocalSourceError
 from yawsp_app.netflix_data import (
     CATALOG_LABEL_IDS,
     WATCHLIST_LABEL_IDS,
@@ -88,6 +89,7 @@ class NetflixProviders:
         search_history=None,
         *,
         free_buffer_cache=None,
+        local_library=None,
     ):
         self.runtime = runtime
         self.background = background
@@ -101,6 +103,7 @@ class NetflixProviders:
         self.webshare = webshare
         self.search_history = search_history
         self.free_buffer_cache = free_buffer_cache
+        self.local_library = local_library
 
     def _url(self, _runtime=None, **params):
         return "{0}?{1}".format(self.runtime.base_url, urlencode(params))
@@ -762,6 +765,23 @@ class NetflixProviders:
     def trailer_action(self, card):
         media = "movie" if card.media == "movie" else "tv"
         return self._url(action="tmdb_trailer", media=media, id=card.media_id)
+
+    def _local_service(self):
+        if self.local_library is None:
+            raise LocalSourceError("Local library is not configured")
+        return self.local_library
+
+    def open_local_library(self):
+        return self._local_service().open_library()
+
+    def open_local_seasons(self, show_id):
+        return self._local_service().open_seasons(show_id)
+
+    def open_local_episodes(self, show_id, season):
+        return self._local_service().open_episodes(show_id, season)
+
+    def local_playback(self, file_id):
+        return self._local_service().playback(file_id)
 
     def _log(self, message):
         logger = getattr(self.runtime, "logger", None)

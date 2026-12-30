@@ -9,10 +9,12 @@ import requests
 from yawsp_app.free_playback import FreePlaybackCache
 from yawsp_app.genre_file_cache import GenreFileCache
 from yawsp_app.json_cache import AtomicJsonCache
+from yawsp_app.local_library import LocalLibraryService
+from yawsp_app.local_scanner import configure_local_source, scan_vfs
 from yawsp_app.netflix_providers import NetflixProviders
 from yawsp_app.router import _PluginAdapter, _Settings
 from yawsp_app.runtime import KodiRuntime
-from yawsp_app.tmdb import GenreRepository, ShowRepository, TMDBClient, TrailerRepository
+from yawsp_app.tmdb import GenreRepository, ShowRepository, TMDBClient, TrailerRepository, public_tmdb_client
 from yawsp_app.tmdb_service_client import TMDBServiceClient
 from yawsp_app.tmdb_service_store import IdentityTransactionAdapter, ServiceStateStore
 from yawsp_app.tmdb_ui import kodi_language
@@ -28,6 +30,7 @@ def build_netflix_environment(addon):
     import xbmc
     import xbmcgui
     import xbmcplugin
+    import xbmcvfs
 
     session = requests.Session()
     settings = _Settings(addon)
@@ -114,6 +117,31 @@ def build_netflix_environment(addon):
     )
     free_buffer_cache = FreePlaybackCache(os.path.join(profile, "free_playback"))
     free_buffer_cache.cleanup_stale()
+
+    def local_source_loader():
+        try:
+            return configure_local_source(
+                settings.get("local_path"),
+                settings.get("local_username"),
+                settings.get("local_password"),
+            )
+        except ValueError:
+            return None
+
+    def local_source_scanner(source, current_year):
+        return scan_vfs(
+            xbmcvfs, source, current_year, abort=monitor.abortRequested,
+        )
+
+    local_library = LocalLibraryService(
+        runtime=runtime,
+        tmdb_client=public_tmdb_client(tmdb_client),
+        cache=AtomicJsonCache(os.path.join(profile, "local_library.json"), logger=_LOGGER),
+        source_loader=local_source_loader,
+        language=language,
+        source_scanner=local_source_scanner,
+        genre_repository=genre_repository,
+    )
     providers = NetflixProviders(
         runtime,
         background,
@@ -128,5 +156,6 @@ def build_netflix_environment(addon):
             _LOGGER,
         ),
         free_buffer_cache=free_buffer_cache,
+        local_library=local_library,
     )
     return providers, close

@@ -14,9 +14,19 @@ from yawsp_app.tmdb import TMDBError
 ROOT = "smb://MINIPC/Elements/Filmy"
 
 
+class ListItem:
+    def __init__(self, label="", path=""):
+        self.label = label
+        self.path = path
+
+    def getPath(self):
+        return self.path
+
+
 class Runtime:
     def __init__(self, api_key="fake-api-key"):
         self.api_key = api_key
+        self.notifications = []
 
     def get_setting(self, key):
         return self.api_key if key == "tmdb_api_key" else ""
@@ -33,10 +43,17 @@ class Runtime:
             30499: "Local library unavailable",
             30500: "Some folders could not be read",
             30501: "Unrecognized",
+            30502: "Local file cannot be played",
         }.get(string_id, str(string_id))
 
     def today(self):
         return date(2026, 12, 30)
+
+    def list_item(self, label="", path=""):
+        return ListItem(label, path)
+
+    def notify(self, message):
+        self.notifications.append(message)
 
 
 class Genres:
@@ -264,6 +281,46 @@ class LocalLibraryTests(unittest.TestCase):
         rails = service.open_library()
         self.assertEqual(2, len(rails[0].cards))
         self.assertIsInstance(self.cache.load()["sources"][self.source.source_id], dict)
+
+    def test_playback_uses_current_credentials_and_original_relative_path(self):
+        service = self.service(self.mixed_files(), self.matched_tmdb())
+        movies, unused_shows = service.open_library()
+        file_id = movies.cards[0].action
+        self.source = LocalSource(ROOT, "n@me", "new:pass")
+        result = service.playback(file_id)
+        self.assertTrue(result.succeeded)
+        self.assertEqual(
+            "smb://n%40me:new%3Apass@MINIPC/Elements/Filmy/Oppenheimer.2023.mkv",
+            result.list_item.getPath(),
+        )
+
+    def test_foreign_and_traversal_file_ids_are_rejected(self):
+        service = self.service(self.mixed_files(), self.matched_tmdb())
+        service.open_library()
+        source = self.source
+        foreign = LocalSource("smb://OTHER/Share", "other-user", "other-password")
+        invalid_ids = [
+            foreign.file_id("Movie.mkv"),
+            "malformed",
+            source.source_id + ":%2Fabsolute.mkv",
+            source.source_id + ":..%2Fsecret.mkv",
+            source.source_id + ":bad%00name.mkv",
+            source.file_id("Never Scanned.mkv"),
+        ]
+        for file_id in invalid_ids:
+            with self.subTest(file_id=file_id):
+                result = service.playback(file_id)
+                self.assertFalse(result.succeeded)
+                self.assertEqual("Local file cannot be played", result.list_item.label)
+                self.assertNotIn("fake-user", result.list_item.getPath())
+                self.assertNotIn("fake-password", result.list_item.getPath())
+
+    def test_invalid_file_after_source_change_is_rejected(self):
+        service = self.service(self.mixed_files(), self.matched_tmdb())
+        movies, unused_shows = service.open_library()
+        self.source = LocalSource("smb://OTHER/Share")
+        result = service.playback(movies.cards[0].action)
+        self.assertFalse(result.succeeded)
 
 
 if __name__ == "__main__":

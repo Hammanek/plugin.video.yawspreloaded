@@ -597,3 +597,7 @@ msgctxt "#30501"
 msgid "Unrecognized"
 msgstr ""
 
+msgctxt "#30502"
+msgid "Local file cannot be played"
+msgstr ""
+
