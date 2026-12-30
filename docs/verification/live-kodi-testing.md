@@ -80,6 +80,18 @@ for line in errs:
    - `Stop` and natural video end restore the original file list, focused row, and scroll offset without replay.
    - `Informace o souboru`, queue add/remove, and history removal work without uncaught `WebshareError` tracebacks.
 
+## Local SMB Movie and TV Library Checklist
+
+The separate **Local library** settings category accepts an SMB/UNC path, username and hidden password. Enter credentials only in Kodi settings; never copy them into this document, harness scripts, screenshots, or captured log excerpts. The mixed acceptance source is `\\MINIPC\Elements\Filmy`.
+
+1. **Navigation and settings:** control 2009 fits both layouts and all previous top items remain reachable. Path editing and hidden password entry work in the new category.
+2. **Mixed scan:** `Local movies` and `Local TV shows` appear when their file types are detected. A TV show opens local seasons, then local episodes; TMDB augments matches but never inserts a remote-only episode. Unrecognized files remain browsable and playable with fallback cards.
+3. **Failure and retry:** missing path, unreachable/authentication-failed root, and incomplete nested scans are distinct from a genuinely empty source. A failed root can be retried. If some branches are readable, their cards remain and the incomplete warning is visible without an authenticated URL.
+4. **Direct playback and return:** play one movie and one episode directly from SMB. There is no Webshare search, download or watchlist action on a local detail. Stop and natural video end restore the original screen, item, focus and grid offset without replay.
+5. **Logs and regression:** no addon-generated log/cache/snapshot contains a username, password or authenticated SMB URL. Kodi/player may log technical SMB session details itself, so report only sanitized observations, never copied credential lines. Existing movie, TMDB TV and Webshare flows still work with no new addon traceback.
+
+If authentication or SMB access is unavailable, mark only the affected steps **NOT VERIFIED** with the actual blocker; mock/unit tests do not prove a real server connection or real video playback.
+
 ## Syncing Local Changes to Live Kodi
 
 Before restarting Kodi to test code edits, copy modified runtime files into the Store addon folder:
