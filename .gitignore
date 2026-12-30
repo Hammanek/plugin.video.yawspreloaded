@@ -25,6 +25,9 @@ wheels/
 .installed.cfg
 *.egg
 
+# Latest installation ZIP retained locally per AGENTS.md
+/plugin.video.yawspreloaded-*.zip
+
 # User-specific / Local
 .superpowers/brainstorm/
 .vscode/
