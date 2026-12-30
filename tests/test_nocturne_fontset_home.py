@@ -116,6 +116,24 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 primary = root.find(".//control[@id='1005']")
                 self.assertEqual(primary.findtext("textcolor"), "FFF6F6F7")
 
+    def test_monogram_pool_is_bounded_and_identical_in_both_layouts(self):
+        for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
+            with self.subTest(layout=filename):
+                root = ET.parse(str(ROOT / "resources/skins/default/720p" / filename)).getroot()
+                identifiers = [control.get("id") for control in root.iter("control") if control.get("id")]
+                self.assertEqual(len(identifiers), len(set(identifiers)))
+                for control_id in range(5900, 5936):
+                    monogram = root.find(".//control[@id='{0}']".format(control_id))
+                    self.assertIsNotNone(monogram)
+                    self.assertEqual(monogram.get("type"), "label")
+                    self.assertEqual(monogram.findtext("font"), "font30_title")
+                    self.assertEqual(monogram.findtext("textcolor"), "FF45454C")
+                    self.assertEqual(monogram.findtext("align"), "center")
+                    self.assertEqual(monogram.findtext("aligny"), "center")
+                    self.assertEqual(monogram.findtext("width"), "194")
+                    self.assertEqual(monogram.findtext("height"), "120")
+                    self.assertIsNone(monogram.find("visible"))
+
     def test_primary_focus_uses_nocturne_texture_not_a_foreign_red_outline(self):
         for filename in ("NetflixHome.xml", "NetflixFontsetHome.xml"):
             with self.subTest(layout=filename):

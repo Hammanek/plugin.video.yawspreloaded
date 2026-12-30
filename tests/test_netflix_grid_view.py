@@ -4,7 +4,7 @@ import unittest
 from tests.test_nocturne_grid import card
 from tests.test_netflix_window import Control
 from yawsp_app.netflix_data import Rail
-from yawsp_app.netflix_grid_view import NativeGridRenderer
+from yawsp_app.netflix_grid_view import NativeGridRenderer, monogram_for_card
 from yawsp_app.nocturne_grid import build_grid_document
 
 
@@ -21,6 +21,32 @@ class NativeGridRendererTests(unittest.TestCase):
             status_label=lambda rail: rail.error or "Loading",
             show_more=lambda key: key.startswith("watchlist_"),
         )
+
+    def test_monogram_uses_title_initials_or_episode_identity(self):
+        self.assertEqual("K7", monogram_for_card(replace(card(0), title="Křik 7")))
+        self.assertEqual("YE", monogram_for_card(replace(card(0), title="Yellowjackets")))
+        self.assertEqual("S03E05", monogram_for_card(replace(
+            card(0), media="episode", title="Udělala to Tai?", season=3, episode=5,
+        )))
+
+    def test_artless_monogram_is_cleared_for_artwork_and_empty_slots(self):
+        missing = replace(card(0), title="Křik 7", art={})
+        rails = (Rail("movies", "Movies", (missing,)),)
+        self.renderer.render(build_grid_document(rails, 391), rails, 0, (0, 0), 5600)
+        self.assertTrue(self.controls[5900].visible)
+        self.assertEqual("K7", self.controls[5900].label)
+        self.assertEqual("Křik 7", self.controls[5600].label)
+
+        artwork = replace(missing, art={"thumb": "https://image.invalid/movie.jpg"})
+        rails = (Rail("movies", "Movies", (artwork,)),)
+        self.renderer.render(build_grid_document(rails, 391), rails, 0, (0, 0), 5600)
+        self.assertFalse(self.controls[5900].visible)
+        self.assertEqual("", self.controls[5900].label)
+
+        rails = (Rail("movies", "Movies"),)
+        self.renderer.render(build_grid_document(rails, 391), rails, 0, (0, 0), 5600)
+        self.assertFalse(self.controls[5900].visible)
+        self.assertEqual("", self.controls[5900].label)
 
     def test_renderer_rebinds_visible_card_identity_and_focus(self):
         rails = (Rail("movies", "Movies", tuple(card(index) for index in range(8))),)

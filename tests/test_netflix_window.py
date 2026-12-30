@@ -5214,15 +5214,13 @@ class ResourceShapeTests(unittest.TestCase):
         for control_id in range(5650, 5656):
             self.assertEqual(root.find(".//control[@id='{0}']".format(control_id)).get("type"), "button")
 
-    def test_empty_art_placeholder_is_transparent_for_backdrop_fallback(self):
+    def test_empty_art_placeholder_is_an_opaque_card_surface(self):
         from pathlib import Path
-        import zlib
-        data = (Path(__file__).resolve().parents[1] / "resources/skins/default/media/poster-empty.png").read_bytes()
-        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
-        marker = data.index(b"IDAT")
-        length = int.from_bytes(data[marker - 4:marker], "big")
-        compressed = data[marker + 4:marker + 4 + length]
-        self.assertEqual(zlib.decompress(compressed), bytes(5))
+        from PIL import Image
+        path = Path(__file__).resolve().parents[1] / "resources/skins/default/media/poster-empty.png"
+        with Image.open(path) as image:
+            self.assertEqual(image.size, (1, 1))
+            self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (23, 23, 26, 255))
 
     def test_reference_typography_and_grid_spacing(self):
         from pathlib import Path

@@ -12,6 +12,20 @@ _EMPTY_POSTER = "special://home/addons/plugin.video.yawspreloaded/resources/skin
 _TOP_CARD_SHADE = "special://home/addons/plugin.video.yawspreloaded/resources/skins/default/media/card-shade-top.png"
 
 
+def monogram_for_card(card):
+    if card.media == "episode" and card.season >= 0 and card.episode > 0:
+        return "S{0:02d}E{1:02d}".format(card.season, card.episode)
+    words = tuple(
+        cleaned for cleaned in (
+            "".join(character for character in word if character.isalnum())
+            for word in card.title.split()
+        ) if cleaned
+    )
+    if len(words) > 1:
+        return (words[0][:1] + words[1][:1]).upper()
+    return (words[0][:2] if words else "?").upper()
+
+
 class _DesiredControl:
     def __init__(self, renderer, control_id):
         self.renderer = renderer
@@ -89,6 +103,10 @@ class NativeGridRenderer:
             button.setVisible(False)
             button.setLabel("")
             button.setPosition(32, -120)
+            monogram = self._get_control(5900 + slot)
+            monogram.setVisible(False)
+            monogram.setLabel("")
+            monogram.setPosition(32, -120)
         for control_id in range(5660, 5666):
             control = self._get_control(control_id)
             control.setVisible(False)
@@ -227,8 +245,14 @@ class NativeGridRenderer:
                 image = self._get_control(5500 + slot)
                 image.setPosition(x, placement.top)
                 image.setHeight(placement.height)
-                image.setImage(card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "") or _EMPTY_POSTER)
+                artwork = card.art.get("fanart", "") or card.art.get("thumb", "") or card.art.get("poster", "")
+                image.setImage(artwork or _EMPTY_POSTER)
                 image.setVisible(True)
+                monogram = self._get_control(5900 + slot)
+                monogram.setPosition(x, placement.top)
+                monogram.setHeight(placement.height)
+                monogram.setLabel("" if artwork else monogram_for_card(card))
+                monogram.setVisible(not artwork)
                 shade = self._get_control(5550 + slot)
                 shade.setImage(_TOP_CARD_SHADE)
                 shade.setPosition(x, placement.top)
