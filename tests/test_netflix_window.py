@@ -1486,11 +1486,11 @@ class NativeWindowTests(unittest.TestCase):
             ("default", "NetflixHome.xml", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
              (68, 54, 64, 104, 65), (110, 182, 240, 308, 416), 22),
             ("nocturne", "NetflixFontsetHome.xml", ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat"),
-             (47, 42, 49, 77, 49), (110, 164, 214, 269, 351), 21),
+             (47, 42, 49, 77, 49), (110, 161, 207, 260, 341), 21),
             ("nocturne", "NetflixFontsetHome.xml", ("Home", "Movies", "TV shows", "My list", "Search"),
-             (46, 51, 63, 48, 50), (110, 164, 219, 286, 351), 21),
+             (46, 51, 63, 48, 50), (110, 160, 215, 282, 334), 21),
             ("nocturne", "NetflixFontsetHome.xml", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
-             (53, 42, 49, 78, 52), (110, 167, 214, 269, 351), 21),
+             (53, 42, 49, 78, 52), (110, 167, 213, 266, 348), 21),
         )
         label_ids = (30450, 30421, 30422, 30459, 30463)
         for family, filename, localized, widths, origins, y in cases:
@@ -5432,6 +5432,39 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.window.onClick(status_control)
         self.assertEqual("content", self.window.controller.rails[0].status)
         self.assertEqual("local-file", self.window.controller.hero.media_id)
+
+    def test_new_local_source_is_loaded_immediately_after_settings(self):
+        configuration = Rail(
+            "local_movies", "Filmy", status="configuration",
+            error="Nastavte lokální knihovnu",
+        )
+        self.providers.local_rails = (configuration,)
+        self.window.onClick(2009)
+        self.assertEqual("configuration", self.window.controller.rails[0].status)
+        self.assertEqual(1, self.providers.calls.count(("local_library",)))
+        self.providers.local_rails = None
+        self.window._open_settings()
+        OwnerDrainedWindow.drain(self.window)
+        self.assertEqual("content", self.window.controller.rails[0].status)
+        self.assertEqual(2, self.providers.calls.count(("local_library",)))
+
+    def test_changed_local_source_refreshes_existing_content_after_settings(self):
+        self.window.onClick(2009)
+        self.assertEqual(1, self.providers.calls.count(("local_library",)))
+        self.window._open_settings()
+        self.assertEqual(2, self.providers.calls.count(("local_library",)))
+
+    def test_navigation_focus_follows_visual_order_around_local_library(self):
+        self.window.onClick(2009)
+        state = self.window._presentation_route_state(2009)
+        self.assertEqual(
+            (2001, 2002, 2003, 2004, 2005, 2009, 2006, 2007, 2008),
+            state.navigation_targets.visible,
+        )
+        self.assertEqual(2006, self.window._remote_router.route_direction("right", state).target)
+        self.window.setFocusId(2006)
+        state = self.window._presentation_route_state(2006)
+        self.assertEqual(2009, self.window._remote_router.route_direction("left", state).target)
 
     def test_local_playback_snapshot_restores_without_secrets(self):
         self.window.onClick(2009)

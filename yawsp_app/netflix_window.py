@@ -1180,8 +1180,10 @@ def create_window(
         def _invalidated_screen_read_descriptors(self):
             descriptors = []
             seen = set()
+            local_reload = self.screen == "local_library"
+            statuses = ("loading", "error", "configuration", "content", "cache", "empty") if local_reload else ("loading", "error")
             for index, rail in enumerate(self.controller.rails):
-                if rail.status not in ("loading", "error"):
+                if rail.status not in statuses:
                     continue
                 registered = self._screen_read_descriptors.get(rail.key)
                 if registered is None:
@@ -1196,7 +1198,13 @@ def create_window(
                     for position in indices
                 )
                 if current_keys != rail_keys:
-                    continue
+                    if not local_reload:
+                        continue
+                    descriptor = self._read_restart_descriptors.get(rail.key)
+                    if descriptor is None:
+                        continue
+                    kind, source_key, indices = descriptor
+                    rail_keys = (rail.key,)
                 in_flight = False
                 if len(indices) > 1:
                     registration = presentation_domain(kind, source_key)
@@ -1209,7 +1217,7 @@ def create_window(
                         and context.get("screen") == self.screen
                         and context.get("lifetime_generation") == self._nocturne_generation
                     )
-                if len(indices) > 1 and not in_flight and any(
+                if not local_reload and len(indices) > 1 and not in_flight and any(
                     self.controller.rails[position].cards
                     or self.controller.rails[position].status in ("content", "cache")
                     for position in indices
@@ -1233,6 +1241,7 @@ def create_window(
             if descriptors is None:
                 descriptors = self._invalidated_screen_read_descriptors()
             scheduled = 0
+            statuses = ("loading", "error", "configuration", "content", "cache", "empty") if self.screen == "local_library" else ("loading", "error")
             for screen, rail_keys, descriptor in descriptors:
                 if self.closed or self.screen != screen:
                     continue
@@ -1243,7 +1252,7 @@ def create_window(
                     for position in indices
                 )
                 if current_keys != rail_keys or not any(
-                    self.controller.rails[position].status in ("loading", "error")
+                    self.controller.rails[position].status in statuses
                     for position in indices
                 ):
                     continue
@@ -1470,7 +1479,7 @@ def create_window(
             if focus_id is None:
                 focus_id = self.getFocusId()
             navigation = tuple(
-                control_id for control_id in range(2001, 2010)
+                control_id for control_id in (2001, 2002, 2003, 2004, 2005, 2009, 2006, 2007, 2008)
                 if not callable(getattr(self.getControl(control_id), "isVisible", None))
                 or self.getControl(control_id).isVisible()
             )

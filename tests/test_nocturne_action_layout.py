@@ -76,11 +76,11 @@ class NativeCalibratedNavigationLayoutTests(unittest.TestCase):
         ("default", "sk", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
          (68, 54, 64, 104, 65), (110, 182, 240, 308, 416), 22),
         ("nocturne", "cs", ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat"),
-         (47, 42, 49, 77, 49), (110, 164, 214, 269, 351), 21),
+         (47, 42, 49, 77, 49), (110, 161, 207, 260, 341), 21),
         ("nocturne", "en", ("Home", "Movies", "TV shows", "My list", "Search"),
-         (46, 51, 63, 48, 50), (110, 164, 219, 286, 351), 21),
+         (46, 51, 63, 48, 50), (110, 160, 215, 282, 334), 21),
         ("nocturne", "sk", ("Domov", "Filmy", "Seriály", "Môj zoznam", "Hľadať"),
-         (53, 42, 49, 78, 52), (110, 167, 214, 269, 351), 21),
+         (53, 42, 49, 78, 52), (110, 167, 213, 266, 348), 21),
     )
 
     def entries(self, labels, y=22, widths=(1, 1, 1, 1, 1)):
@@ -100,7 +100,7 @@ class NativeCalibratedNavigationLayoutTests(unittest.TestCase):
                 self.assertEqual(widths, dict(zip(range(2001, 2006), native_widths)))
                 self.assertEqual(positions, dict(zip(range(2001, 2006), zip(expected_x, (y,) * 5))))
                 for left, right in zip(range(2001, 2005), range(2002, 2006)):
-                    self.assertGreaterEqual(
+                    self.assertEqual(
                         positions[right][0] - positions[left][0] - widths[left], 4,
                     )
 

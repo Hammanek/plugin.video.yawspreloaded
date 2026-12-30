@@ -392,6 +392,16 @@ class ResourceContractTests(unittest.TestCase):
                 self.assertEqual(1, identifiers.count("2009"))
                 for control_id in range(2001, 2010):
                     self.assertIn(str(control_id), identifiers)
+                controls = {
+                    control.get("id"): control
+                    for control in ET.parse(str(path)).getroot().iter("control")
+                }
+                for control_id in range(2001, 2010):
+                    with self.subTest(filename=filename, control_id=control_id):
+                        control = controls[str(control_id)]
+                        self.assertEqual(control.findtext("align"), "center")
+                        self.assertEqual(control.findtext("aligny"), "center")
+                        self.assertIn(control.findtext("textoffsetx"), (None, "0"))
 
     def test_all_settings_numeric_labels_and_lvalues_resolve(self):
         settings = ET.parse(str(ROOT / "resources/settings.xml")).getroot()

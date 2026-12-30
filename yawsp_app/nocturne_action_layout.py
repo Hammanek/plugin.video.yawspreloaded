@@ -118,18 +118,15 @@ def layout_navigation(layout_family, entries, metrics=None):
     Entries are ``(id, label, preferred_x, y, current_native_width)``. Known
     finite strings use the exact family calibration. Unknown strings retain
     their complete current native width; no character-count estimate is made.
-    Each preferred origin survives whenever the preceding right edge plus the
-    four-unit boundary gap fits; otherwise only it and any required successors
-    move right. The first origin never grows left into the branding.
+    The first origin never grows left into the branding. Every following
+    button uses the same four-unit boundary gap for visually consistent navigation.
     """
     lookup = NATIVE_NAVIGATION_WIDTHS if metrics is None else metrics
     widths, positions = {}, {}
     previous_x, previous_width = None, 0
     for control_id, label, preferred_x, y, current_width in entries:
         width = lookup[layout_family].get(label, current_width)
-        x = preferred_x if previous_x is None else max(
-            preferred_x, previous_x + previous_width + NAVIGATION_GAP,
-        )
+        x = preferred_x if previous_x is None else previous_x + previous_width + NAVIGATION_GAP
         widths[control_id] = width
         positions[control_id] = (x, y)
         previous_x, previous_width = x, width
