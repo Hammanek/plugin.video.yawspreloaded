@@ -1378,7 +1378,7 @@ def create_window(
                 fully_visible = viewport_top <= y - offset and y - offset + 36 <= viewport_bottom
                 desired.append((control_id, "setVisible", (control_id in visible_actions and fully_visible,)))
             icon_y = 342 + action_layout.plot_reflow_offset(self._action_layout_family) - offset
-            desired.append((1013, "setPosition", (46, icon_y)))
+            desired.append((1013, "setPosition", (action_layout.PLAY_ICON_X, icon_y)))
             desired.append((1013, "setVisible", (bool(visibility[1013]) and viewport_top <= icon_y and icon_y + 10 <= viewport_bottom,)))
             signature = (
                 tuple(self.getControl(control_id) for control_id, unused_method, unused_args in desired),
@@ -2243,7 +2243,7 @@ def create_window(
             origin_index = self.controller.card_index
             origin_start = self._visible_start
             self.detail_card = card
-            self.detail_origin = self.screen
+            self.detail_origin = self._effective_origin()
             if self.screen == "home":
                 unused, source_rail = self._selected_rail()
                 self._detail_source_key = source_rail.key if source_rail is not None else None
@@ -2508,7 +2508,7 @@ def create_window(
             ) for utility, label_id in (("queue", 30202), ("history", 30203), ("settings", 30204))]
             return Rail("search_utilities", title, tuple(utilities), status="content")
 
-        def _finish_read_group(self, context, payload, count):
+        def _finish_read_group(self, context, payload, count, replace_all=False):
             intent = context["intent"]
             current_focus = self.getFocusId()
             restore_previous = self._read_focus_is_current(
@@ -2534,7 +2534,7 @@ def create_window(
                     focused_card=context["focused_card"], render=False,
                 )
             self._reset_rails(
-                self.controller.rails,
+                rails if replace_all else self.controller.rails,
                 previous=(
                     current_previous
                     if not restore_previous and context["focus_revision"] != self._user_focus_revision
@@ -2617,7 +2617,7 @@ def create_window(
                         rail.cards, status=rail.status, error=rail.error,
                     ) for rail in rails
                 )
-                self._finish_read_group(context, rails, len(rails))
+                self._finish_read_group(context, rails, len(rails), replace_all=True)
                 return True
             if kind in ("local_seasons", "local_episodes"):
                 rail = self._read_error_rail(kind, source[-1]) if isinstance(payload, str) else payload

@@ -586,11 +586,11 @@ msgid "Password"
 msgstr ""
 
 msgctxt "#30495"
-msgid "Local movies"
+msgid "Movies"
 msgstr ""
 
 msgctxt "#30496"
-msgid "Local TV shows"
+msgid "TV shows"
 msgstr ""
 
 msgctxt "#30497"

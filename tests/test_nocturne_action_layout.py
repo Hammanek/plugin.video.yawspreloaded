@@ -19,6 +19,7 @@ class NativeCalibratedActionLayoutTests(unittest.TestCase):
             (145, 100, 22),
         )
         self.assertEqual(action_layout.PLAY_ICON_X, 38)
+        self.assertGreaterEqual(action_layout.PLAY_ICON_X, action_layout.ACTION_X + 2)
 
     def test_centered_secondary_uses_full_measured_region_and_padding(self):
         # Nocturne native ink ceiling 114, plus two 14-unit padding regions.

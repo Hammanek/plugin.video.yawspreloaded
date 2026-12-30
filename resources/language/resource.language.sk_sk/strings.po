@@ -586,12 +586,12 @@ msgid "Password"
 msgstr "Heslo"
 
 msgctxt "#30495"
-msgid "Local movies"
-msgstr "Lokálne filmy"
+msgid "Movies"
+msgstr "Filmy"
 
 msgctxt "#30496"
-msgid "Local TV shows"
-msgstr "Lokálne seriály"
+msgid "TV shows"
+msgstr "Seriály"
 
 msgctxt "#30497"
 msgid "Set up the local library in settings"

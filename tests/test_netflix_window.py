@@ -69,7 +69,7 @@ class Addon:
             30480: "Nejlépe hodnocené filmy", 30481: "Populární seriály", 30482: "Nejlépe hodnocené seriály",
             30483: "Přidat do fronty", 30484: "Odebrat z fronty",
             30485: "Moje filmy", 30486: "Moje seriály",
-            30491: "Lokální knihovna", 30495: "Lokální filmy", 30496: "Lokální seriály",
+            30491: "Lokální knihovna", 30495: "Filmy", 30496: "Seriály",
             30497: "Nastavte lokální knihovnu", 30498: "Žádná lokální videa",
             30499: "Lokální knihovna není dostupná", 30500: "Neúplný scan",
             30502: "Lokální soubor nelze přehrát",
@@ -368,8 +368,8 @@ class Providers:
         movie = media_card("local-file", "Local movie", "movie", "local-file")
         show = media_card("local-show", "Local show", "tvshow", "local-show")
         return (
-            Rail("local_movies", "Lokální filmy", (movie,), status="content"),
-            Rail("local_shows", "Lokální seriály", (show,), status="content"),
+            Rail("local_movies", "Filmy", (movie,), status="content"),
+            Rail("local_shows", "Seriály", (show,), status="content"),
         )
 
     def open_local_seasons(self, show_id):
@@ -4905,7 +4905,7 @@ class PresentationInvalidationTests(unittest.TestCase):
 
                 for control_id in window._visible_actions:
                     self.assertEqual(window.getControl(control_id).position[1], 329 + offset)
-                self.assertEqual(window.getControl(1013).position[1], 342 + offset)
+                self.assertEqual(window.getControl(1013).position, (38, 342 + offset))
                 for control_id, baseline in (
                     (5660, 385), (5301, 385), (5500, 417), (5600, 417),
                     (5661, 549), (5302, 549), (5501, 581), (5601, 581),
@@ -5335,8 +5335,8 @@ class LocalLibraryWindowTests(unittest.TestCase):
         window.onClick(2009)
         self.assertEqual("local_library", window.screen)
         self.assertEqual(["local_movies", "local_shows"], [rail.key for rail in window.controller.rails])
-        self.assertEqual("Lokální filmy", window.controller.rails[0].title)
-        self.assertEqual("Lokální seriály", window.controller.rails[1].title)
+        self.assertEqual("Filmy", window.controller.rails[0].title)
+        self.assertEqual("Seriály", window.controller.rails[1].title)
         self.assertIn(("local_library",), self.providers.calls)
         self.assertNotIn(("seasons", "local-show"), self.providers.calls)
 
@@ -5351,7 +5351,6 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.assertTrue(self.window.destination.succeeded)
         self.assertEqual("local-file", self.providers.calls[-1][1])
         self.assertNotIn("plugin", self.window.destination.list_item.getPath())
-
         self.providers.local_playback_result = None
         cards = self.providers.open_local_episodes("local-show", 1).cards
         self.window.screen = "local_episodes"
@@ -5361,6 +5360,20 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.assertEqual([1005], self.window._visible_actions)
         self.window._primary(cards[0])
         self.assertTrue(self.window.destination.succeeded)
+
+    def test_nested_local_detail_keeps_direct_playback(self):
+        self.window.onClick(2009)
+        movies = self.window.controller.rails[0]
+        other = media_card("other-local", "Other local movie", "movie", "other-local")
+        self.window.controller.rails = (Rail(
+            movies.key, movies.title, movies.cards + (other,), status="content",
+        ),) + self.window.controller.rails[1:]
+        self.click_card(0)
+        self.click_card(0, 1)
+        self.assertEqual("local_library", self.window.detail_origin)
+        self.assertEqual([1005], self.window._visible_actions)
+        self.window.onClick(1005)
+        self.assertEqual(("local_playback", "other-local"), self.providers.calls[-1])
 
     def test_local_show_season_episode_and_back_flow(self):
         self.window.onClick(2009)
@@ -5382,23 +5395,24 @@ class LocalLibraryWindowTests(unittest.TestCase):
 
     def test_local_states_and_retry(self):
         cases = (
-            (Rail("local_movies", "Lokální filmy", status="configuration", error="Nastavte lokální knihovnu"), "configuration"),
-            (Rail("local_movies", "Lokální filmy", status="empty", error="Žádná lokální videa"), "empty"),
-            (Rail("local_movies", "Lokální filmy", status="error", error="Lokální knihovna není dostupná"), "error"),
+            (Rail("local_movies", "Filmy", status="configuration", error="Nastavte lokální knihovnu"), "configuration"),
+            (Rail("local_movies", "Filmy", status="empty", error="Žádná lokální videa"), "empty"),
+            (Rail("local_movies", "Filmy", status="error", error="Lokální knihovna není dostupná"), "error"),
         )
         for rail, status in cases:
             with self.subTest(status=status):
                 self.providers.local_rails = (rail,)
                 self.window.onClick(2009)
                 self.assertEqual(status, self.window.controller.rails[0].status)
+                self.assertEqual(1, len(self.window.controller.rails))
 
         self.providers.local_rails = (
-            Rail("local_movies", "Lokální filmy", (media_card("local-file", "Available", action="local-file"),), status="content", error="Neúplný scan"),
+            Rail("local_movies", "Filmy", (media_card("local-file", "Available", action="local-file"),), status="content", error="Neúplný scan"),
         )
         self.window.onClick(2009)
         self.assertEqual("Neúplný scan", self.window.controller.rails[0].error)
         self.providers.local_rails = (
-            Rail("local_movies", "Lokální filmy", status="error", error="Lokální knihovna není dostupná"),
+            Rail("local_movies", "Filmy", status="error", error="Lokální knihovna není dostupná"),
         )
         self.window.onClick(2009)
         self.providers.local_rails = None
