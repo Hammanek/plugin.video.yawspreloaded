@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import uuid
 
 from requests import HTTPError
 
@@ -24,7 +25,7 @@ class LocalFileOps:
 
     def replace(self, source, destination):
         self.replacements.append((source, destination))
-        return os.replace(source, destination)
+        return os.rename(source, destination)
 
     def remove(self, path):
         return os.remove(path)
@@ -123,6 +124,7 @@ class DownloadTests(unittest.TestCase):
         return FakeResponse(**kwargs)
 
     def download_payload(self, payload, chunk_size=None, write_limit=None):
+        self.destination = os.path.join(self.tempdir.name, uuid.uuid4().hex + ".mkv")
         response = ChunkedResponse(
             content=payload,
             headers={"Content-Length": str(len(payload))},
@@ -201,33 +203,20 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(progress.calls, [])
         self.assertTrue(response.closed)
 
-    def test_success_atomically_replaces_target_and_reports_exact_bytes(self):
+    def test_existing_target_is_preserved_without_starting_a_download(self):
         with open(self.destination, "wb") as existing:
             existing.write(b"old")
-        response = self.response(
-            headers={"content-length": "6"}, chunks=[b"abc", b"def"]
-        )
+        response = self.response(headers={"content-length": "6"}, chunks=[b"abcdef"])
         progress = ProgressRecorder(interval=1)
-        progress.on_complete = lambda: self.assertEqual(
-            len(self.file_ops.replacements), 1
-        )
 
-        receipt = stream_download(
-            response, self.destination, "Replacement", self.file_ops, progress
-        )
+        with self.assertRaises(FileExistsError):
+            stream_download(response, self.destination, "Existing", self.file_ops, progress)
 
-        self.assertEqual(receipt.destination, self.destination)
-        self.assertEqual(receipt.bytes_written, 6)
-        with open(self.destination, "rb") as downloaded:
-            self.assertEqual(downloaded.read(), b"abcdef")
-        self.assertEqual(len(self.file_ops.replacements), 1)
-        source, target = self.file_ops.replacements[0]
-        self.assertEqual(target, self.destination)
-        self.assertTrue(source.startswith(self.destination + ".part-"))
-        self.assertFalse(os.path.exists(source))
-        self.assertEqual(progress.calls[-1], (100, "Replacement"))
-        percentages = [percent for percent, _ in progress.calls]
-        self.assertEqual(len(percentages), len(set(percentages)))
+        with open(self.destination, "rb") as existing:
+            self.assertEqual(existing.read(), b"old")
+        self.assertEqual(self.file_ops.replacements, [])
+        self.assertEqual(progress.calls, [])
+        self.assertTrue(response.closed)
 
     def test_custom_chunk_sizes_control_exact_writes_without_changing_data(self):
         payload = bytes(range(256)) * (4 * 1024)

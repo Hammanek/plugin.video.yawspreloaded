@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 
+from yawsp_app.diagnostics import sanitize_exception
 from yawsp_app.runtime import is_vfs_path
 
 
@@ -254,8 +255,9 @@ class DownloadJobManager:
         except DownloadJobCancelled as cancellation:
             error = cancellation
         except Exception as exception:
+            sanitize_exception(exception)
             error = exception
-            self._logger.exception("Download job failed for %s", job.key.identifier)
+            self._logger.exception("Download job failed for %s", job.key.kind)
         finally:
             if session is not None:
                 try:

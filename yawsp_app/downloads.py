@@ -90,6 +90,8 @@ def stream_download(
     """
     partial_path = None
     try:
+        if file_ops.exists(destination):
+            raise FileExistsError(destination)
         # Status validation must precede every filesystem side effect.
         response.raise_for_status()
         declared_length = _declared_length(response)
@@ -123,6 +125,8 @@ def stream_download(
                 )
             )
 
+        if file_ops.exists(destination):
+            raise FileExistsError(destination)
         file_ops.replace(partial_path, destination)
         partial_path = None
         if progress is not None and declared_length:

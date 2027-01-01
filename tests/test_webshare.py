@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 from xml.etree import ElementTree as ET
 
@@ -14,6 +15,7 @@ class MemorySettings:
             "wsuser": "alice",
             "wspass": "password",
             "token": "",
+            "token_wsuser_hash": hashlib.sha256(b"alice").hexdigest(),
             "duuid": "device-123",
         }
         self.values.update(values)
@@ -78,6 +80,41 @@ class TransportTests(unittest.TestCase):
 
 
 class AuthenticationTests(unittest.TestCase):
+    def test_token_from_another_account_is_never_reused(self):
+        client, session, settings = client_for(
+            [
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>bob-token</token></response>"),
+                xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            ],
+            token="alice-token",
+        )
+        settings.set("wsuser", "bob")
+
+        self.assertEqual(client.revalidate(), "bob-token")
+        self.assertEqual(settings.get("token"), "bob-token")
+        self.assertNotEqual(settings.get("token_wsuser_hash"), hashlib.sha256(b"alice").hexdigest())
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["salt", "login", "user_data"],
+        )
+
+    def test_legacy_unbound_token_forces_login_before_validation(self):
+        client, session, _ = client_for(
+            [
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>new-token</token></response>"),
+                xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            ],
+            token_wsuser_hash="", token="legacy-token",
+        )
+
+        self.assertEqual(client.revalidate(), "new-token")
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["salt", "login", "user_data"],
+        )
+
     def test_login_uses_bundled_md5_protocol_and_stores_returned_token(self):
         client, session, settings = client_for(
             [

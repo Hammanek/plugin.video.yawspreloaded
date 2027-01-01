@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 import requests
 
 from md5crypt import md5crypt
+from yawsp_app.diagnostics import sanitize_exception
 
 
 _REALM = b":Webshare:"
@@ -54,6 +55,7 @@ class WebshareClient:
             )
             response.raise_for_status()
         except requests.RequestException as error:
+            sanitize_exception(error)
             raise WebshareError(
                 "Webshare {0} request failed: {1}".format(endpoint, error)
             ) from error
@@ -101,6 +103,7 @@ class WebshareClient:
 
         token = _required_text(login_xml, "token")
         self.settings.set("token", token)
+        self.settings.set("token_wsuser_hash", hashlib.sha256(username.encode("utf-8")).hexdigest())
         return token
 
     def _validate_token(self, token):
@@ -115,6 +118,11 @@ class WebshareClient:
 
     def revalidate(self):
         token = self.settings.get("token")
+        binding = hashlib.sha256(self.settings.get("wsuser").encode("utf-8")).hexdigest()
+        if token and self.settings.get("token_wsuser_hash") != binding:
+            self.is_vip = None
+            self.settings.set("token", "")
+            token = ""
         if token:
             if self._validate_token(token) is not None:
                 return token

@@ -150,7 +150,8 @@ class LocalFileOps:
         return open(path, "wb")
 
     def replace(self, source, destination):
-        return os.replace(source, destination)
+        os.link(source, destination)
+        return os.remove(source)
 
     def remove(self, path):
         return os.remove(path)

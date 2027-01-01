@@ -5,6 +5,7 @@ import os
 import re
 
 from unidecode import unidecode
+from yawsp_app.diagnostics import sanitize_exception
 
 try:
     from urllib.parse import urlencode
@@ -334,6 +335,7 @@ class _MediaDownloadOperation(DownloadOperation):
         self.notify("{0} {1}".format(self.downloaded_label, display_name))
 
     def failed(self, error):
+        sanitize_exception(error)
         self.logger.error("Webshare download failed: %s", error)
         self.notify("{0} {1}".format(self.failed_label, self.display_name))
 

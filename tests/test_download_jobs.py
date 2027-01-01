@@ -1,4 +1,5 @@
 import os
+import requests
 import tempfile
 import threading
 import unittest
@@ -74,6 +75,24 @@ class DownloadJobManagerTests(unittest.TestCase):
         )
         self.managers.append(manager)
         return manager
+
+    def test_failure_logging_omits_signed_urls_and_authenticated_destinations(self):
+        manager = self.manager()
+        events = []
+        secret = "https://cdn.example/file.mkv?token=synthetic-secret"
+        destination = "smb://synthetic-user:synthetic-pass@example.invalid/share/Movie.mkv"
+        operation = ControlledOperation(
+            events,
+            lambda context: (_ for _ in ()).throw(requests.ConnectionError(secret)),
+        )
+
+        manager.submit(media_job_key(destination), operation)
+        self.assertTrue(operation.failed_event.wait(2))
+        rendered = repr(self.logger.calls)
+
+        self.assertNotIn(secret, rendered)
+        self.assertNotIn("synthetic-user:synthetic-pass", rendered)
+        self.assertNotIn("token=synthetic-secret", rendered)
 
     def test_submit_accepts_before_blocked_operation_and_notifies_success_only_after_release(self):
         manager = self.manager()
