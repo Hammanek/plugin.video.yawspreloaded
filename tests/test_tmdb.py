@@ -1,6 +1,7 @@
 from email.utils import formatdate
 import inspect
 import io
+import logging
 import json
 import os
 import sys
@@ -183,6 +184,23 @@ class ClientTests(TMDBServiceTestCase):
         self.assertEqual(first["kwargs"]["params"]["api_key"], "api-key")
         self.assertEqual(first["kwargs"]["params"]["session_id"], "session-token")
         self.assertEqual(session.calls[1]["kwargs"]["params"]["language"], "en-US")
+
+    def test_urllib3_debug_records_hide_credentials_without_changing_the_request(self):
+        client, session, _, _ = self.make_client([json_response({"ok": True})])
+        client.get("/3/example")
+        url = session.calls[0]["kwargs"]["params"].copy()
+        secret_text = "api_key={0}&session_id={1}".format(url["api_key"], url["session_id"])
+        record = logging.LogRecord(
+            "urllib3.connectionpool", logging.DEBUG, "synthetic", 1,
+            secret_text, (), None,
+        )
+
+        logging.getLogger("urllib3").handle(record)
+        rendered = record.getMessage()
+
+        self.assertNotIn(url["api_key"], rendered)
+        self.assertNotIn(url["session_id"], rendered)
+        self.assertEqual(session.calls[0]["kwargs"]["params"], url)
 
     def test_transport_and_http_errors_are_chained_domain_errors(self):
         for failure in (requests.Timeout("slow"), json_response({}, status_code=500)):

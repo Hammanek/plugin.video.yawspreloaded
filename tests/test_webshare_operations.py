@@ -1,7 +1,9 @@
+import json
 import logging
 import os
 import tempfile
 import unittest
+from unittest import mock
 from xml.etree import ElementTree as ET
 
 from yawsp_app.webshare import XmlSearchPage
@@ -91,6 +93,18 @@ class SharedOperationTests(unittest.TestCase):
 
 
 class SearchHistoryTests(unittest.TestCase):
+    def test_mixed_history_values_are_filtered_and_failed_save_preserves_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "w", encoding="utf-8") as output:
+                json.dump(["Movie", None, 4, "", "  ", "Next"], output)
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.assertEqual(store.load(), ["Movie", "Next"])
+
+            with mock.patch("os.fdopen", side_effect=OSError("synthetic disk full")):
+                self.assertFalse(store._save(["Changed"]))
+            self.assertEqual(store.load(), ["Movie", "Next"])
+
     def test_history_size_unicode_and_remove(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SearchHistoryStore(os.path.join(directory, "search_history"), lambda: 2, logging.getLogger("test"))

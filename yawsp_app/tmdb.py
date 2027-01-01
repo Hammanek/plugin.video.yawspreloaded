@@ -15,11 +15,16 @@ from typing import Literal, Optional
 
 import requests
 
+from yawsp_app.diagnostics import SecretValuesLogFilter
 from yawsp_app.tmdb_youtube import valid_youtube_id
 from yawsp_app.watchlist_snapshot import validated_results
 
 
 _LOGGER = logging.getLogger(__name__)
+_URLLIB3_FILTER = SecretValuesLogFilter()
+_URLLIB3_LOGGER = logging.getLogger("urllib3")
+if not any(item is _URLLIB3_FILTER for item in _URLLIB3_LOGGER.filters):
+    _URLLIB3_LOGGER.addFilter(_URLLIB3_FILTER)
 _API_URL = "https://api.themoviedb.org"
 _TIMEOUT = 15
 _MAX_ATTEMPTS = 3
@@ -155,6 +160,7 @@ class TMDBClient:
         self.logger = logger or _LOGGER
         self.identity_lock = identity_lock
         self._bound_session_id = None
+        _URLLIB3_FILTER.register(self)
 
     def bind_session(self, session_id):
         """Freeze one operation's credential without changing its live settings."""

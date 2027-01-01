@@ -1,8 +1,8 @@
 """Detached Webshare listing and mutation operations shared by both UIs."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-import io
 import json
+import tempfile
 import os
 from types import MappingProxyType
 
@@ -99,9 +99,9 @@ class SearchHistoryStore:
         try:
             if not os.path.exists(self.path):
                 return []
-            with io.open(self.path, "r", encoding="utf-8") as source:
+            with open(self.path, "r", encoding="utf-8") as source:
                 value = json.load(source)
-            return value if isinstance(value, list) else []
+            return [item for item in value if isinstance(item, str) and item.strip()] if isinstance(value, list) else []
         except (OSError, UnicodeError, ValueError):
             self.logger.exception("Cannot load Webshare search history")
             return []
@@ -110,16 +110,35 @@ class SearchHistoryStore:
         if not isinstance(values, list):
             self.logger.error("Cannot save non-list Webshare search history")
             return False
+        descriptor = None
+        temporary_path = None
         try:
+            serialized = json.dumps(values)
             directory = os.path.dirname(self.path)
             if directory:
                 os.makedirs(directory, exist_ok=True)
-            with io.open(self.path, "w", encoding="utf-8") as output:
-                json.dump(values, output)
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=".search_history.", suffix=".tmp", dir=directory or "."
+            )
+            with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                descriptor = None
+                output.write(serialized)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary_path, self.path)
+            temporary_path = None
             return True
         except (OSError, TypeError, ValueError):
             self.logger.exception("Cannot save Webshare search history")
             return False
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            if temporary_path is not None:
+                try:
+                    os.remove(temporary_path)
+                except OSError:
+                    pass
 
     def remember(self, value):
         if not value:

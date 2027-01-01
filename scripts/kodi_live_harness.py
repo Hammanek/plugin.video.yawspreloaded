@@ -141,6 +141,10 @@ def capture_window(hwnd: int, out_path: Path) -> Path:
     width = max(1, right - left)
     height = max(1, bottom - top)
 
+    hwnd_dc = None
+    mfc_dc = None
+    save_dc = None
+    bitmap = None
     # Prefer PrintWindow (works even if partially occluded on Windows)
     try:
         hwnd_dc = win32gui.GetWindowDC(hwnd)
@@ -165,20 +169,24 @@ def capture_window(hwnd: int, out_path: Path) -> Path:
             )
             # Check if frame is not purely black
             extrema = img.getextrema()
-            win32gui.DeleteObject(bitmap.GetHandle())
-            save_dc.DeleteDC()
-            mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
             if any(hi > 0 for _, hi in extrema):
                 img.save(out_path)
                 return out_path
-        else:
-            win32gui.DeleteObject(bitmap.GetHandle())
-            save_dc.DeleteDC()
-            mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
     except Exception:
         pass
+    finally:
+        for cleanup in (
+            (bitmap is not None, lambda: win32gui.DeleteObject(bitmap.GetHandle())),
+            (save_dc is not None, save_dc.DeleteDC if save_dc is not None else None),
+            (mfc_dc is not None, mfc_dc.DeleteDC if mfc_dc is not None else None),
+            (hwnd_dc is not None, lambda: win32gui.ReleaseDC(hwnd, hwnd_dc)),
+        ):
+            acquired, function = cleanup
+            if acquired:
+                try:
+                    function()
+                except Exception:
+                    pass
 
     # Fallback: ImageGrab of screen bbox
     focus_kodi(hwnd)
