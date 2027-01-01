@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.5.6" provider-name="Hammanek">
+<addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.5.7" provider-name="Hammanek">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.25.0"/>
@@ -18,6 +18,6 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>Nocturne 2.5.6 přidává Trailer do detailu lokální SMB knihovny u filmů a seriálů přes TMDB/YouTube; bez shody oznámí chybějící trailer. Při hledání názvu ignoruje samostatný CZdab/CZdabing, například Clayface CZdab najde Clayface. Pravé položky menu mají kompaktní nativní šířku a jednotné mezery; vycentrovaný text zůstává. Verze 2.5.5 umožnila upgrade z obou balíčků 2.5.4 a oddělila přihlašovací údaje v SMB cestě. Cestu lze vybrat v Kodi procházení sítových umístění. Nocturne 2.5.2 obnoví knihovnu po zavření nastavení bez restartu Kodi. Knihovna nabízí Filmy / Seriály, sezóny, epizody a přímé přehrávání; chybějící obrázek nahradí textová karta. Přihlašovací údaje zůstávají v nastavení Kodi. Webshare hledání s uloženými dotazy, jednořádkové výsledky s velikostí souborů, watchlist, fronta, historie i free Webshare bez VIP zůstávají zachované.</news>
+        <news>Nocturne 2.5.7 váže Webshare token na aktuální účet a brání přepsání souborů při stahování. Velké kolekce se zobrazí kompletně, obnovení a opakování TMDB akcí vytvoří novou operaci. Lokální SMB knihovna odstraní smazané soubory a zrušený scan nemíchá stavy. Historie hledání odolá chybě zápisu a TMDB debug logy neobsahují přihlašovací údaje. Pravé položky menu zůstávají kompaktní; vycentrovaný text a jednotné mezery se nemění. Verze 2.5.5 umožnila upgrade z obou balíčků 2.5.4 a oddělila přihlašovací údaje v SMB cestě. Cestu lze vybrat v Kodi procházení sítových umístění. Nocturne 2.5.2 obnoví knihovnu po zavření nastavení bez restartu Kodi. Knihovna nabízí Filmy / Seriály, sezóny, epizody a přímé přehrávání; chybějící obrázek nahradí textová karta. Přihlašovací údaje zůstávají v nastavení Kodi. Webshare hledání s uloženými dotazy, jednořádkové výsledky s velikostí souborů, watchlist, fronta, historie i free Webshare bez VIP zůstávají zachované.</news>
     </extension>
 </addon>
