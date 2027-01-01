@@ -126,9 +126,9 @@ def build_netflix_environment(addon):
                 settings.get("local_username"),
                 settings.get("local_password"),
             )
-        except ValueError:
-            _LOGGER.warning("YAWSP_LOCAL source=invalid")
-            xbmcgui.Dialog().notification("YAWSP_LOCAL", "source=invalid", time=10000)
+        except ValueError as error:
+            _LOGGER.warning("YAWSP_LOCAL source=invalid,reason=%s", error)
+            xbmcgui.Dialog().notification("YAWSP_LOCAL", "invalid=" + str(error), time=10000)
             return None
         state = "valid" if source is not None else "empty"
         _LOGGER.warning("YAWSP_LOCAL source=%s", state)

@@ -83,16 +83,18 @@ def configure_local_source(path, username, password):
     if raw.startswith("\\\\"):
         raw = "smb://" + raw[2:].replace("\\", "/")
     parts = urlsplit(raw)
-    if (
-        parts.scheme.lower() != "smb"
-        or not parts.netloc
-        or not parts.path.strip("/")
-        or parts.query
-        or parts.fragment
-        or parts.username is not None
-        or parts.password is not None
-    ):
-        raise ValueError("Local library path must be an SMB share without embedded credentials")
+    if parts.scheme.lower() != "smb":
+        raise ValueError("scheme")
+    if not parts.netloc:
+        raise ValueError("server")
+    if not parts.path.strip("/"):
+        raise ValueError("share")
+    if parts.query:
+        raise ValueError("query")
+    if parts.fragment:
+        raise ValueError("fragment")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("credentials")
     root = urlunsplit(("smb", parts.netloc, parts.path.rstrip("/"), "", ""))
     return LocalSource(root, username or "", password or "")
 

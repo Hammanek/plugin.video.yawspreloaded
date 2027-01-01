@@ -445,7 +445,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.5.3")
+        self.assertEqual(addon_version, "2.5.4")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -537,14 +537,14 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.5.3")
+        self.assertEqual(addon.get("version"), "2.5.4")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
         self.assertTrue(normalized)
         self.assertLessEqual(len(normalized), 1000)
         for phrase in (
-            "2.5.3", "lokální SMB knihovn", "Filmy / Seriály", "procházení sítových umístění",
+            "2.5.4", "lokální SMB knihovn", "Filmy / Seriály", "procházení sítových umístění",
             "bez restartu Kodi", "vycentrovaný text", "jednotné mezery",
             "přímé přehrávání", "TMDB", "chybějící obrázek",
             "přihlašovací údaje", "Kodi", "Nocturne",
