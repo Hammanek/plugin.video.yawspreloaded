@@ -25,6 +25,7 @@ _RELEASE = re.compile(
     re.IGNORECASE,
 )
 _GENERIC = frozenset(("movie", "film", "video", "episode", "disk", "disc", "cd1", "cd2"))
+_DUBBING = re.compile(r"(?<!\w)cz[ ._-]?dab(?:ing)?(?!\w)", re.IGNORECASE)
 _SEASON_FOLDER = re.compile(r"^(?:season|s)[ ._-]*\d{0,2}$", re.IGNORECASE)
 
 
@@ -45,6 +46,7 @@ def _clean_title(value, current_year):
     value = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", value or "")
     value = re.sub(r"[._]+", " ", value)
     value = re.sub(r"\s+[-–]\s+", " ", value)
+    value = _DUBBING.sub(" ", value)
     words = value.split()
     for index, word in enumerate(words):
         if _RELEASE.fullmatch(word):

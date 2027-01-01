@@ -15,6 +15,18 @@ class LocalMediaParsingTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(expected, parse_media_path(path, 2026))
 
+    def test_standalone_czdab_is_ignored_without_changing_real_titles(self):
+        cases = (
+            ("Clayface CZdab.mkv", ParsedMedia("movie", "Clayface", 0)),
+            ("Clayface CZdabing 2026.mkv", ParsedMedia("movie", "Clayface", 2026)),
+            ("Clayface.cz-dab.2026.mkv", ParsedMedia("movie", "Clayface", 2026)),
+            ("Clayface.CZ dab.mkv", ParsedMedia("movie", "Clayface", 0)),
+            ("CZdabova.mkv", ParsedMedia("movie", "CZdabova", 0)),
+        )
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(expected, parse_media_path(path, 2026))
+
     def test_episode_patterns_and_grouping_values(self):
         cases = (
             ("Show.S01E02.1080p.mkv", ParsedMedia("episode", "Show", 0, 1, 2)),
