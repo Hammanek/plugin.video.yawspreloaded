@@ -1,11 +1,22 @@
 from pathlib import Path
+import importlib.util
+import os
 import tempfile
 import unittest
 from unittest import mock
 
-from scripts import kodi_live_harness as harness
+
+NATIVE_CAPTURE_AVAILABLE = os.name == "nt" and all(
+    importlib.util.find_spec(name) is not None
+    for name in ("PIL", "win32gui", "win32ui")
+)
+if NATIVE_CAPTURE_AVAILABLE:
+    from scripts import kodi_live_harness as harness
+else:
+    harness = None
 
 
+@unittest.skipUnless(NATIVE_CAPTURE_AVAILABLE, "requires native Windows capture dependencies")
 class CaptureCleanupTests(unittest.TestCase):
     def test_print_window_exception_releases_every_acquired_handle(self):
         window_dc = 12345
