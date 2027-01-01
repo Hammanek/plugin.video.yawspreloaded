@@ -53,6 +53,8 @@ class LocalSourceTests(unittest.TestCase):
             "smb:///Filmy": "server",
             "smb://MINIPC": "share",
             "smb://private-user@/Filmy": "server",
+            "smb://private-user@:445/Filmy": "server",
+            "smb://private-user:private-password@MINIPC\uff0f/Filmy": "server",
             "smb://MINIPC/Filmy?private=1": "query",
             "smb://MINIPC/Filmy#private": "fragment",
         }
@@ -78,6 +80,14 @@ class LocalSourceTests(unittest.TestCase):
         self.assertEqual("setting-user", overridden.username)
         self.assertEqual("setting-pass", overridden.password)
         self.assertNotIn("private", repr(overridden))
+        for explicit_username, explicit_password in (("setting-user", ""), ("", "setting-pass")):
+            with self.subTest(explicit_username=bool(explicit_username), explicit_password=bool(explicit_password)):
+                one_sided = configure_local_source(
+                    source.authenticated_root, explicit_username, explicit_password,
+                )
+                self.assertEqual(explicit_username, one_sided.username)
+                self.assertEqual(explicit_password, one_sided.password)
+                self.assertNotIn("private", repr(one_sided))
 
     def test_userinfo_and_file_id_round_trip(self):
         source = configure_local_source(ROOT, "u@ser ž", "p:a/ss word")

@@ -82,11 +82,14 @@ def configure_local_source(path, username, password):
     raw = path.strip()
     if raw.startswith("\\\\"):
         raw = "smb://" + raw[2:].replace("\\", "/")
-    parts = urlsplit(raw)
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        raise ValueError("server") from None
     if parts.scheme.lower() != "smb":
         raise ValueError("scheme")
     host = parts.netloc.rpartition("@")[2]
-    if not host:
+    if not host or not parts.hostname:
         raise ValueError("server")
     if not parts.path.strip("/"):
         raise ValueError("share")
