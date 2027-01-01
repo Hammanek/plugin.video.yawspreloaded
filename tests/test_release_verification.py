@@ -188,6 +188,18 @@ class ReleaseVerificationTests(unittest.TestCase):
                 result.runtime_files,
             )
 
+    def test_dirty_or_newly_staged_runtime_sources_are_rejected(self):
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                fixture = self.make_fixture()
+                if staged:
+                    fixture.write("yawsp_app/new_runtime.py", b"NEW = True\n")
+                    fixture._git("add", "--", "yawsp_app/new_runtime.py")
+                else:
+                    fixture.write("main.py", b"# uncommitted runtime change\n")
+                with self.assertRaisesRegex(ReleaseVerificationError, "runtime.*HEAD|tracked"):
+                    verify_release(fixture.root)
+
     def test_missing_git_checkout_or_nested_directory_fails_without_using_parent_repository(self):
         fixture = self.make_fixture()
         nested = fixture.root / "nested"
@@ -208,6 +220,7 @@ class ReleaseVerificationTests(unittest.TestCase):
             with self.subTest(message=message):
                 fixture = self.make_fixture()
                 fixture.write("addon.xml", manifest)
+                fixture.commit("addon.xml")
                 with self.assertRaisesRegex(ReleaseVerificationError, message):
                     verify_release(fixture.root)
 
@@ -242,8 +255,9 @@ class ReleaseVerificationTests(unittest.TestCase):
         (fixture.root / "yawsp_app" / "metadata.py").rename(
             fixture.root / "yawsp_app" / "metadata.invalid"
         )
+        fixture.commit("yawsp_app")
         with self.assertRaisesRegex(ReleaseVerificationError, "yawsp_app/metadata.py"):
-            verify_release(fixture.root)
+            release_verifier._read_source_file(fixture.root, "yawsp_app/metadata.py")
 
     def test_wrong_archive_prefix_fails_with_expected_root(self):
         fixture = self.make_fixture()
@@ -320,8 +334,10 @@ class ReleaseVerificationTests(unittest.TestCase):
                     verify_release(fixture.root, trusted_files=[path])
         (fixture.root / "resources" / "icon.png").unlink()
         (fixture.root / "resources" / "icon.png").mkdir()
-        with self.assertRaisesRegex(ReleaseVerificationError, "icon.png|regular file"):
+        with self.assertRaisesRegex(ReleaseVerificationError, "tracked runtime.*HEAD"):
             verify_release(fixture.root)
+        with self.assertRaisesRegex(ReleaseVerificationError, "icon.png|regular file"):
+            release_verifier._read_source_file(fixture.root, "resources/icon.png")
 
     def test_cli_prints_only_version_runtime_count_and_hash(self):
         result = mock.Mock(

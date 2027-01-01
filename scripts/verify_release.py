@@ -396,6 +396,16 @@ def verify_release(source_root=None, trusted_files=None, archive_directory=None)
         source_root = PROJECT_ROOT
     root, tracked = _checkout_and_tracked_files(source_root)
     runtime_files = _select_runtime_files(tracked, trusted_files)
+    changed = _git_output(root, ["diff", "--name-only", "-z", "HEAD", "--"])
+    for raw_name in changed.split(b"\0"):
+        if not raw_name:
+            continue
+        try:
+            name = raw_name.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ReleaseVerificationError("changed runtime path is not valid UTF-8")
+        if _is_runtime_path(name):
+            raise ReleaseVerificationError("tracked runtime sources differ from HEAD")
     version, entrypoint = _manifest_version_and_entrypoint(root)
     if entrypoint not in runtime_files:
         raise ReleaseVerificationError("addon entry point is not selected for packaging: " + entrypoint)

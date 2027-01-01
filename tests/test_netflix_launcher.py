@@ -123,6 +123,20 @@ class NetflixLauncherTests(unittest.TestCase):
             ['RunScript("C:\\Kodi Addons\\YAWsP Český\\netflix_home.py",{0})'.format(activation_id)],
         )
 
+    def test_written_pending_state_waits_and_expires_without_losing_ownership(self):
+        runtime = Runtime(now_ms=200000)
+        build_netflix_root(runtime, lock_factory=nullcontext)
+        persisted = runtime.state
+        self.assertRegex(persisted, r"^pending:200000:[a-f0-9]{32}$")
+        self.assertEqual(next_lifecycle_action(persisted, 200000), "wait")
+        self.assertEqual(next_lifecycle_action(persisted, 215000), "launch")
+        self.assertEqual(next_lifecycle_action(persisted, 215001), "launch")
+
+        second = build_netflix_root(runtime, lock_factory=nullcontext)
+        self.assertEqual(runtime.state, persisted)
+        self.assertIsNone(second.post_complete)
+        self.assertEqual(runtime.builtins, [])
+
     def test_running_restores_existing_window_without_touching_state_or_launcher(self):
         runtime = Runtime(state="running")
         result = build_netflix_root(runtime, lock_factory=nullcontext)

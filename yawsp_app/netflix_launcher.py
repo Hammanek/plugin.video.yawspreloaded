@@ -32,7 +32,10 @@ def next_lifecycle_action(value, now_ms):
     if value == "running" or value.startswith("running:"):
         return "restore"
     if isinstance(value, str) and value.startswith("pending:"):
-        raw_timestamp = value.split(":", 1)[1]
+        parts = value.split(":", 2)
+        if len(parts) < 2:
+            return "consume"
+        raw_timestamp = parts[1]
         if raw_timestamp.isdigit():
             if now_ms - int(raw_timestamp) < PENDING_TIMEOUT_MS:
                 return "wait"
