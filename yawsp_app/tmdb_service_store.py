@@ -823,11 +823,17 @@ class ServiceStateStore:
         return sum(len(job["waiters"]) for job in document["jobs"])
 
     @staticmethod
-    def _collision(document, key):
+    def _collision(document, key, request=None, interactive=False):
+        operation = request.get("operation") if isinstance(request, dict) else None
+        forced = operation == "watchlist.refresh" and bool(request.get("force"))
         candidates = [
             job
             for job in document["jobs"]
-            if job["dedup_key"] == key and (job["state"] in _NONTERMINAL or job["state"] in ("succeeded", "failed"))
+            if job["dedup_key"] == key
+            and (job["state"] in _NONTERMINAL or job["state"] in ("succeeded", "failed"))
+            and not (job["state"] not in _NONTERMINAL and forced)
+            and not (interactive and job["state"] == "failed")
+            and not (interactive and operation == "watchlist.watched" and job["state"] not in _NONTERMINAL)
         ]
         if not candidates:
             return None
@@ -993,7 +999,7 @@ class ServiceStateStore:
 
                 try:
                     key = protocol.dedup_key(request)
-                    collision = self._collision(document, key)
+                    collision = self._collision(document, key, request, interactive)
                     if collision is not None:
                         collision_bytes_before = len(
                             _json_encode(collision, MAX_MANIFEST_BYTES)

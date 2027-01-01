@@ -343,6 +343,30 @@ class StoreTests(unittest.TestCase):
         self.assertGreater(len(candidate_bytes), 0)
         self.assertTrue(service.service_ready())
 
+    def test_forced_refresh_and_failed_interactive_work_get_new_jobs(self):
+        instance = self.start()
+        forced = watchlist_request(force=True)
+        initial = self.submit_one(instance, forced, interactive=True, waiter_id=waiter(1))["job_id"]
+        self.complete_next(instance)
+
+        refreshed = self.submit_one(instance, forced, interactive=True, waiter_id=waiter(2))
+        self.assertEqual(refreshed["status"], "accepted")
+        self.assertNotEqual(refreshed["job_id"], initial)
+        self.complete_next(instance)
+
+        failed_request = request(41)
+        failed_job = self.submit_one(instance, failed_request, interactive=True, waiter_id=waiter(3))["job_id"]
+        claim = instance.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+        self.assertEqual(claim["job_id"], failed_job)
+        failure = protocol.make_result(failed_job, "failed", "FAILED")
+        instance.complete(claim, failure)
+
+        retry = self.submit_one(instance, failed_request, interactive=True, waiter_id=waiter(4))
+        self.assertEqual(retry["status"], "accepted")
+        self.assertNotEqual(retry["job_id"], failed_job)
+        retry_claim = instance.claim_next(SERVICE_EPOCH, OTHER_TOKEN)
+        self.assertEqual(retry_claim["job_id"], retry["job_id"])
+
     def test_oversized_key_rolls_back_only_its_delta_and_keeps_collision(self):
         self.start()
         caller = self.store()
