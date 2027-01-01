@@ -5355,7 +5355,7 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.window.onClick(2009)
         self.click_card(0)
         self.assertEqual("detail", self.window.screen)
-        self.assertEqual([1005], self.window._visible_actions)
+        self.assertEqual([1005, 1009], self.window._visible_actions)
         self.assertEqual("Přehrát", self.window.getControl(1005).label)
         self.assertFalse(self.window.getControl(1013).visible)
         movie = self.window.detail_card
@@ -5373,6 +5373,32 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.window._primary(cards[0])
         self.assertTrue(self.window.destination.succeeded)
 
+    def test_local_movie_and_show_use_existing_trailer_route(self):
+        action = BASE + "?action=tmdb_trailer&media=movie&id=42"
+        self.providers.local_trailer_action = mock.Mock(return_value=action)
+        for section in (0, 1):
+            with self.subTest(section=section):
+                self.window.onClick(2009)
+                self.click_card(section)
+                self.assertEqual([1005, 1009], self.window._visible_actions)
+                self.assertEqual("Trailer", self.window.getControl(1009).label)
+                card = self.window.detail_card
+                self.window.onClick(1009)
+                self.providers.local_trailer_action.assert_called_with(card)
+                self.providers.runtime.execute_builtin.assert_called_with("RunPlugin({0})".format(action))
+
+    def test_local_trailer_without_metadata_uses_missing_notification(self):
+        notifications = []
+        self.providers.runtime.notify = notifications.append
+        self.providers.local_trailer_action = mock.Mock(return_value=None)
+        self.window.onClick(2009)
+        self.click_card(0)
+        self.window.onClick(1009)
+        self.providers.local_trailer_action.assert_called_once_with(self.window.detail_card)
+        self.assertEqual(["30423"], notifications)
+        self.window.onClick(1005)
+        self.assertEqual(("local_playback", "local-file"), self.providers.calls[-1])
+
     def test_nested_local_detail_keeps_direct_playback(self):
         self.window.onClick(2009)
         movies = self.window.controller.rails[0]
@@ -5383,7 +5409,7 @@ class LocalLibraryWindowTests(unittest.TestCase):
         self.click_card(0)
         self.click_card(0, 1)
         self.assertEqual("local_library", self.window.detail_origin)
-        self.assertEqual([1005], self.window._visible_actions)
+        self.assertEqual([1005, 1009], self.window._visible_actions)
         self.window.onClick(1005)
         self.assertEqual(("local_playback", "other-local"), self.providers.calls[-1])
 

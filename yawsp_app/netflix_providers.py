@@ -783,6 +783,13 @@ class NetflixProviders:
         service = self._local_service()
         return service.open_episodes(show_id, season, cancel) if cancel is not None else service.open_episodes(show_id, season)
 
+    def local_trailer_action(self, card):
+        identity = self._local_service().trailer_identity(card.media_id)
+        if identity is None:
+            return None
+        media, media_id = identity
+        return self._url(action="tmdb_trailer", media=media, id=media_id)
+
     def local_playback(self, file_id):
         return self._local_service().playback(file_id)
 

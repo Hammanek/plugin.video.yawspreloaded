@@ -217,6 +217,26 @@ class NetflixProviderTests(ProvidersFixture):
         local.open_episodes.assert_called_once_with("show-id", 2)
         local.playback.assert_called_once_with("file-id")
 
+    def test_local_trailer_action_uses_public_tmdb_identity(self):
+        local = mock.Mock()
+        provider = self.build(local_library=local)
+        movie = SimpleNamespace(media_id="local-file", action="local-file")
+        show = SimpleNamespace(media_id="local-show", action="local-show")
+        local.trailer_identity.side_effect = lambda identity: (
+            ("movie", 3) if identity == "local-file" else ("tv", 10)
+        )
+        self.assertEqual(
+            BASE + "?action=tmdb_trailer&media=movie&id=3",
+            provider.local_trailer_action(movie),
+        )
+        self.assertEqual(
+            BASE + "?action=tmdb_trailer&media=tv&id=10",
+            provider.local_trailer_action(show),
+        )
+        local.trailer_identity.side_effect = None
+        local.trailer_identity.return_value = None
+        self.assertIsNone(provider.local_trailer_action(movie))
+
     def test_local_reads_forward_worker_cancellation(self):
         local = mock.Mock()
         provider = self.build(local_library=local)

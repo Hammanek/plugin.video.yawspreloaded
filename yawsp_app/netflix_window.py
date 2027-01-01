@@ -1798,7 +1798,6 @@ def create_window(
                 show_secondary = False
                 show_download = False
                 show_refresh = False
-                show_trailer = False
                 show_remove = False
             labels_by_id = {
                 1005: primary_label,
@@ -3157,7 +3156,14 @@ def create_window(
             elif controlId == 1009 and self._effective_origin() == "history" and card.media == "file":
                 self._mutate_file("remove_history", card, controlId)
             elif controlId == 1009 and card.media in ("movie", "tvshow"):
-                self._run_plugin(self.providers.trailer_action(card))
+                if self._effective_origin() in _LOCAL_SCREENS:
+                    trailer = self.providers.local_trailer_action(card)
+                    if trailer is None:
+                        self.providers.runtime.notify(self._labels.text(30423))
+                    else:
+                        self._run_plugin(trailer)
+                else:
+                    self._run_plugin(self.providers.trailer_action(card))
 
         def onClick(self, controlId):
             return self._activate_control(controlId, correlate_click=True)

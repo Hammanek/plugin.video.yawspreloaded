@@ -161,6 +161,20 @@ class LocalLibraryTests(unittest.TestCase):
             "/3/tv/10/season/1": season,
         })
 
+    def test_trailer_identity_uses_public_tmdb_ids_without_exposing_local_sources(self):
+        service = self.service(self.mixed_files(), self.matched_tmdb())
+        movie_rails, show_rails = service.open_library()
+        movie_card = movie_rails.cards[0]
+        unknown_card = movie_rails.cards[1]
+        show_card = show_rails.cards[0]
+        self.assertEqual(("movie", 3), service.trailer_identity(movie_card.media_id))
+        self.assertEqual(("tv", 10), service.trailer_identity(show_card.media_id))
+        self.assertIsNone(service.trailer_identity(unknown_card.media_id))
+        self.assertIsNone(service.trailer_identity("another-source:unknown-file"))
+        self.assertIsNone(service.trailer_identity(None))
+        self.assertNotEqual(movie_card.media_id, "3")
+        self.assertNotEqual(show_card.media_id, "10")
+
     def test_movie_and_show_search_use_exact_normalized_candidates(self):
         tmdb = FakeTMDB({
             "/3/search/movie": lambda params: {"results": [movie()] if params["query"] == "Oppenheimer" else []},

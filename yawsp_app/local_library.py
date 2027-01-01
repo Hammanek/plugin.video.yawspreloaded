@@ -353,6 +353,18 @@ class LocalLibraryService:
             ))
         return Rail("local_seasons", show.title, tuple(cards), status="content" if cards else "empty")
 
+    def trailer_identity(self, file_or_show_id):
+        if not isinstance(file_or_show_id, str):
+            return None
+        with self._operation_lock:
+            source = self._ensure_catalog()
+            for file, metadata in self._catalog.movies:
+                if source.file_id(file.relative_path) == file_or_show_id:
+                    return ("movie", metadata["id"]) if metadata and metadata.get("id") is not None else None
+            show = self._catalog.shows.get(file_or_show_id)
+            metadata = show.metadata if show is not None else None
+            return ("tv", metadata["id"]) if metadata and metadata.get("id") is not None else None
+
     def playback(self, file_id):
         with self._operation_lock:
             source = self.source_loader()
