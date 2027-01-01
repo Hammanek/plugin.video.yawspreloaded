@@ -198,6 +198,9 @@ class KodiVfsFileOps:
         return _VFSOutput(self.vfs.File(path, "w"))
 
     def replace(self, source, destination):
+        if self.vfs.exists(destination):
+            raise FileExistsError(destination)
+        # shortcut: Kodi VFS has no exclusive rename; guard before rename until it offers rename-if-absent.
         if not self.vfs.rename(source, destination):
             raise OSError("Kodi VFS could not rename download into place")
 

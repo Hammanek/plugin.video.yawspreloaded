@@ -529,7 +529,6 @@ def create_window(
                         self._private_playbacks.discard(intent.sequence)
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "service_error"), tuple(handles))
                     return Outcome(intent, error_symbol(error), tuple(handles))
-                    return Outcome(intent, error_symbol(error), tuple(handles))
                 return Outcome(intent, "unsupported", tuple(handles))
 
             # GUI values needed by pure workers are captured in immutable intents.

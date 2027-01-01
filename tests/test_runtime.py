@@ -8,6 +8,7 @@ from yawsp_app.runtime import (
     DirectoryResult,
     PlaybackResult,
     KodiRuntime,
+    KodiVfsFileOps,
     completion_for,
 )
 
@@ -256,6 +257,26 @@ class RuntimeLocalizationTests(unittest.TestCase):
         self.assertFalse(hasattr(runtime, "system_localized"))
         with self.assertRaises(TypeError):
             self.make_runtime(addon, system_localizer=lambda string_id: "Core string")
+
+
+class RuntimeFileOperationTests(unittest.TestCase):
+    def test_vfs_replace_refuses_existing_destination(self):
+        class VFS:
+            def __init__(self):
+                self.renames = []
+
+            def exists(self, path):
+                return True
+
+            def rename(self, source, destination):
+                self.renames.append((source, destination))
+                return True
+
+        vfs = VFS()
+        operations = KodiVfsFileOps(vfs)
+        with self.assertRaises(FileExistsError):
+            operations.replace("part", "smb://synthetic-user:synthetic-pass@host/movie")
+        self.assertEqual(vfs.renames, [])
 
 
 if __name__ == "__main__":

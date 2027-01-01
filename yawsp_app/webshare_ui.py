@@ -23,7 +23,6 @@ from yawsp_app.webshare_operations import (
     SORTS as _SORTS,
     SearchHistoryStore,
     WebshareOperations,
-    _content_key as _shared_history_content_key,
     deduplicate_history as _shared_deduplicate_history,
     xml_dict as _to_dict,
     xml_ok as _is_ok,
@@ -31,10 +30,6 @@ from yawsp_app.webshare_operations import (
 
 
 _SEARCH_HISTORY = "search_history"
-
-
-def _history_content_key(value):
-    return _shared_history_content_key(value)
 
 
 def _deduplicate_history(files):
