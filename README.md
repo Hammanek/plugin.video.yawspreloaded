@@ -2,7 +2,7 @@
 
 **Webshare v Kodi s přehlednějším vzhledem, filmovými informacemi a vlastním seznamem.**
 
-[![Verze](https://img.shields.io/badge/verze-2.5.2-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Verze](https://img.shields.io/badge/verze-2.5.3-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
@@ -78,9 +78,9 @@ Aktuální připravené řádky Kodi 21.3/Estuary 4.0.0 a Kodi 21.2/Confluence 5
 
 ### Veřejné stabilní vydání
 
-Aktuální vydání je **[release v2.5.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.2)**. Obnovuje lokální knihovnu po zavření nastavení bez restartu Kodi a sjednocuje ovládání i vzhled horního menu. Všechny funkce z verze 2.5.1 včetně Webshare, Watchlistu, fronty a historie zůstávají zachované.
+Diagnostický kandidát je **[release v2.5.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.3)** pro zjištění stavu SMB nastavení na Androidu. Bez cesty a přihlašovacích údajů zobrazí kód YAWSP_LOCAL source=empty, invalid nebo valid a sjednocuje nativní padding horního menu. Samotný kandidát není potvrzenou opravou Android SMB knihovny. Všechny funkce z verze 2.5.2 včetně Webshare, Watchlistu, fronty a historie zůstávají zachované.
 
-1. Stáhněte **[instalační ZIP verze 2.5.2](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.2/plugin.video.yawspreloaded-2.5.2.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest). Při aktualizaci použijte nový ZIP stejným postupem jako při první instalaci.
+1. Stáhněte **[instalační ZIP verze 2.5.3](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.3/plugin.video.yawspreloaded-2.5.3.zip)** nebo otevřete [nejnovější vydání](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest). Při aktualizaci použijte nový ZIP stejným postupem jako při první instalaci.
 2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip**.
 3. Vyberte stažený ZIP a potvrďte instalaci.
 4. Otevřete nastavení doplňku a vyplňte přihlašovací údaje k Webshare.
