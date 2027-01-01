@@ -52,9 +52,9 @@ class LocalSourceTests(unittest.TestCase):
             r"C:\Filmy": "scheme",
             "smb:///Filmy": "server",
             "smb://MINIPC": "share",
+            "smb://private-user@/Filmy": "server",
             "smb://MINIPC/Filmy?private=1": "query",
             "smb://MINIPC/Filmy#private": "fragment",
-            "smb://private-user:private-password@MINIPC/Filmy": "credentials",
         }
         for invalid, reason in cases.items():
             with self.subTest(reason=reason):
@@ -62,6 +62,22 @@ class LocalSourceTests(unittest.TestCase):
                     configure_local_source(invalid, "", "")
                 self.assertEqual(reason, str(caught.exception))
                 self.assertNotIn("private", str(caught.exception))
+
+    def test_embedded_credentials_are_sanitized_and_explicit_settings_win(self):
+        source = configure_local_source(
+            "smb://private%20user:p%40ss%2Fword@MINIPC/Elements/Filmy", "", "",
+        )
+        self.assertEqual(ROOT, source.root)
+        self.assertEqual("private user", source.username)
+        self.assertEqual("p@ss/word", source.password)
+        self.assertEqual("smb://private%20user:p%40ss%2Fword@MINIPC/Elements/Filmy", source.authenticated_root)
+        self.assertNotIn("private%20user", repr(source))
+        self.assertNotIn("p%40ss%2Fword", repr(source))
+        overridden = configure_local_source(source.authenticated_root, "setting-user", "setting-pass")
+        self.assertEqual(ROOT, overridden.root)
+        self.assertEqual("setting-user", overridden.username)
+        self.assertEqual("setting-pass", overridden.password)
+        self.assertNotIn("private", repr(overridden))
 
     def test_userinfo_and_file_id_round_trip(self):
         source = configure_local_source(ROOT, "u@ser ž", "p:a/ss word")

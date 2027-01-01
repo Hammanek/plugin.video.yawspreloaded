@@ -356,6 +356,15 @@ class UserReadmeDocumentationTests(unittest.TestCase):
         self.assertIn("procházení sítových umístění", user)
         self.assertIn('id="local_path" type="folder"', technical)
 
+    def test_current_android_credentials_path_patch_is_documented(self):
+        user = README_PATH.read_text(encoding="utf-8")
+        technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        self.assertIn("**Rozsah verze 2.5.4:**", user)
+        self.assertIn("vložené přihlašovací údaje", user)
+        self.assertIn("bez údajů v cestě", user)
+        self.assertIn("rpartition", technical)
+        self.assertIn("Samostatná pole username/password", technical)
+
     def test_current_local_refresh_and_navigation_patch_is_documented(self):
         user = README_PATH.read_text(encoding="utf-8")
         technical = TECHNICAL_PATH.read_text(encoding="utf-8")

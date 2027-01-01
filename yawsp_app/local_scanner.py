@@ -85,7 +85,8 @@ def configure_local_source(path, username, password):
     parts = urlsplit(raw)
     if parts.scheme.lower() != "smb":
         raise ValueError("scheme")
-    if not parts.netloc:
+    host = parts.netloc.rpartition("@")[2]
+    if not host:
         raise ValueError("server")
     if not parts.path.strip("/"):
         raise ValueError("share")
@@ -93,9 +94,10 @@ def configure_local_source(path, username, password):
         raise ValueError("query")
     if parts.fragment:
         raise ValueError("fragment")
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("credentials")
-    root = urlunsplit(("smb", parts.netloc, parts.path.rstrip("/"), "", ""))
+    if not username and not password:
+        username = unquote(parts.username or "")
+        password = unquote(parts.password or "")
+    root = urlunsplit(("smb", host, parts.path.rstrip("/"), "", ""))
     return LocalSource(root, username or "", password or "")
 
 

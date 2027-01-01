@@ -119,21 +119,14 @@ def build_netflix_environment(addon):
     free_buffer_cache.cleanup_stale()
 
     def local_source_loader():
-        path = settings.get("local_path")
         try:
-            source = configure_local_source(
-                path,
+            return configure_local_source(
+                settings.get("local_path"),
                 settings.get("local_username"),
                 settings.get("local_password"),
             )
-        except ValueError as error:
-            _LOGGER.warning("YAWSP_LOCAL source=invalid,reason=%s", error)
-            xbmcgui.Dialog().notification("YAWSP_LOCAL", "invalid=" + str(error), time=10000)
+        except ValueError:
             return None
-        state = "valid" if source is not None else "empty"
-        _LOGGER.warning("YAWSP_LOCAL source=%s", state)
-        xbmcgui.Dialog().notification("YAWSP_LOCAL", "source=" + state, time=10000)
-        return source
 
     def local_source_scanner(source, current_year, cancel=None):
         return scan_vfs(
