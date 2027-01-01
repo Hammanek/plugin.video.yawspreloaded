@@ -1719,14 +1719,23 @@ def create_window(
             for (control_id, text), preferred_x in zip(localized, action_layout.NAVIGATION_ORIGINS):
                 entries.append((control_id, text, preferred_x, y, self.getControl(control_id).getWidth()))
             widths, positions = action_layout.layout_navigation(self._action_layout_family, entries)
+            utility_entries = [
+                (control_id, text, preferred_x, y, self.getControl(control_id).getWidth())
+                for (control_id, text), preferred_x in zip(utilities, (820, 979, 1148))
+            ]
+            utility_widths, utility_positions = action_layout.layout_navigation(
+                self._action_layout_family, utility_entries, right_edge=1248,
+            )
+            widths.update(utility_widths)
+            positions.update(utility_positions)
             hidden = []
             for control_id in range(2001, 2010):
                 is_visible = getattr(self.getControl(control_id), "isVisible", None)
                 if callable(is_visible) and not is_visible():
                     hidden.append(control_id)
             signature = (
-                active, tuple(entries), tuple(utilities),
-                tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized),
+                active, tuple(entries), tuple(utility_entries),
+                tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized + utilities),
                 tuple(hidden),
                 tuple(self.getControl(control_id) for control_id in range(2001, 2010)),
             )

@@ -104,6 +104,22 @@ class NativeCalibratedNavigationLayoutTests(unittest.TestCase):
                         positions[right][0] - positions[left][0] - widths[left], 4,
                     )
 
+    def test_right_navigation_compacts_to_native_widths_at_right_edge(self):
+        entries = (
+            (2006, "Chci si stáhnout", 820, 22, 155),
+            (2007, "Historie stahování", 979, 22, 165),
+            (2008, "Unmeasured settings", 1148, 22, 60),
+        )
+        metrics = {"nocturne": {"Chci si stáhnout": 100, "Historie stahování": 150}}
+        widths, positions = action_layout.layout_navigation(
+            "nocturne", entries, metrics=metrics, right_edge=1248,
+        )
+        self.assertEqual(widths, {2006: 100, 2007: 150, 2008: 60})
+        self.assertEqual(positions, {2006: (930, 22), 2007: (1034, 22), 2008: (1188, 22)})
+        self.assertEqual(1248, positions[2008][0] + widths[2008])
+        self.assertEqual(positions[2008][0], positions[2007][0] + widths[2007] + 4)
+        self.assertEqual(positions[2007][0], positions[2006][0] + widths[2006] + 4)
+
     def test_unknown_labels_keep_complete_native_width_and_push_only_later_origins(self):
         labels = ("Unhandled home", "Unhandled movies", "Shows", "Unhandled watchlist", "Search")
         entries = self.entries(labels, widths=(60, 70, 49, 131, 50))

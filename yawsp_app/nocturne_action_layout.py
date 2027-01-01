@@ -112,7 +112,7 @@ NATIVE_NAVIGATION_WIDTHS = {
 }
 
 
-def layout_navigation(layout_family, entries, metrics=None):
+def layout_navigation(layout_family, entries, metrics=None, right_edge=None):
     """Return native widths and collision-safe (x, y) navigation positions.
 
     Entries are ``(id, label, preferred_x, y, current_native_width)``. Known
@@ -123,6 +123,15 @@ def layout_navigation(layout_family, entries, metrics=None):
     """
     lookup = NATIVE_NAVIGATION_WIDTHS if metrics is None else metrics
     widths, positions = {}, {}
+    if right_edge is not None:
+        next_x = right_edge
+        for control_id, label, preferred_x, y, current_width in reversed(entries):
+            width = lookup[layout_family].get(label, current_width)
+            x = next_x - width
+            widths[control_id] = width
+            positions[control_id] = (x, y)
+            next_x = x - NAVIGATION_GAP
+        return widths, positions
     previous_x, previous_width = None, 0
     for control_id, label, preferred_x, y, current_width in entries:
         width = lookup[layout_family].get(label, current_width)

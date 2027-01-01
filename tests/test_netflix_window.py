@@ -4992,6 +4992,25 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual(self.window.getControl(1005).label, "B")
         self.assertEqual(self.window.getControl(1005).position[1], previous_y)
 
+    def test_navigation_compacts_right_controls_without_moving_left(self):
+        self.window.doModal()
+        left_positions = {
+            control_id: self.window.getControl(control_id).position
+            for control_id in (2001, 2002, 2003, 2004, 2005, 2009)
+        }
+        for control_id, width in ((2006, 100), (2007, 150), (2008, 60)):
+            self.window.getControl(control_id).setWidth(width)
+
+        self.window._update_navigation()
+
+        self.assertEqual(left_positions, {
+            control_id: self.window.getControl(control_id).position
+            for control_id in left_positions
+        })
+        self.assertEqual((930, 100), (self.window.getControl(2006).position[0], self.window.getControl(2006).width))
+        self.assertEqual((1034, 150), (self.window.getControl(2007).position[0], self.window.getControl(2007).width))
+        self.assertEqual((1188, 60), (self.window.getControl(2008).position[0], self.window.getControl(2008).width))
+
     def test_recreated_navigation_control_is_initialized_then_deduplicated(self):
         self.window.doModal()
         self.window.controls[2006] = Control(2006)
