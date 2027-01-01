@@ -195,7 +195,7 @@ class ClientTests(TMDBServiceTestCase):
             secret_text, (), None,
         )
 
-        logging.getLogger("urllib3").handle(record)
+        logging.getLogger("urllib3.connectionpool").handle(record)
         rendered = record.getMessage()
 
         self.assertNotIn(url["api_key"], rendered)

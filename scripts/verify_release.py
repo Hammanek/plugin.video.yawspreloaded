@@ -1,6 +1,7 @@
 """Build and verify the tracked Kodi runtime archive without network access."""
 
 import hashlib
+import io
 import os
 from pathlib import Path
 import re
@@ -105,11 +106,12 @@ def _is_runtime_path(name):
     return name.startswith("resources/") and len(name) > len("resources/")
 
 
-def _git_output(root, arguments):
+def _git_output(root, arguments, input_bytes=None):
     try:
         completed = subprocess.run(
             ["git"] + list(arguments),
             cwd=str(root),
+            input=input_bytes,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
@@ -203,6 +205,36 @@ def _read_source_file(root, name):
         raise ReleaseVerificationError("unable to read source file: " + name) from exc
 
 
+def _head_source_files(root, names):
+    """Read one immutable set of raw HEAD blobs, independent of checkout filters."""
+    names = tuple(sorted(set(names)))
+    request = b"".join(("HEAD:" + name + "\n").encode("utf-8") for name in names)
+    payload = _git_output(root, ["cat-file", "--batch"], request)
+    stream = io.BytesIO(payload)
+    result = {}
+    try:
+        for name in names:
+            header = stream.readline().rstrip(b"\n").rsplit(b" ", 2)
+            if len(header) != 3 or header[1] != b"blob":
+                raise ReleaseVerificationError("HEAD source is not a regular blob: " + name)
+            size = int(header[2])
+            if size < 0:
+                raise ReleaseVerificationError("HEAD blob has an invalid size: " + name)
+            data = stream.read(size)
+            if len(data) != size or stream.read(1) != b"\n":
+                raise ReleaseVerificationError("unable to read clean HEAD source files")
+            result[name] = data
+        if stream.read(1):
+            raise ReleaseVerificationError("unexpected extra HEAD blob response")
+    except (ValueError, OverflowError) as exc:
+        raise ReleaseVerificationError("unable to read clean HEAD source files") from exc
+    return result
+
+
+def _source_bytes(root, name, source_files):
+    return source_files[name] if source_files is not None else _read_source_file(root, name)
+
+
 def _decode_utf8(data, name):
     try:
         return data.decode("utf-8")
@@ -210,8 +242,8 @@ def _decode_utf8(data, name):
         raise ReleaseVerificationError(name + " is not valid UTF-8") from exc
 
 
-def _manifest_version_and_entrypoint(root):
-    source = _decode_utf8(_read_source_file(root, "addon.xml"), "addon.xml")
+def _manifest_version_and_entrypoint(root, source_files=None):
+    source = _decode_utf8(_source_bytes(root, "addon.xml", source_files), "addon.xml")
     try:
         manifest = ET.fromstring(source)
     except ET.ParseError as exc:
@@ -233,8 +265,8 @@ def _manifest_version_and_entrypoint(root):
     return version, entrypoint
 
 
-def _verify_readme(root, version):
-    readme = _decode_utf8(_read_source_file(root, "README.md"), "README.md")
+def _verify_readme(root, version, source_files=None):
+    readme = _decode_utf8(_source_bytes(root, "README.md", source_files), "README.md")
     repository = "https://github.com/Hammanek/plugin.video.yawspreloaded"
     required = {
         "README version badge": "https://img.shields.io/badge/verze-{0}-blue.svg".format(version),
@@ -248,9 +280,9 @@ def _verify_readme(root, version):
     for description, expected in required.items():
         if expected not in readme:
             raise ReleaseVerificationError(description + " is missing or does not match addon.xml")
-    technical_path = root / "TECHNICAL.md"
-    if technical_path.is_file():
-        technical = _decode_utf8(_read_source_file(root, "TECHNICAL.md"), "TECHNICAL.md")
+    has_technical = "TECHNICAL.md" in source_files if source_files is not None else (root / "TECHNICAL.md").is_file()
+    if has_technical:
+        technical = _decode_utf8(_source_bytes(root, "TECHNICAL.md", source_files), "TECHNICAL.md")
         for description, expected in required.items():
             if expected not in technical:
                 raise ReleaseVerificationError(
@@ -278,8 +310,8 @@ def _zip_info(name):
     return info
 
 
-def validate_archive(archive_path, source_root, runtime_files, archive_root=ADDON_ID):
-    """Validate member names, uniqueness, CRCs and exact checked-out source bytes."""
+def validate_archive(archive_path, source_root, runtime_files, archive_root=ADDON_ID, source_files=None):
+    """Validate member names, uniqueness, CRCs and exact selected source bytes."""
     if archive_root != ADDON_ID:
         raise ReleaseVerificationError("archive root must be " + ADDON_ID)
     prefix = archive_root + "/"
@@ -337,7 +369,7 @@ def validate_archive(archive_path, source_root, runtime_files, archive_root=ADDO
                     raise ReleaseVerificationError(
                         "unable to read archived file: " + relative
                     ) from exc
-                source = _read_source_file(source_root, relative)
+                source = _source_bytes(source_root, relative, source_files)
                 if archived != source:
                     raise ReleaseVerificationError(
                         "archived bytes differ from source file: " + relative
@@ -348,14 +380,14 @@ def validate_archive(archive_path, source_root, runtime_files, archive_root=ADDO
         raise ReleaseVerificationError("invalid or unreadable ZIP archive") from exc
 
 
-def _build_archive(root, runtime_files, version, archive_directory):
+def _build_archive(root, runtime_files, version, archive_directory, source_files=None):
     try:
         directory = Path(archive_directory)
         directory.mkdir(parents=True, exist_ok=True)
         archive_path = directory / "{0}-{1}.zip".format(ADDON_ID, version)
         with zipfile.ZipFile(str(archive_path), "x") as archive:
             for relative in runtime_files:
-                data = _read_source_file(root, relative)
+                data = _source_bytes(root, relative, source_files)
                 archive.writestr(_zip_info(ADDON_ID + "/" + relative), data)
     except ReleaseVerificationError:
         raise
@@ -378,9 +410,9 @@ def _archive_sha256(archive_path):
     return digest.hexdigest()
 
 
-def _verify_in_directory(root, runtime_files, version, archive_directory):
-    archive_path = _build_archive(root, runtime_files, version, archive_directory)
-    validate_archive(archive_path, root, runtime_files)
+def _verify_in_directory(root, runtime_files, version, archive_directory, source_files=None):
+    archive_path = _build_archive(root, runtime_files, version, archive_directory, source_files)
+    validate_archive(archive_path, root, runtime_files, source_files=source_files)
     return ReleaseVerificationResult(
         version=version,
         runtime_files=runtime_files,
@@ -404,16 +436,17 @@ def verify_release(source_root=None, trusted_files=None, archive_directory=None)
             name = raw_name.decode("utf-8")
         except UnicodeDecodeError:
             raise ReleaseVerificationError("changed runtime path is not valid UTF-8")
-        if _is_runtime_path(name):
-            raise ReleaseVerificationError("tracked runtime sources differ from HEAD")
-    version, entrypoint = _manifest_version_and_entrypoint(root)
+        raise ReleaseVerificationError("tracked runtime or checkout sources differ from HEAD")
+    documentation = ["README.md"] + (["TECHNICAL.md"] if "TECHNICAL.md" in tracked else [])
+    source_files = _head_source_files(root, tuple(runtime_files) + tuple(documentation))
+    version, entrypoint = _manifest_version_and_entrypoint(root, source_files)
     if entrypoint not in runtime_files:
         raise ReleaseVerificationError("addon entry point is not selected for packaging: " + entrypoint)
-    _verify_readme(root, version)
+    _verify_readme(root, version, source_files)
     if archive_directory is not None:
-        return _verify_in_directory(root, runtime_files, version, archive_directory)
+        return _verify_in_directory(root, runtime_files, version, archive_directory, source_files)
     with tempfile.TemporaryDirectory(prefix="yawsp-release-") as temporary:
-        return _verify_in_directory(root, runtime_files, version, temporary)
+        return _verify_in_directory(root, runtime_files, version, temporary, source_files)
 
 
 def main():

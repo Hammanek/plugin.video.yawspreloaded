@@ -483,6 +483,47 @@ class LocalLibraryTests(unittest.TestCase):
         with self.assertRaises(LocalScanAborted):
             service.open_episodes(show_id, 1, cancel)
 
+    def test_cancelled_rescan_cannot_be_persisted_by_a_later_detail_read(self):
+        files = [local(
+            "Old/Old Show.S01E01.mkv", ParsedMedia("episode", "Old Show", 0, 1, 1)
+        )]
+        cancel = threading.Event()
+        searches = []
+        detail = show()
+        detail["seasons"] = [{"season_number": 1}]
+
+        def search(params):
+            searches.append(params["query"])
+            if len(searches) > 1:
+                cancel.set()
+            return {"results": [show(name=params["query"])]}
+
+        tmdb = FakeTMDB({"/3/search/tv": search, "/3/tv/10": detail})
+        service = LocalLibraryService(
+            Runtime(), tmdb, self.cache, lambda: self.source,
+            lambda: self.language[0],
+            lambda source, current_year, cancellation=None: scan(files),
+            genre_repository=Genres(),
+        )
+        unused_movies, shows = service.open_library()
+        old_show_id = shows.cards[0].media_id
+        old_file_id = self.source.file_id(files[0].relative_path)
+        files[:] = [local(
+            "New/New Show.S01E01.mkv", ParsedMedia("episode", "New Show", 0, 1, 1)
+        )]
+        new_file_id = self.source.file_id(files[0].relative_path)
+
+        with self.assertRaises(LocalScanAborted):
+            service.open_library(cancel)
+        self.assertEqual(set(service._source_state["files"]), {"Old/Old Show.S01E01.mkv"})
+        service.open_seasons(old_show_id)
+
+        self.assertIn("en-US|/3/tv/10", service._source_state["details"])
+        state = self.cache.load()["sources"][self.source.source_id]
+        self.assertEqual(set(state["files"]), {"Old/Old Show.S01E01.mkv"})
+        self.assertTrue(service.playback(old_file_id).succeeded)
+        self.assertFalse(service.playback(new_file_id).succeeded)
+
     def test_cancelled_scan_is_forwarded_and_does_not_commit(self):
         cancel = threading.Event()
 

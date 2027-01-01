@@ -65,9 +65,7 @@ class LocalLibraryService:
         for key in ("files", "matches", "details"):
             if not isinstance(state.get(key), dict):
                 state[key] = {}
-        self._document = document
-        self._source_state = state
-        return state
+        return document, state
 
     def _save(self):
         if self._document is not None:
@@ -175,7 +173,7 @@ class LocalLibraryService:
             else self.source_scanner(source, self.runtime.today().year, cancel)
         )
         self._check_cancel(cancel)
-        state = self._load_state(source)
+        document, state = self._load_state(source)
         previous_files = dict(state["files"])
         current_paths = set()
         errors = []
@@ -250,6 +248,8 @@ class LocalLibraryService:
                 tuple(merged[key] for key in sorted(merged)),
             )
         self._check_cancel(cancel)
+        self._document = document
+        self._source_state = state
         self._save()
         return _Catalog(movies, shows, result.incomplete, "tmdb" in errors)
 

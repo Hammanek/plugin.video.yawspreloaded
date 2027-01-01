@@ -20,7 +20,6 @@ from scripts.verify_release import (
     verify_release,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_VERSION = "1.2.3"
 
@@ -150,7 +149,10 @@ class ReleaseVerificationTests(unittest.TestCase):
                 for name in result.runtime_files:
                     with self.subTest(path=name):
                         self.assertEqual(
-                            ROOT.joinpath(*name.split("/")).read_bytes(),
+                            subprocess.run(
+                                ["git", "show", "HEAD:" + name], cwd=str(ROOT),
+                                check=True, stdout=subprocess.PIPE,
+                            ).stdout,
                             archive.read(ADDON_ID + "/" + name),
                         )
 
@@ -200,6 +202,33 @@ class ReleaseVerificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseVerificationError, "runtime.*HEAD|tracked"):
                     verify_release(fixture.root)
 
+    def test_any_dirty_tracked_source_is_rejected(self):
+        for path, staged in (("README.md", False), ("TECHNICAL.md", True), ("docs/not-runtime.md", True)):
+            with self.subTest(path=path, staged=staged):
+                fixture = self.make_fixture()
+                if path == "TECHNICAL.md":
+                    fixture.write(path, fixture_readme(FIXTURE_VERSION))
+                    fixture.commit(path)
+                fixture.write(path, "synthetic uncommitted bytes\n")
+                if staged:
+                    fixture._git("add", "--", path)
+                with self.assertRaisesRegex(ReleaseVerificationError, "tracked.*HEAD"):
+                    verify_release(fixture.root)
+
+    def test_clean_filtered_worktree_packages_exact_head_bytes(self):
+        fixture = self.make_fixture()
+        fixture._git("config", "core.autocrlf", "true")
+        fixture.write("main.py", b"# fixture entrypoint\r\n")
+        self.assertEqual(fixture._git("diff", "--name-only", "HEAD", "--").stdout, b"")
+
+        with tempfile.TemporaryDirectory() as archive_directory:
+            result = verify_release(fixture.root, archive_directory=archive_directory)
+            with zipfile.ZipFile(str(result.archive_path)) as archive:
+                archived = archive.read(ADDON_ID + "/main.py")
+            expected = fixture._git("show", "HEAD:main.py").stdout
+            self.assertEqual(archived, expected)
+            self.assertNotEqual(archived, fixture.root.joinpath("main.py").read_bytes())
+
     def test_missing_git_checkout_or_nested_directory_fails_without_using_parent_repository(self):
         fixture = self.make_fixture()
         nested = fixture.root / "nested"
@@ -236,7 +265,7 @@ class ReleaseVerificationTests(unittest.TestCase):
                 readme = (fixture.root / "README.md").read_text(encoding="utf-8")
                 fixture.write("README.md", readme.replace(*replacement))
                 with self.assertRaisesRegex(ReleaseVerificationError, "README|badge|setup|release"):
-                    verify_release(fixture.root)
+                    release_verifier._verify_readme(fixture.root, FIXTURE_VERSION)
 
     def test_technical_badge_and_versioned_setup_links_must_match_manifest_when_present(self):
         fixture = self.make_fixture()
@@ -248,7 +277,7 @@ class ReleaseVerificationTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(ReleaseVerificationError, "TECHNICAL|badge|setup|release"):
-            verify_release(fixture.root)
+            release_verifier._verify_readme(fixture.root, FIXTURE_VERSION)
 
     def test_missing_tracked_metadata_is_an_error_not_a_glob_omission(self):
         fixture = self.make_fixture()

@@ -72,6 +72,7 @@ class RailChunk:
     rail: Rail
     offset: int
     final: bool
+    single: bool = False
 
 
 def coalesce_rail_chunks(outcomes):
@@ -85,23 +86,32 @@ def coalesce_rail_chunks(outcomes):
             continue
         group = grouped.setdefault(
             (outcome.intent, outcome.terminal_identity),
-            {"rails": {}, "intent": outcome.intent, "identity": outcome.terminal_identity},
+            {"rails": {}, "intent": outcome.intent, "identity": outcome.terminal_identity, "single": chunk.single},
         )
         rail_parts = group["rails"].setdefault(chunk.rail.key, [])
         rail_parts.append(chunk)
     for group in grouped.values():
-        if not all(parts and parts[-1].final for parts in group["rails"].values()):
-            continue
         rails = []
+        complete = True
         for parts in group["rails"].values():
             parts.sort(key=lambda part: part.offset)
             last = parts[-1]
+            expected_offset = 0
+            for part in parts:
+                if part.offset != expected_offset or part is not last and part.final:
+                    complete = False
+                    break
+                expected_offset += len(part.rail.cards)
+            if not last.final:
+                complete = False
             rails.append(Rail(
                 last.rail.key, last.rail.title,
                 tuple(card for part in parts for card in part.rail.cards),
                 status=last.rail.status, error=last.rail.error,
             ))
-        result.append(Outcome(group["intent"], tuple(rails), group["identity"]))
+        if complete:
+            payload = rails[0] if group["single"] and len(rails) == 1 else tuple(rails)
+            result.append(Outcome(group["intent"], payload, group["identity"]))
     return result
 
 
@@ -312,14 +322,23 @@ class NocturneOperationCoordinator:
             while self._closed and not self._detach_complete:
                 self._condition.wait()
         payload = outcome.payload_or_symbolic_failure
-        fragments = _rail_fragments(payload)
-        values = fragments if fragments else (payload,)
-        detached = []
-        for value in values:
-            if not _valid_payload(value):
-                value = "unsupported"
-                self._lifecycle_evidence.append(LifecycleEvidence("INVALID_PAYLOAD"))
-            detached.append(Outcome(outcome.intent, _clone(value), outcome.terminal_identity))
+        try:
+            fragments = _rail_fragments(payload)
+            values = fragments if fragments else (payload,)
+            detached = []
+            invalid = False
+            for value in values:
+                if not _valid_payload(value):
+                    value = "unsupported"
+                    invalid = True
+                detached.append(Outcome(outcome.intent, _clone(value), outcome.terminal_identity))
+            if invalid and fragments:
+                detached = [Outcome(outcome.intent, "unsupported", outcome.terminal_identity)]
+        except Exception:
+            invalid = True
+            detached = [Outcome(outcome.intent, "unsupported", outcome.terminal_identity)]
+        if invalid:
+            self._lifecycle_evidence.append(LifecycleEvidence("INVALID_PAYLOAD"))
         try:
             self._lifecycle.consume_terminal(outcome.terminal_identity)
         except Exception:
@@ -553,16 +572,19 @@ def _is_frozen_record(value):
 
 
 def _rail_fragments(payload):
-    if type(payload) is not tuple or not payload or any(type(item) is not Rail for item in payload):
+    single = type(payload) is Rail
+    rails = (payload,) if single else payload
+    if type(rails) is not tuple or not rails or any(type(item) is not Rail for item in rails):
         return ()
-    if not any(len(item.cards) > _PAYLOAD_MAX_RECORD_ITEMS for item in payload):
+    if not any(len(item.cards) > _PAYLOAD_MAX_RECORD_ITEMS for item in rails):
         return ()
     fragments = []
-    for rail in payload:
-        for offset in range(0, len(rail.cards), 256):
+    for rail in rails:
+        offsets = range(0, len(rail.cards), 256) if rail.cards else (0,)
+        for offset in offsets:
             cards = rail.cards[offset:offset + 256]
             final = offset + len(cards) == len(rail.cards)
-            fragments.append(RailChunk(replace(rail, cards=cards), offset, final))
+            fragments.append(RailChunk(replace(rail, cards=cards), offset, final, single))
     return tuple(fragments)
 
 

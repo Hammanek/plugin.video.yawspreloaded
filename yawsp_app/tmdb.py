@@ -22,7 +22,7 @@ from yawsp_app.watchlist_snapshot import validated_results
 
 _LOGGER = logging.getLogger(__name__)
 _URLLIB3_FILTER = SecretValuesLogFilter()
-_URLLIB3_LOGGER = logging.getLogger("urllib3")
+_URLLIB3_LOGGER = logging.getLogger("urllib3.connectionpool")
 if not any(item is _URLLIB3_FILTER for item in _URLLIB3_LOGGER.filters):
     _URLLIB3_LOGGER.addFilter(_URLLIB3_FILTER)
 _API_URL = "https://api.themoviedb.org"

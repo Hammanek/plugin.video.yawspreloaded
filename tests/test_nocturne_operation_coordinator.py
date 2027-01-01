@@ -139,6 +139,67 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(rails[0].cards[-1].media_id, "file-999")
         self.assertNotEqual(rails, "unsupported")
 
+    def test_direct_rail_and_empty_siblings_survive_fragmentation(self):
+        cards = frozen_file_cards(1000)
+        direct = self.coordinator({
+            "local_episodes": lambda value, cancel: Outcome(
+                value, Rail("episodes", "Episodes", cards), (),
+            )
+        })
+        direct_intent = self.intent(kind="local_episodes", source=(10, 1))
+        self.assertTrue(direct.start(direct_intent))
+        self.assertTrue(self.wakeup.wait(2))
+        direct_outcomes = coalesce_rail_chunks(direct.drain())
+        self.assertEqual(len(direct_outcomes), 1)
+        direct_rail = direct_outcomes[0].payload_or_symbolic_failure
+        self.assertIsInstance(direct_rail, Rail)
+        self.assertEqual(len(direct_rail.cards), 1000)
+        self.assertEqual(direct_rail.cards[-1].media_id, "file-999")
+
+        mixed = self.coordinator({
+            "local_library": lambda value, cancel: Outcome(value, (
+                Rail("unreadable", "No shows", (), status="error", error="Unreadable"),
+                Rail("movies", "Movies", cards[:513]),
+            ), ())
+        })
+        self.wakeup.clear()
+        self.assertTrue(mixed.start(self.intent(kind="local_library", source="mixed")))
+        self.assertTrue(self.wakeup.wait(2))
+        mixed_outcomes = coalesce_rail_chunks(mixed.drain())
+        self.assertEqual(len(mixed_outcomes), 1)
+        rails = mixed_outcomes[0].payload_or_symbolic_failure
+        self.assertEqual([rail.key for rail in rails], ["unreadable", "movies"])
+        self.assertEqual((rails[0].status, rails[0].error), ("error", "Unreadable"))
+        self.assertEqual([len(rail.cards) for rail in rails], [0, 513])
+
+    def test_invalid_fragments_fail_whole_payload_and_still_clean_terminal(self):
+        for failure in ("malformed", "first-card", "middle-card"):
+            with self.subTest(failure=failure):
+                self.lifecycle = RecordingLifecycle()
+                self.wakeup.clear()
+                cards = list(frozen_file_cards(1000))
+                rail = Rail("movies", "Movies", tuple(cards))
+                if failure == "malformed":
+                    object.__setattr__(rail, "cards", None)
+                else:
+                    index = 0 if failure == "first-card" else 300
+                    object.__setattr__(cards[index], "plot", object())
+                    rail = Rail("movies", "Movies", tuple(cards))
+                coordinator = self.coordinator({
+                    "local_library": lambda value, cancel: Outcome(value, (rail,), ())
+                })
+                intent = self.intent(kind="local_library", source=failure)
+
+                self.assertTrue(coordinator.start(intent))
+                self.assertTrue(self.wakeup.wait(2))
+                outcomes = coalesce_rail_chunks(coordinator.drain())
+
+                self.assertEqual(len(outcomes), 1)
+                self.assertEqual(outcomes[0].payload_or_symbolic_failure, "unsupported")
+                self.assertEqual(self.lifecycle.consumed, [()])
+                self.assertEqual(self.lifecycle.acknowledged, [()])
+                self.assertEqual(coordinator._entries, {})
+
     def test_allowlisted_registration_starts_once_and_rejections_have_no_side_effects(self):
         started = threading.Event()
         release = threading.Event()
