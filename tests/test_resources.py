@@ -401,7 +401,7 @@ class ResourceContractTests(unittest.TestCase):
                         control = controls[str(control_id)]
                         self.assertEqual(control.findtext("align"), "center")
                         self.assertEqual(control.findtext("aligny"), "center")
-                        self.assertIn(control.findtext("textoffsetx"), (None, "0"))
+                        self.assertEqual(control.findtext("textoffsetx"), "8")
 
     def test_all_settings_numeric_labels_and_lvalues_resolve(self):
         settings = ET.parse(str(ROOT / "resources/settings.xml")).getroot()

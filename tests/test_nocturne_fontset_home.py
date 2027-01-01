@@ -86,7 +86,7 @@ class PairedFontsetLayoutTests(unittest.TestCase):
                 expected_nav_x = [110, 164, 214, 269, 351]
                 for identifier, position in zip(range(2001, 2006), expected_nav_x):
                     control = root.find(".//control[@id='{0}']".format(identifier))
-                    self.assertEqual(control.findtext("textoffsetx"), "0")
+                    self.assertEqual(control.findtext("textoffsetx"), "8")
                     self.assertEqual(control.findtext("align"), "center")
                     self.assertEqual(control.findtext("aligny"), "center")
                     self.assertEqual(control.findtext("posx"), str(position))
