@@ -917,14 +917,21 @@ class ServiceRunner:
 
     def run_until_abort(self):
         """Run directly on the service invocation and poll only when idle."""
+        idle_wait = _IDLE_WAIT
         try:
             while not self._closed and not self.abort():
                 worked = self.run_once()
-                if not worked and not self._closed and not self.abort():
+                if worked:
+                    idle_wait = _IDLE_WAIT
+                    continue
+                if not self._closed and not self.abort():
                     if self.wait_for_abort is None:
-                        time.sleep(_IDLE_WAIT)
-                    elif self.wait_for_abort(_IDLE_WAIT):
+                        time.sleep(idle_wait)
+                        idle_wait = min(0.5, idle_wait * 2)
+                    elif self.wait_for_abort(idle_wait):
                         break
+                    else:
+                        idle_wait = min(0.5, idle_wait * 2)
         finally:
             self.close()
 

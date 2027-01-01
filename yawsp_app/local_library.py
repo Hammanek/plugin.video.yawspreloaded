@@ -205,10 +205,16 @@ class LocalLibraryService:
                 grouped[group_key] = ([], parsed)
             grouped[group_key][0].append(file)
 
-        complete = set(result.complete_directories)
-        for relative_path in previous_files:
-            if relative_path not in current_paths and posixpath.dirname(relative_path) in complete:
-                state["files"].pop(relative_path, None)
+        if not result.incomplete:
+            state["files"] = {
+                path: state["files"][path]
+                for path in current_paths
+            }
+        else:
+            complete = set(result.complete_directories)
+            for relative_path in previous_files:
+                if relative_path not in current_paths and posixpath.dirname(relative_path) in complete:
+                    state["files"].pop(relative_path, None)
 
         shows = {}
         for files, parsed in grouped.values():

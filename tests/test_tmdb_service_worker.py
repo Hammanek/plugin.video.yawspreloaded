@@ -1087,6 +1087,32 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.manifest()["service_state"], "stopping")
         self.assertFalse(self.store.lease.acquired)
 
+    def test_idle_backoff_reduces_manifest_reads_and_remains_abort_aware(self):
+        waits = []
+
+        def stop_after_idle(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                self.abort.set()
+            return self.abort.is_set()
+
+        runner = ServiceRunner(
+            self.store,
+            self.metadata_factory,
+            None,
+            None,
+            self.abort.is_set,
+            stop_after_idle,
+            logging.getLogger("test.service.idle-backoff"),
+        )
+        self.addCleanup(runner.close)
+
+        runner.run_until_abort()
+
+        self.assertEqual(waits, [0.05, 0.1, 0.2])
+        self.assertTrue(self.abort.is_set())
+        self.assertFalse(self.store.lease.acquired)
+
     @staticmethod
     def read_cache_keys(cache):
         with open(cache.path, encoding="utf-8") as handle:

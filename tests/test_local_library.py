@@ -283,6 +283,19 @@ class LocalLibraryTests(unittest.TestCase):
         self.assertNotIn("Root Old.mkv", source_state["files"])
         self.assertTrue(all(rail.error for rail in rails))
 
+    def test_complete_scan_removes_deleted_parent_and_its_playback(self):
+        initial = [local("Removed/Movie.mkv"), local("Root Old.mkv")]
+        service = self.service(initial, self.matched_tmdb())
+        movie_id = service.open_library()[0].cards[0].action
+
+        removed = scan([local("Root New.mkv")], complete=(""), incomplete=False)
+        service = self.service([], self.matched_tmdb(), result=removed)
+        service.open_library()
+        document = self.cache.load()
+        state = document["sources"][self.source.source_id]
+        self.assertNotIn("Removed/Movie.mkv", state["files"])
+        self.assertFalse(service.playback(movie_id).succeeded)
+
     def test_invalid_cache_falls_back_without_blocking_cards(self):
         self.cache.save({"version": "old", "sources": "broken"})
         service = self.service(self.mixed_files(), self.matched_tmdb())

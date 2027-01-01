@@ -5016,6 +5016,21 @@ class PresentationInvalidationTests(unittest.TestCase):
         self.assertEqual((1013, 145), (self.window.getControl(2007).position[0], self.window.getControl(2007).width))
         self.assertEqual((1162, 86), (self.window.getControl(2008).position[0], self.window.getControl(2008).width))
 
+    def test_invalidate_discards_cancelled_read_contexts_but_retains_actions(self):
+        self.window.doModal()
+        coordinator = mock.Mock()
+        coordinator.start.return_value = True
+        self.window._operation_coordinator = coordinator
+        self.window._begin_nocturne_read("discovery", ("popular_movies", 0, "en-US"), (0,))
+        self.window._begin_nocturne_read("webshare_action_play", ("synthetic-file",), (0,))
+        self.assertEqual(len(self.window._nocturne_read_contexts), 2)
+
+        self.window._invalidate_nocturne_reads()
+
+        self.assertEqual(len(self.window._nocturne_read_contexts), 1)
+        context = next(iter(self.window._nocturne_read_contexts.values()))
+        self.assertEqual(context["intent"].kind, "webshare_action_play")
+
     def test_recreated_navigation_control_is_initialized_then_deduplicated(self):
         self.window.doModal()
         self.window.controls[2006] = Control(2006)

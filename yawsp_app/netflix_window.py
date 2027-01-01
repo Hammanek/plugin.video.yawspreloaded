@@ -824,6 +824,10 @@ def create_window(
 
         def _invalidate_nocturne_reads(self):
             self._nocturne_generation += 1
+            action_kinds = ("webshare_action_play", "webshare_action_mutate", "tmdb_action_watched")
+            for sequence, context in tuple(self._nocturne_read_contexts.items()):
+                if context["intent"].kind not in action_kinds:
+                    self._nocturne_read_contexts.pop(sequence, None)
             self._nocturne_active_intents.clear()
             self._nocturne_active_intent = None
             self._grid_requested_sources.clear()
