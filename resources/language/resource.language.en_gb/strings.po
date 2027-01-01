@@ -617,3 +617,15 @@ msgctxt "#30502"
 msgid "Local file cannot be played"
 msgstr ""
 
+msgctxt "#30503"
+msgid "Queue"
+msgstr ""
+
+msgctxt "#30504"
+msgid "Download history"
+msgstr ""
+
+msgctxt "#30505"
+msgid "Download settings"
+msgstr ""
+

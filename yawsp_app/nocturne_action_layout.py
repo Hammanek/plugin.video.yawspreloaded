@@ -103,11 +103,18 @@ NATIVE_NAVIGATION_WIDTHS = {
         "Domů": 47, "Filmy": 42, "Seriály": 49, "Můj seznam": 77, "Hledat": 49,
         "Home": 46, "Movies": 51, "TV shows": 63, "My list": 48, "Search": 50,
         "Domov": 53, "Môj zoznam": 78, "Hľadať": 52,
+        # Native auto-width probe 2027-01-01: both current font families.
+        "Chci si stáhnout": 128, "Historie stahování": 145, "Nastavení": 86,
+        "Queue": 64, "Download history": 142, "Download settings": 132,
+        "Chcem si stiahnuť": 144, "História sťahovania": 154, "Nastavenia": 95,
     }),
     "default": _immutable({
         "Domů": 60, "Filmy": 54, "Seriály": 64, "Můj seznam": 103, "Hledat": 63,
         "Home": 60, "Movies": 66, "TV shows": 82, "My list": 62, "Search": 64,
         "Domov": 68, "Môj zoznam": 104, "Hľadať": 65,
+        "Chci si stáhnout": 128, "Historie stahování": 145, "Nastavení": 86,
+        "Queue": 64, "Download history": 142, "Download settings": 132,
+        "Chcem si stiahnuť": 144, "História sťahovania": 154, "Nastavenia": 95,
     }),
 }
 

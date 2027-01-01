@@ -73,6 +73,7 @@ class Addon:
             30497: "Nastavte lokální knihovnu", 30498: "Žádná lokální videa",
             30499: "Lokální knihovna není dostupná", 30500: "Neúplný scan",
             30502: "Lokální soubor nelze přehrát",
+            30503: "Chci si stáhnout", 30504: "Historie stahování", 30505: "Nastavení",
             30487: "Příprava přehrávání · měřím rychlost stahování… · {0} %",
             30488: "Příprava přehrávání · odhad spuštění za {0} · {1} %",
             30489: "Příprava přehrávání · před spuštěním je nutné stáhnout celý soubor · {0} %",
@@ -1516,17 +1517,24 @@ class NativeWindowTests(unittest.TestCase):
         addon = Addon()
         original_label = addon.getLocalizedString
         values = dict(zip((30450, 30421, 30422, 30459, 30463), ("Domů", "Filmy", "Seriály", "Můj seznam", "Hledat")))
+        values.update({30503: "Chci si stáhnout", 30504: "Historie stahování", 30505: "Nastavení"})
         addon.getLocalizedString = lambda string_id: values.get(string_id, original_label(string_id))
         window = create_window(addon, providers=Providers(), gui=self.xbmcgui)
         window.doModal()
         card = window.controller.hero
         values.update(dict(zip((30450, 30421, 30422, 30459, 30463), ("Home", "Movies", "TV shows", "My list", "Search"))))
+        values.update({30503: "Queue", 30504: "Download history", 30505: "Download settings"})
         window._update_navigation()
         self.assertIs(window.controller.hero, card)
         self.assertEqual(window.getControl(2004).label, "My list")
         self.assertEqual(window.getControl(2004).getWidth(), 62)
         self.assertEqual(getattr(window.getControl(2004), "position", None), (330, 22))
         self.assertEqual(getattr(window.getControl(2005), "position", None), (396, 22))
+        self.assertEqual([64, 142, 132], [window.getControl(control_id).getWidth() for control_id in (2006, 2007, 2008)])
+        self.assertEqual(
+            [(902, 22), (970, 22), (1116, 22)],
+            [getattr(window.getControl(control_id), "position", None) for control_id in (2006, 2007, 2008)],
+        )
 
     def test_navigation_native_width_change_invalidates_signature_with_unchanged_labels(self):
         self.window.doModal()
@@ -4998,18 +5006,15 @@ class PresentationInvalidationTests(unittest.TestCase):
             control_id: self.window.getControl(control_id).position
             for control_id in (2001, 2002, 2003, 2004, 2005, 2009)
         }
-        for control_id, width in ((2006, 100), (2007, 150), (2008, 60)):
-            self.window.getControl(control_id).setWidth(width)
-
         self.window._update_navigation()
 
         self.assertEqual(left_positions, {
             control_id: self.window.getControl(control_id).position
             for control_id in left_positions
         })
-        self.assertEqual((930, 100), (self.window.getControl(2006).position[0], self.window.getControl(2006).width))
-        self.assertEqual((1034, 150), (self.window.getControl(2007).position[0], self.window.getControl(2007).width))
-        self.assertEqual((1188, 60), (self.window.getControl(2008).position[0], self.window.getControl(2008).width))
+        self.assertEqual((881, 128), (self.window.getControl(2006).position[0], self.window.getControl(2006).width))
+        self.assertEqual((1013, 145), (self.window.getControl(2007).position[0], self.window.getControl(2007).width))
+        self.assertEqual((1162, 86), (self.window.getControl(2008).position[0], self.window.getControl(2008).width))
 
     def test_recreated_navigation_control_is_initialized_then_deduplicated(self):
         self.window.doModal()
@@ -5021,7 +5026,7 @@ class PresentationInvalidationTests(unittest.TestCase):
 
         self.window._update_navigation()
 
-        self.assertEqual(self.window.getControl(2006).label, "Fronta")
+        self.assertEqual(self.window.getControl(2006).label, "Chci si stáhnout")
         self.assertTrue(self.window.getControl(2006).visible)
         for spy in spies:
             spy.reset_mock()

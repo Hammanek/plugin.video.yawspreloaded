@@ -120,6 +120,23 @@ class NativeCalibratedNavigationLayoutTests(unittest.TestCase):
         self.assertEqual(positions[2008][0], positions[2007][0] + widths[2007] + 4)
         self.assertEqual(positions[2007][0], positions[2006][0] + widths[2006] + 4)
 
+    def test_shipped_right_labels_use_live_native_calibrations(self):
+        cases = (
+            (("Chci si stáhnout", "Historie stahování", "Nastavení"), (128, 145, 86), (881, 1013, 1162)),
+            (("Queue", "Download history", "Download settings"), (64, 142, 132), (902, 970, 1116)),
+            (("Chcem si stiahnuť", "História sťahovania", "Nastavenia"), (144, 154, 95), (847, 995, 1153)),
+        )
+        for family in ("default", "nocturne"):
+            for labels, native_widths, expected_x in cases:
+                with self.subTest(family=family, labels=labels):
+                    entries = tuple(
+                        (control_id, label, 0, 22, 999)
+                        for control_id, label in zip((2006, 2007, 2008), labels)
+                    )
+                    widths, positions = action_layout.layout_navigation(family, entries, right_edge=1248)
+                    self.assertEqual(dict(zip((2006, 2007, 2008), native_widths)), widths)
+                    self.assertEqual(dict(zip((2006, 2007, 2008), zip(expected_x, (22,) * 3))), positions)
+
     def test_unknown_labels_keep_complete_native_width_and_push_only_later_origins(self):
         labels = ("Unhandled home", "Unhandled movies", "Shows", "Unhandled watchlist", "Search")
         entries = self.entries(labels, widths=(60, 70, 49, 131, 50))

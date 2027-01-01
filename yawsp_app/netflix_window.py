@@ -1712,7 +1712,7 @@ def create_window(
             ]
             utilities = [
                 (control_id, self._labels.text(label_id))
-                for control_id, label_id in ((2006, 30202), (2007, 30203), (2008, 30204))
+                for control_id, label_id in ((2006, 30503), (2007, 30504), (2008, 30505))
             ]
             y = action_layout.NAVIGATION_Y[self._action_layout_family]
             entries = []
@@ -1734,7 +1734,7 @@ def create_window(
                 if callable(is_visible) and not is_visible():
                     hidden.append(control_id)
             signature = (
-                active, tuple(entries), tuple(utility_entries),
+                active, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized + utilities),
                 tuple(hidden),
                 tuple(self.getControl(control_id) for control_id in range(2001, 2010)),

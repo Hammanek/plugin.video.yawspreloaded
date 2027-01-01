@@ -616,3 +616,15 @@ msgstr "Nerozpoznáno"
 msgctxt "#30502"
 msgid "Local file cannot be played"
 msgstr "Lokální soubor nelze přehrát"
+
+msgctxt "#30503"
+msgid "Queue"
+msgstr "Chci si stáhnout"
+
+msgctxt "#30504"
+msgid "Download history"
+msgstr "Historie stahování"
+
+msgctxt "#30505"
+msgid "Download settings"
+msgstr "Nastavení"
