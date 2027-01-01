@@ -306,7 +306,7 @@
     {
       "id": "PERF-07",
       "production_symbols": [
-        {"module": "yawsp_app.webshare_ui", "symbol": "_history_content_key"},
+        {"module": "yawsp_app.webshare_operations", "symbol": "_content_key"},
         {"module": "yawsp_app.webshare_ui", "symbol": "_deduplicate_history"},
         {"module": "yawsp_app.webshare_ui", "symbol": "build_webshare_handlers"}
       ],
@@ -391,7 +391,7 @@
       "mutation_sensitive_tests": [
         "tests.test_downloads.DownloadTests.test_default_chunk_size_reduces_writes_fourfold_over_64k",
         "tests.test_downloads.DownloadTests.test_custom_chunks_preserve_exact_short_write_semantics",
-        "tests.test_downloads.DownloadTests.test_success_atomically_replaces_target_and_reports_exact_bytes"
+        "tests.test_downloads.DownloadTests.test_existing_target_is_preserved_without_starting_a_download"
       ],
       "benchmarks": [
         {
