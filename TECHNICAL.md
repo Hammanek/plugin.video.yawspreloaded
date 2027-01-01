@@ -4,14 +4,14 @@
 
 Tento dokument zachovává podrobné rozhraní modulů, ověření a historická měření, aby hlavní README mohlo zůstat uživatelsky srozumitelné. Odstavce o akceptaci a nasazení popisují stav konkrétních historických důkazů, nikoli automaticky každý pozdější krok publikace. Starší reálná Nocturne akceptace je v `docs/verification/2026-11-28-nocturne-full-remediation.md`; aktuální router má samostatnou [unit/mock matici a otevřený TV checklist](docs/verification/2026-12-07-nocturne-remote-router.md), nikoli nový důkaz nativního běhu.
 
-[![Version](https://img.shields.io/badge/verze-2.5.4-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
+[![Version](https://img.shields.io/badge/verze-2.5.5-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
 Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze služby Webshare. Tento projekt vychází z původního doplňku od "cache" a přináší řadu vylepšení pro lepší uživatelský zážitek.
 
 ## ✨ Klíčové funkce
 
-- 🧩 **Modulární architektura 2.5.4** – Webshare, TMDB, lokální SMB katalog, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
+- 🧩 **Modulární architektura 2.5.5** – Webshare, TMDB, lokální SMB katalog, download a Kodi UI jsou oddělené komponenty, s jednotným routerem a zachovanými akcemi pro média, frontu, historii i watchlist. Pro free Webshare v Nocturne přibyla privátní lokální cache s vlastnictvím producenta. Jediná nativní služba drží TMDB HTTP a zápisy s omezeným počtem **32 background + 1 interaktivní rezervace**; běžné ukončení Kodi nečeká na původní miniserializované prefetch vlákna.
 - 🎞️ **Free Webshare přehrávání v Nocturne** – ověřený `vip=0` se směruje do obyčejného full-file downloaderu bez `Range`; ověření VIP zůstává na původní direct URL cestě. Validace `user_data/vip` probíhá i po novém nebo obnoveném tokenu, takže první Play nespadne zpět na nepodporovaný direct transport. Dočasná lokální média se nepředávají jako veřejný URL stream.
 - 🧭 **Objevit** – Statický výběr čtyř veřejných TMDB kategorií a běžné nativní řádky InfoWall; výběr pokračuje do hledání Webshare.
 - 🎞️ **Nocturne jako výchozí režim** – Vlastní tmavý režim s backdrop hero, vertikální mřížkou šesti sloupců, watchlistem, sezónami, epizodami a vlastním Webshare hledáním, frontou a historií. **Classic zůstává dostupný jako explicitní volba** v nastavení **Vzhled → Režim rozhraní**.
@@ -37,7 +37,7 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 
 ## 🚀 Instalace
 
-1. Stáhněte **[plugin.video.yawspreloaded-2.5.4.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.4/plugin.video.yawspreloaded-2.5.4.zip)** z [release v2.5.4](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.4) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
+1. Stáhněte **[plugin.video.yawspreloaded-2.5.5.zip](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/download/v2.5.5/plugin.video.yawspreloaded-2.5.5.zip)** z [release v2.5.5](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.5) (případně použijte [nejnovější release](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/latest)). Při aktualizaci použijte nový ZIP stejným postupem. ZIP neukládejte do `userdata`; stačí jej uložit mimo profil Kodi.
 2. V Kodi zvolte **Doplňky** -> **Instalovat ze souboru zip**.
 3. Vyhledejte stažený soubor a potvrďte instalaci.
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
@@ -81,7 +81,9 @@ Historická experimentální prezentace pouze Objevit byla po izolovaných důka
 
 ## 🎞️ Nocturne / Netflix-like režim
 
-**Stav dodání:** aktuální vydání `v2.5.4` přijímá SMB cestu s vloženými přihlašovacími údaji zvlášť od hosta. Pokud obě samostatná pole username/password nejsou vyplněna, použije `configure_local_source` údaje z URL s `unquote`. Samostatná pole username/password mají přednost, pokud je alespoň jedno z nich vyplněné. `parts.netloc.rpartition("@")[2]` zajišťuje, že `LocalSource.root` a všechny z něj odvozené karty, cache a identity obsahují jen cestu bez userinfo. Údaje se pro spojení znovu bezpečně zkódují v `authenticated_root`, který se neexportuje do logu či snapshotu. Původní hodnota v Kodi nastavení se při tom nepřepisuje, protože browser může userinfo vracet opakovaně. Nejsou ponechány dočasné `YAWSP_LOCAL` notifikace ani logy. Android diagnostika ověřila důvod `credentials`; samotný scan po této úpravě čeká na potvrzení na zařízení uživatele. Horní menu zachovává centrovaní a vrací nativní `<textoffsetx>8</textoffsetx>` pro obě skupiny včetně auto-width tlačítek. Funkce `v2.5.2`, jeden kanonický deskriptor lokální obnovy bez restartu Kodi a `type="folder"` zůstávají zachované.
+**Stav dodání:** aktuální vydání `v2.5.5` přijímá SMB cestu s vloženými přihlašovacími údaji zvlášť od hosta. Pokud obě samostatná pole username/password nejsou vyplněna, použije `configure_local_source` údaje z URL s `unquote`. Samostatná pole username/password mají přednost, pokud je alespoň jedno z nich vyplněné. `parts.netloc.rpartition("@")[2]` zajišťuje, že `LocalSource.root` a všechny z něj odvozené karty, cache a identity obsahují jen cestu bez userinfo. Údaje se pro spojení znovu bezpečně zkódují v `authenticated_root`, který se neexportuje do logu či snapshotu. Původní hodnota v Kodi nastavení se při tom nepřepisuje, protože browser může userinfo vracet opakovaně. Nejsou ponechány dočasné `YAWSP_LOCAL` notifikace ani logy. Android diagnostika ověřila důvod `credentials`; samotný scan po této úpravě čeká na potvrzení na zařízení uživatele. Horní menu zachovává centrovaní a vrací nativní `<textoffsetx>8</textoffsetx>` pro obě skupiny včetně auto-width tlačítek. Funkce `v2.5.2`, jeden kanonický deskriptor lokální obnovy bez restartu Kodi a `type="folder"` zůstávají zachované.
+
+**Historie v2.5.4:** vydání přijalo SMB cestu s vloženým userinfo a oddělilo sanitizovaný kořen zdroje od autentizace. Vydání 2.5.5 používá stejný již reviewovaný produkční kód, ale vyšší číslo verze pro upgrade z diagnostického i finálního balíčku 2.5.4; diagnostické notifikace v něm nejsou.
 
 **Historie v2.5.2:** vydání obnovilo lokální knihovnu po zavření nastavení bez restartu Kodi a sjednotilo vizuální pořadí focusu, centrovaní textu a mezery horního menu.
 
