@@ -33,6 +33,7 @@ from yawsp_app.nocturne_operation_coordinator import (
     NocturneOperationCoordinator,
     Outcome,
     TMDBPendingReadLifecycle,
+    coalesce_rail_chunks,
     presentation_domain,
 )
 from yawsp_app.nocturne_remote_router import (
@@ -2806,7 +2807,7 @@ def create_window(
         def _drain_nocturne_operations(self):
             if self.closed:
                 return []
-            outcomes = self._operation_coordinator.drain()
+            outcomes = coalesce_rail_chunks(self._operation_coordinator.drain())
             if self.closed:
                 return []
             reads_enabled = self._grid_reads_enabled

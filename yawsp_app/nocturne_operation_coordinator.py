@@ -68,6 +68,44 @@ class Outcome:
 
 
 @dataclass(frozen=True)
+class RailChunk:
+    rail: Rail
+    offset: int
+    final: bool
+
+
+def coalesce_rail_chunks(outcomes):
+    """Reassemble only complete fragment sets before presentation."""
+    grouped = {}
+    result = []
+    for outcome in outcomes:
+        chunk = outcome.payload_or_symbolic_failure
+        if type(chunk) is not RailChunk:
+            result.append(outcome)
+            continue
+        group = grouped.setdefault(
+            (outcome.intent, outcome.terminal_identity),
+            {"rails": {}, "intent": outcome.intent, "identity": outcome.terminal_identity},
+        )
+        rail_parts = group["rails"].setdefault(chunk.rail.key, [])
+        rail_parts.append(chunk)
+    for group in grouped.values():
+        if not all(parts and parts[-1].final for parts in group["rails"].values()):
+            continue
+        rails = []
+        for parts in group["rails"].values():
+            parts.sort(key=lambda part: part.offset)
+            last = parts[-1]
+            rails.append(Rail(
+                last.rail.key, last.rail.title,
+                tuple(card for part in parts for card in part.rail.cards),
+                status=last.rail.status, error=last.rail.error,
+            ))
+        result.append(Outcome(group["intent"], tuple(rails), group["identity"]))
+    return result
+
+
+@dataclass(frozen=True)
 class LifecycleEvidence:
     code: str
     detail: str = ""
@@ -100,6 +138,7 @@ class _Entry:
         self.worker = None
         self.cancel = threading.Event()
         self.outcome = None
+        self.pending_outcomes = []
         self.terminal_claimed = False
         self.terminal_cleaned = False
 
@@ -273,10 +312,14 @@ class NocturneOperationCoordinator:
             while self._closed and not self._detach_complete:
                 self._condition.wait()
         payload = outcome.payload_or_symbolic_failure
-        if not _valid_payload(payload):
-            payload = "unsupported"
-            self._lifecycle_evidence.append(LifecycleEvidence("INVALID_PAYLOAD"))
-        detached = Outcome(outcome.intent, _clone(payload), outcome.terminal_identity)
+        fragments = _rail_fragments(payload)
+        values = fragments if fragments else (payload,)
+        detached = []
+        for value in values:
+            if not _valid_payload(value):
+                value = "unsupported"
+                self._lifecycle_evidence.append(LifecycleEvidence("INVALID_PAYLOAD"))
+            detached.append(Outcome(outcome.intent, _clone(value), outcome.terminal_identity))
         try:
             self._lifecycle.consume_terminal(outcome.terminal_identity)
         except Exception:
@@ -298,7 +341,8 @@ class NocturneOperationCoordinator:
                 # Reconciliation is complete, but a drain-only wakeup would move
                 # native focus even though there is nothing presentable to apply.
                 return True
-            entry.outcome = detached
+            entry.outcome = detached[0]
+            entry.pending_outcomes.extend(detached[1:])
             wakeup = self._wakeup
             if wakeup is not None and not self._wakeup_pending:
                 self._wakeup_pending = True
@@ -367,10 +411,11 @@ class NocturneOperationCoordinator:
                 self._wakeup_pending = False
             entries = []
             for entry in ready:
-                outcome = entry.outcome
+                pending = (entry.outcome,) + tuple(entry.pending_outcomes)
                 entry.outcome = None
+                entry.pending_outcomes = []
                 entry.terminal_cleaned = True
-                entries.append((entry, outcome))
+                entries.extend((entry, outcome) for outcome in pending)
         return self._drain_entries(entries, presentable)
 
     def _drain_entries(self, entries, presentable):
@@ -505,6 +550,20 @@ def _is_frozen_record(value):
         return False
     parameters = getattr(type(value), "__dataclass_params__", None)
     return bool(parameters and parameters.frozen)
+
+
+def _rail_fragments(payload):
+    if type(payload) is not tuple or not payload or any(type(item) is not Rail for item in payload):
+        return ()
+    if not any(len(item.cards) > _PAYLOAD_MAX_RECORD_ITEMS for item in payload):
+        return ()
+    fragments = []
+    for rail in payload:
+        for offset in range(0, len(rail.cards), 256):
+            cards = rail.cards[offset:offset + 256]
+            final = offset + len(cards) == len(rail.cards)
+            fragments.append(RailChunk(replace(rail, cards=cards), offset, final))
+    return tuple(fragments)
 
 
 def _valid_payload(value, depth=0, budget=None):

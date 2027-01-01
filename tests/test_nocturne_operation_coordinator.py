@@ -20,6 +20,7 @@ from yawsp_app.nocturne_operation_coordinator import (
     MAX_PENDING_REGISTRATIONS,
     NOTIFICATION_CONTROL_ID,
     WORKER_LIFECYCLE_TIMEOUT,
+    coalesce_rail_chunks,
     Intent,
     NocturneOperationCoordinator,
     Outcome,
@@ -115,6 +116,28 @@ class CoordinatorTests(unittest.TestCase):
     @staticmethod
     def intent(sequence=1, generation=1, kind="discovery", source="movies"):
         return Intent(sequence, generation, kind, source)
+
+    def test_thousand_cards_are_fragmented_and_reassembled_without_loss(self):
+        cards = frozen_file_cards(1000)
+        intent = self.intent(kind="local_library", source="public-fixture")
+        coordinator = self.coordinator({
+            "local_library": lambda value, cancel: Outcome(
+                value,
+                (Rail("local_movies", "Filmy", cards), Rail("local_shows", "Seriály", cards[:2])),
+                (),
+            )
+        })
+
+        self.assertTrue(coordinator.start(intent))
+        self.assertTrue(self.wakeup.wait(2))
+        outcomes = coalesce_rail_chunks(coordinator.drain())
+
+        self.assertEqual(len(outcomes), 1)
+        rails = outcomes[0].payload_or_symbolic_failure
+        self.assertEqual([len(rail.cards) for rail in rails], [1000, 2])
+        self.assertEqual([card.media_id for card in rails[0].cards[:2]], ["file-0", "file-1"])
+        self.assertEqual(rails[0].cards[-1].media_id, "file-999")
+        self.assertNotEqual(rails, "unsupported")
 
     def test_allowlisted_registration_starts_once_and_rejections_have_no_side_effects(self):
         started = threading.Event()
