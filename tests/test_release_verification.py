@@ -229,6 +229,26 @@ class ReleaseVerificationTests(unittest.TestCase):
             self.assertEqual(archived, expected)
             self.assertNotEqual(archived, fixture.root.joinpath("main.py").read_bytes())
 
+    def test_clean_tracked_symlink_is_rejected_as_non_regular_head_source(self):
+        fixture = self.make_fixture()
+        fixture._git("config", "core.symlinks", "false")
+        fixture.write("resources/link.png", "actual-icon.png")
+        blob = fixture._git(
+            "hash-object", "-w", "--", "resources/link.png"
+        ).stdout.decode("ascii").strip()
+        fixture._git(
+            "update-index", "--add", "--cacheinfo",
+            "120000,{0},resources/link.png".format(blob),
+        )
+        fixture._git(
+            "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--quiet", "-m", "synthetic tracked symlink",
+        )
+        self.assertEqual(fixture._git("diff", "--name-only", "HEAD", "--").stdout, b"")
+
+        with self.assertRaisesRegex(ReleaseVerificationError, "link.png|regular"):
+            verify_release(fixture.root)
+
     def test_missing_git_checkout_or_nested_directory_fails_without_using_parent_repository(self):
         fixture = self.make_fixture()
         nested = fixture.root / "nested"

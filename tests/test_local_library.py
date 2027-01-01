@@ -524,6 +524,40 @@ class LocalLibraryTests(unittest.TestCase):
         self.assertTrue(service.playback(old_file_id).succeeded)
         self.assertFalse(service.playback(new_file_id).succeeded)
 
+    def test_cancellation_during_save_cannot_split_committed_catalog_and_disk(self):
+        files = [local("Old.2020.mkv", ParsedMedia("movie", "Old", 2020))]
+        cancel = threading.Event()
+        cache = AtomicJsonCache(os.path.join(self.tempdir.name, "commit-cache.json"))
+        save = cache.save
+        saves = []
+
+        def save_and_cancel(value):
+            result = save(value)
+            saves.append(result)
+            if len(saves) == 2:
+                cancel.set()
+            return result
+
+        cache.save = save_and_cancel
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), cache, lambda: self.source,
+            lambda: self.language[0],
+            lambda source, current_year, cancellation=None: scan(files),
+            genre_repository=Genres(),
+        )
+        old_movies, = service.open_library()
+        old_id = old_movies.cards[0].action
+        files[:] = [local("New.2024.mkv", ParsedMedia("movie", "New", 2024))]
+
+        new_movies, = service.open_library(cancel)
+
+        new_id = new_movies.cards[0].action
+        state = cache.load()["sources"][self.source.source_id]
+        self.assertEqual(set(state["files"]), {"New.2024.mkv"})
+        self.assertEqual(service._catalog.movies[0][0].relative_path, "New.2024.mkv")
+        self.assertTrue(service.playback(new_id).succeeded)
+        self.assertFalse(service.playback(old_id).succeeded)
+
     def test_cancelled_scan_is_forwarded_and_does_not_commit(self):
         cancel = threading.Event()
 

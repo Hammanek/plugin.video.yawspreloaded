@@ -271,7 +271,7 @@ class LocalLibraryService:
             raise
         except LocalSourceError:
             return (Rail("local_movies", self.runtime.localized(30495), status="error", error=self.runtime.localized(30499)),)
-        self._check_cancel(cancel)
+        # Once _scan commits, cancellation must not retain the old catalog over its persisted files.
         self._signature = self._signature_for(source)
         self._catalog = catalog
         self._playback_files = frozenset(self._source_state.get("files", ()))

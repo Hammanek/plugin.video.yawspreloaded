@@ -146,17 +146,23 @@ def _checkout_and_tracked_files(source_root):
         )
 
     # NUL delimiters preserve spaces and non-ASCII names without decoder ambiguity.
-    raw_names = _git_output(root, ["ls-tree", "-r", "--name-only", "-z", "HEAD"])
-    names = []
-    for raw_name in raw_names.split(b"\0"):
-        if not raw_name:
+    raw_entries = _git_output(root, ["ls-tree", "-r", "-z", "HEAD"])
+    entries = {}
+    for raw_entry in raw_entries.split(b"\0"):
+        if not raw_entry:
             continue
+        metadata, separator, raw_name = raw_entry.partition(b"\t")
+        fields = metadata.split()
+        if not separator or len(fields) != 3:
+            raise ReleaseVerificationError("git returned an invalid tracked entry")
         try:
             name = raw_name.decode("utf-8")
+            mode = fields[0].decode("ascii")
+            object_type = fields[1].decode("ascii")
         except UnicodeDecodeError as exc:
-            raise ReleaseVerificationError("git returned a non-UTF-8 tracked path") from exc
-        names.append(_validate_repo_path(name))
-    return root, tuple(names)
+            raise ReleaseVerificationError("git returned a non-UTF-8 tracked entry") from exc
+        entries[_validate_repo_path(name)] = (mode, object_type)
+    return root, entries
 
 
 def _select_runtime_files(tracked, trusted_files):
@@ -438,7 +444,12 @@ def verify_release(source_root=None, trusted_files=None, archive_directory=None)
             raise ReleaseVerificationError("changed runtime path is not valid UTF-8")
         raise ReleaseVerificationError("tracked runtime or checkout sources differ from HEAD")
     documentation = ["README.md"] + (["TECHNICAL.md"] if "TECHNICAL.md" in tracked else [])
-    source_files = _head_source_files(root, tuple(runtime_files) + tuple(documentation))
+    source_names = tuple(runtime_files) + tuple(documentation)
+    for name in source_names:
+        mode, object_type = tracked[name]
+        if object_type != "blob" or mode not in ("100644", "100755"):
+            raise ReleaseVerificationError("HEAD source is not a regular file: " + name)
+    source_files = _head_source_files(root, source_names)
     version, entrypoint = _manifest_version_and_entrypoint(root, source_files)
     if entrypoint not in runtime_files:
         raise ReleaseVerificationError("addon entry point is not selected for packaging: " + entrypoint)
