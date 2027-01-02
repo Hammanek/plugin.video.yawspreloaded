@@ -43,6 +43,12 @@ Moderní a vylepšený doplněk pro Kodi umožňující sledování obsahu ze sl
 4. V nastavení doplňku vyplňte přihlašovací údaje k Webshare.
 5. Volitelnou lokální knihovnu nastavte v **Nastavení doplňku → Lokální knihovna** zadáním sítové cesty SMB a případně jejich přihlašovacích údajů.
 
+### Kodi repozitář a automatická publikace
+
+Veřejný kořen repozitáře je **https://hammanek.github.io/plugin.video.yawspreloaded/**. Workflow `.github/workflows/kodi-repository.yml` spouští stejnou validační a publikační cestu pro povinný tag z `workflow_dispatch` i událost `release: published`; draft a prerelease odmítne. Tag se resolve a peel na immutable commit, který musí být předkem čerstvě načteného `origin/main`. Pluginový archiv se porovná bajt po bajtu s reprodukovatelným výstupem `verify_release` v čistém detached checkoutu právě tohoto commitu. Aktuální generátor zůstává oddělený od release checkoutu i od worktree `gh-pages`.
+
+Publikace je serializovaná frontou `pages-publish`, append-only a non-force. U release archivů a jejich deklarovaných assetů se existující stejné bajty znovu použijí; jiné bajty pod stejným názvem validace odmítne a starší verze se nemažou. Katalog a jeho MD5 se deterministicky přestaví z validovaných archivů. Existující `gh-pages` se obnoví s historií, chybějící větev se založí jednorázovou inicializací. Jakákoli změněná Pages data vytvoří nový commit a jediný běžný push; úspěšné opakování beze změn skončí bez commitu i push. GitHub Pages následně publikuje větev `gh-pages` z kořene.
+
 ### Trvalé zálohy profilu
 
 Dva schválené archivy `yawsp-main-profile-pre35b4e4a.zip` a `yawsp-main-profile-pre2.0.0-manifest.zip` jsou zachované ve Windows Store profilu v trvalém úložišti `Kodi/userdata/backup/plugin.video.yawspreloaded`. Přesné názvy a hodnoty **SHA-256** cílů odpovídají originálům; originály v **Temp** zůstávají odděleně a beze změny. Nevypisuje se obsah archivů, přihlašovací údaje ani jiné tajné hodnoty.

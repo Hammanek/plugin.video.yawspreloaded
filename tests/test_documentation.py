@@ -1344,5 +1344,151 @@ class DocumentationContractTests(unittest.TestCase):
                     )
 
 
+class KodiRepositoryPublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.readme = README_PATH.read_text(encoding="utf-8")
+        self.technical = TECHNICAL_PATH.read_text(encoding="utf-8")
+        workflow_path = ROOT / ".github" / "workflows" / "kodi-repository.yml"
+        self.workflow = (
+            workflow_path.read_text(encoding="utf-8") if workflow_path.is_file() else ""
+        )
+
+    def test_automatic_updates_are_next_to_installation_and_manual_zip_remains(self):
+        installation = self.readme.split("## Instalace", 1)[1].split(
+            "### Historický lokální kandidát", 1
+        )[0]
+        automatic = installation.split("### Automatické aktualizace", 1)
+        self.assertEqual(2, len(automatic), "installation needs visible automatic updates")
+        section = automatic[1].split("### ", 1)[0]
+        self.assertIn(
+            "https://hammanek.github.io/plugin.video.yawspreloaded/"
+            "repository.yawspreloaded/repository.yawspreloaded-1.0.0.zip",
+            section,
+        )
+        self.assertIn("repository.yawspreloaded-1.0.0.zip", section)
+        self.assertIn("Doplňky → Instalovat ze souboru zip", section)
+        self.assertRegex(section, r"(?i)jednou|jednorázov")
+        self.assertRegex(section, r"(?i)povol\w+.*automatick\w+ aktualizac")
+        self.assertIn("### Ruční instalace release ZIP", installation)
+        self.assertIn(
+            "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/"
+            "download/v2.5.7/plugin.video.yawspreloaded-2.5.7.zip",
+            installation,
+        )
+
+    def test_workflow_uses_one_dispatch_and_release_path_and_rejects_prereleases(self):
+        for phrase in (
+            "workflow_dispatch:",
+            "tag:",
+            "required: true",
+            "release:",
+            "types: [published]",
+            "github.event.inputs.tag",
+            "github.event.release.tag_name",
+            "github.event.release.draft == false",
+            "github.event.release.prerelease == false",
+            'gh release view "$TAG"',
+            "--json assets,isDraft,isPrerelease",
+            'GH_REPO: ${{ github.repository }}',
+            'release["isPrerelease"]',
+            'release["isDraft"]',
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.workflow)
+
+    def test_workflow_is_serialized_and_uses_only_pinned_existing_actions(self):
+        for phrase in (
+            "publish:",
+            "contents: write",
+            "pages-publish",
+            "cancel-in-progress: false",
+            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.workflow)
+        actions = re.findall(r"^\s*uses:\s*(\S+)", self.workflow, re.MULTILINE)
+        self.assertEqual(2, len(actions))
+        self.assertTrue(all(action.startswith(("actions/checkout@", "actions/setup-python@")) for action in actions))
+        self.assertNotRegex(self.workflow, r"git\s+[^\n]*push[^\n]*(?:--force| -f(?:\s|$))")
+
+    def test_workflow_resolves_peels_and_checks_tag_against_fresh_main(self):
+        for phrase in (
+            'fetch --no-tags origin "refs/tags/$TAG:$TAG_REF"',
+            'rev-parse "$TAG_REF^{commit}"',
+            'fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"',
+            'merge-base --is-ancestor "$RELEASE_COMMIT" origin/main',
+            'worktree add --detach "$RELEASE" "$RELEASE_COMMIT"',
+            'symbolic-ref -q HEAD',
+            'tag != "v" + version',
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.workflow)
+
+    def test_workflow_verifies_detached_source_and_compares_exactly_one_asset(self):
+        for phrase in (
+            "verify_release.verify_release",
+            'source_root=str(release)',
+            'gh release download "$TAG"',
+            '--pattern "$EXPECTED_ASSET"',
+            "names.count(expected)",
+            "len(names) != len(set(names))",
+            'cmp -s "$ASSETS/$EXPECTED_ASSET" "$EXPECTED/$EXPECTED_ASSET"',
+            'echo "asset=$EXPECTED_ASSET" >> "$GITHUB_OUTPUT"',
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.workflow)
+        self.assertEqual(1, self.workflow.count("cmp -s "))
+
+    def test_workflow_separates_generator_pages_bootstrap_and_focused_tests(self):
+        for phrase in (
+            "path: source",
+            'SOURCE: ${{ github.workspace }}/source',
+            'RELEASE: ${{ runner.temp }}/kodi-release',
+            'PAGES: ${{ runner.temp }}/kodi-pages',
+            'worktree add --detach "$PAGES" origin/gh-pages',
+            'checkout --orphan gh-pages',
+            '"$SOURCE/scripts/kodi_repository.py" init',
+            '"$SOURCE/scripts/kodi_repository.py" stage',
+            '"$SOURCE/scripts/kodi_repository.py" catalog',
+            "python -B -m unittest tests.test_kodi_repository tests.test_documentation",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.workflow)
+
+    def test_empty_rerun_skips_commit_and_push_but_changes_have_one_non_force_push(self):
+        publish_step = self.workflow.split("- name: Commit and push changed Pages files", 1)
+        self.assertEqual(2, len(publish_step), "missing guarded publication step")
+        commands = publish_step[1]
+        for phrase in (
+            'git -C "$PAGES" add -A',
+            'if git -C "$PAGES" diff --cached --quiet; then',
+            "No repository changes; skipping commit and push.",
+            'git -C "$PAGES" push origin HEAD:refs/heads/gh-pages',
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, commands)
+        self.assertLess(commands.index("diff --cached --quiet"), commands.index("commit -m"))
+        self.assertLess(commands.index("commit -m"), commands.index("push origin"))
+        self.assertEqual(1, self.workflow.count("push origin"))
+
+    def test_technical_documents_public_url_and_fail_closed_append_only_publication(self):
+        for phrase in (
+            "https://hammanek.github.io/plugin.video.yawspreloaded/",
+            ".github/workflows/kodi-repository.yml",
+            "append-only",
+            "non-force",
+            "peel",
+            "origin/main",
+            "detached",
+            "prerelease",
+            "stejné bajty",
+            "jiné bajty",
+            "bez commitu i push",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.technical)
+
+
 if __name__ == "__main__":
     unittest.main()

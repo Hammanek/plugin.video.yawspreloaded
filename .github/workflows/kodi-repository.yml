@@ -1,0 +1,169 @@
+name: Publish Kodi repository
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to publish (for example v2.5.7)
+        required: true
+        type: string
+  release:
+    types: [published]
+
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || (github.event.release.draft == false && github.event.release.prerelease == false)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.event.release.tag_name }}
+      SOURCE: ${{ github.workspace }}/source
+      RELEASE: ${{ runner.temp }}/kodi-release
+      PAGES: ${{ runner.temp }}/kodi-pages
+      ASSETS: ${{ runner.temp }}/kodi-assets
+      EXPECTED: ${{ runner.temp }}/kodi-expected
+    steps:
+      - name: Check out current publication tools
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: source
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.8'
+      - name: Resolve stable tag and main ancestry
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B - "$TAG" <<'PY'
+          import re
+          import sys
+          if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]) is None:
+              raise SystemExit("release tag must use stable vX.Y.Z form")
+          PY
+          TAG_REF="refs/kodi-publication/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
+          git -C "$SOURCE" fetch --no-tags origin "refs/tags/$TAG:$TAG_REF"
+          git -C "$SOURCE" fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          RELEASE_COMMIT="$(git -C "$SOURCE" rev-parse "$TAG_REF^{commit}")"
+          git -C "$SOURCE" merge-base --is-ancestor "$RELEASE_COMMIT" origin/main
+          git -C "$SOURCE" worktree add --detach "$RELEASE" "$RELEASE_COMMIT"
+          echo "commit=$RELEASE_COMMIT" >> "$GITHUB_OUTPUT"
+      - name: Verify and download exactly one published asset
+        id: asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C "$RELEASE" rev-parse HEAD)" = "$RELEASE_COMMIT"
+          if git -C "$RELEASE" symbolic-ref -q HEAD >/dev/null; then
+            echo "release checkout must be detached" >&2
+            exit 1
+          fi
+          test -z "$(git -C "$RELEASE" status --porcelain --untracked-files=all)"
+          python -B - "$RELEASE/addon.xml" "$TAG" > "$RUNNER_TEMP/expected-asset" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          manifest = ET.parse(sys.argv[1]).getroot()
+          tag = sys.argv[2]
+          version = manifest.get("version", "")
+          if manifest.tag != "addon" or manifest.get("id") != "plugin.video.yawspreloaded":
+              raise SystemExit("release manifest has the wrong addon identity")
+          if tag != "v" + version:
+              raise SystemExit("release tag does not match the detached manifest version")
+          print("plugin.video.yawspreloaded-" + version + ".zip")
+          PY
+          EXPECTED_ASSET="$(cat "$RUNNER_TEMP/expected-asset")"
+          gh release view "$TAG" --json assets,isDraft,isPrerelease > "$RUNNER_TEMP/release-metadata.json"
+          python -B - "$RUNNER_TEMP/release-metadata.json" "$EXPECTED_ASSET" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              release = json.load(stream)
+          expected = sys.argv[2]
+          if release["isPrerelease"] or release["isDraft"]:
+              raise SystemExit("draft and prerelease assets are not stable publications")
+          names = [asset["name"] for asset in release["assets"]]
+          if len(names) != len(set(names)) or names.count(expected) != 1:
+              raise SystemExit("release must contain exactly one uniquely named plugin asset")
+          PY
+          mkdir -p "$ASSETS" "$EXPECTED"
+          gh release download "$TAG" --pattern "$EXPECTED_ASSET" --dir "$ASSETS"
+          python -B - "$ASSETS" "$EXPECTED_ASSET" <<'PY'
+          from pathlib import Path
+          import sys
+          files = list(Path(sys.argv[1]).iterdir())
+          if len(files) != 1 or files[0].name != sys.argv[2] or not files[0].is_file():
+              raise SystemExit("download did not produce exactly the expected plugin asset")
+          PY
+          python -B - "$RELEASE" "$EXPECTED" <<'PY'
+          from pathlib import Path
+          import sys
+          release = Path(sys.argv[1])
+          sys.path.insert(0, str(release / "scripts"))
+          import verify_release
+          result = verify_release.verify_release(
+              source_root=str(release), archive_directory=sys.argv[2]
+          )
+          if result.archive_path != str(Path(sys.argv[2]) / Path(result.archive_path).name):
+              raise SystemExit("verifier returned an unexpected archive location")
+          print("verified detached release " + result.version)
+          PY
+          cmp -s "$ASSETS/$EXPECTED_ASSET" "$EXPECTED/$EXPECTED_ASSET"
+          echo "asset=$EXPECTED_ASSET" >> "$GITHUB_OUTPUT"
+      - name: Restore or bootstrap the Pages worktree
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE" ls-remote --heads origin refs/heads/gh-pages > "$RUNNER_TEMP/gh-pages-ref"
+          if test -s "$RUNNER_TEMP/gh-pages-ref"; then
+            git -C "$SOURCE" fetch --no-tags origin "+refs/heads/gh-pages:refs/remotes/origin/gh-pages"
+            git -C "$SOURCE" worktree add --detach "$PAGES" origin/gh-pages
+          else
+            git -C "$SOURCE" worktree add --detach "$PAGES" "$RELEASE_COMMIT"
+            git -C "$PAGES" checkout --orphan gh-pages
+            git -C "$PAGES" rm -rf .
+            python -B "$SOURCE/scripts/kodi_repository.py" init \
+              --site "$PAGES" \
+              --template "$SOURCE/distribution/repository.addon.xml" \
+              --icon "$SOURCE/resources/icon.png" \
+              --index "$SOURCE/distribution/index.html" \
+              --site-url "https://hammanek.github.io/plugin.video.yawspreloaded/"
+          fi
+      - name: Stage the release and validate the catalog
+        shell: bash
+        working-directory: source
+        env:
+          EXPECTED_ASSET: ${{ steps.asset.outputs.asset }}
+        run: |
+          set -euo pipefail
+          python -B "$SOURCE/scripts/kodi_repository.py" stage \
+            --site "$PAGES" --asset "$ASSETS/$EXPECTED_ASSET" --tag "$TAG"
+          python -B "$SOURCE/scripts/kodi_repository.py" catalog --site "$PAGES"
+          python -B -m unittest tests.test_kodi_repository tests.test_documentation -v
+      - name: Commit and push changed Pages files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C "$PAGES" add -A
+          if git -C "$PAGES" diff --cached --quiet; then
+            echo "No repository changes; skipping commit and push."
+            exit 0
+          fi
+          git -C "$PAGES" \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Publish Kodi repository $TAG"
+          git -C "$PAGES" push origin HEAD:refs/heads/gh-pages

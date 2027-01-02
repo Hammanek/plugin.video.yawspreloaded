@@ -77,7 +77,17 @@ Aktuální připravené řádky Kodi 21.3/Estuary 4.0.0 a Kodi 21.2/Confluence 5
 
 ## Instalace
 
-### Veřejné stabilní vydání
+### Automatické aktualizace
+
+Oficiální repozitář YAWsP Reloaded stačí do Kodi přidat **jednou**. Kodi potom podle vašeho nastavení nabídne nebo nainstaluje další stabilní vydání.
+
+1. Stáhněte **[repository.yawspreloaded-1.0.0.zip](https://hammanek.github.io/plugin.video.yawspreloaded/repository.yawspreloaded/repository.yawspreloaded-1.0.0.zip)**.
+2. V Kodi otevřete **Doplňky → Instalovat ze souboru zip** a vyberte stažený repozitářový ZIP.
+3. V nastavení doplňků Kodi povolte **automatické aktualizace**, pokud chcete nová stabilní vydání instalovat automaticky.
+
+Repozitář distribuuje pouze veřejná stabilní vydání. Ruční instalace release ZIP níže zůstává dostupná i bez přidání repozitáře.
+
+### Ruční instalace release ZIP
 
 Aktuální vydání je **[release v2.5.7](https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.7)**. Zvyšuje bezpečnost Webshare přihlášení a stahování bez přepsání existujících souborů, opravuje zobrazení rozsáhlých kolekcí a opakování ručně obnovených či nezdařených TMDB akcí. Lokální knihovna po kompletním scanu odebere skutečně smazané soubory a zrušený scan nemíchá starý a nový stav. Zachované jsou i Trailer lokálních titulů, rozpoznání samostatného tagu CZdab a kompaktní **pravé položky** horního menu. Přímé SMB přehrávání, Webshare, Watchlist, fronta a historie zůstávají zachované.
 
