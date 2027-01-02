@@ -31,10 +31,10 @@ _ALLOWED_KINDS = frozenset((
     "local_episodes",
     "webshare_search",
     "webshare_collection",
-    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+    "webshare_action_play", "webshare_action_mutate", "webshare_history_mutate", "tmdb_action_watched",
 ))
 _ACTION_KINDS = frozenset((
-    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+    "webshare_action_play", "webshare_action_mutate", "webshare_history_mutate", "tmdb_action_watched",
 ))
 _SYMBOLIC_FAILURES = frozenset((
     "TMDB", "Webshare", "SMB", "configuration", "storage", "unsupported",

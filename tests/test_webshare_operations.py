@@ -223,6 +223,35 @@ else:
                         process.wait()
                         process.stderr.close()
 
+    def test_unlock_failure_does_not_strand_process_lock_or_later_mutation(self):
+        from yawsp_app.tmdb_service_store import _new_lock
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            store.remember("A")
+            original_factory = _new_lock
+
+            def failing_unlock(lock_path):
+                lock = original_factory(lock_path)
+                release = lock.release
+
+                def release_then_fail():
+                    release()
+                    raise OSError("synthetic history unlock failure")
+
+                lock.release = release_then_fail
+                return lock
+
+            with mock.patch("yawsp_app.tmdb_service_store._new_lock", side_effect=failing_unlock):
+                store.remember("B")
+            independent = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            worker = threading.Thread(target=independent.remember, args=("C",), daemon=True)
+            worker.start()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(["C", "B", "A"], independent.load())
+
     def test_mixed_history_values_are_filtered_and_failed_save_preserves_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "search_history")

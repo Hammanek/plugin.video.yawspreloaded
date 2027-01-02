@@ -14,7 +14,9 @@ from yawsp_app.free_playback import (
     FreePlaybackCancelled,
     FreePlaybackError,
     FreePlaybackUnsupported,
+    _remove_marked_directory,
 )
+from yawsp_app.tmdb_service_store import _new_lock
 
 
 SECRET_URL = "https://user:secret@example.invalid/private?token=secret"
@@ -839,6 +841,63 @@ class FreePlaybackTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(directory, OWNER_MARKER)))
         with open(foreign, "rb") as source:
             self.assertEqual(b"keep", source.read())
+
+    def _leased_owned_directory(self):
+        cache = self.make_cache()
+        root = cache_root_from(cache)
+        os.makedirs(root)
+        identifier = uuid.uuid4().hex
+        directory = os.path.join(root, identifier)
+        os.makedirs(directory)
+        write_owner_marker(directory, identifier)
+        media = os.path.join(directory, "playback.avi")
+        with open(media, "wb") as output:
+            output.write(b"media")
+        marker = os.path.join(directory, OWNER_MARKER)
+        lease = _new_lock(marker)
+        self.assertTrue(lease.acquire(blocking=False))
+        self.addCleanup(lease.release)
+        return cache, directory, identifier, marker, media, lease
+
+    def test_missing_marker_branch_releases_supplied_lease_and_allows_collection(self):
+        cache, directory, identifier, marker, media, lease = self._leased_owned_directory()
+        original_lstat = os.lstat
+        missing = [True]
+
+        def missing_marker(path, *args, **kwargs):
+            if missing and os.path.normcase(path) == os.path.normcase(marker):
+                missing.clear()
+                raise FileNotFoundError("synthetic missing marker")
+            return original_lstat(path, *args, **kwargs)
+
+        with mock.patch("yawsp_app.free_playback.os.lstat", side_effect=missing_marker):
+            _remove_marked_directory(directory, identifier, owner_lease=lease)
+        self.assertFalse(lease.acquired)
+        self.assertIsNone(lease._descriptor)
+        self.assertTrue(os.path.isfile(media))
+        cache.cleanup_stale(max_age_seconds=0)
+        self.assertFalse(os.path.exists(directory))
+
+    def test_marker_lstat_failure_releases_lease_without_false_collection(self):
+        cache, directory, identifier, marker, media, lease = self._leased_owned_directory()
+        original_lstat = os.lstat
+        calls = []
+
+        def fail_validation(path, *args, **kwargs):
+            if os.path.normcase(path) == os.path.normcase(marker):
+                calls.append(path)
+                if len(calls) == 1:
+                    raise OSError("synthetic marker read failure")
+            return original_lstat(path, *args, **kwargs)
+
+        with mock.patch("yawsp_app.free_playback.os.lstat", side_effect=fail_validation):
+            _remove_marked_directory(directory, identifier, owner_lease=lease)
+        self.assertFalse(lease.acquired)
+        self.assertIsNone(lease._descriptor)
+        self.assertEqual(1, len(calls))
+        self.assertTrue(os.path.isfile(media))
+        cache.cleanup_stale(max_age_seconds=0)
+        self.assertFalse(os.path.exists(directory))
 
     def test_child_buffer_lease_survives_cleanup_and_hard_exit_recovers_it(self):
         script = r'''

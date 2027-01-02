@@ -100,21 +100,27 @@ def _has_valid_owner_marker(directory, identifier, descriptor=None):
 def _remove_marked_directory(directory, identifier, owner_lease=None):
     """Collect owned files only after their marker lease has been released."""
     marker_path = os.path.join(directory, _OWNER_MARKER)
-    try:
-        if not stat.S_ISREG(os.lstat(marker_path).st_mode):
-            return
-    except OSError:
-        return
+    valid = False
     with _process_lock(marker_path):
-        lease = owner_lease or _new_lock(marker_path)
-        if owner_lease is None and not lease.acquire(blocking=False):
-            return
-        valid = _has_valid_owner_marker(
-            directory, identifier, descriptor=lease._descriptor
-        )
-        lease.release()
-        if not valid:
-            return
+        lease = owner_lease
+        try:
+            try:
+                if not stat.S_ISREG(os.lstat(marker_path).st_mode):
+                    return
+            except OSError:
+                return
+            if lease is None:
+                lease = _new_lock(marker_path)
+            if owner_lease is None and not lease.acquire(blocking=False):
+                return
+            valid = _has_valid_owner_marker(
+                directory, identifier, descriptor=lease._descriptor
+            )
+        finally:
+            if lease is not None:
+                lease.release()
+    if not valid:
+        return
     removable = True
     for name in _GENERATED_MEDIA_NAMES:
         generated_path = os.path.join(directory, name)

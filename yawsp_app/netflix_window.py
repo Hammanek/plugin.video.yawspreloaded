@@ -519,12 +519,19 @@ def create_window(
                             source[0], source[1],
                         )
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
+                    if intent.kind == "webshare_history_mutate":
+                        operation, value = source
+                        if operation == "remember":
+                            self.providers.remember_query(value)
+                        else:
+                            self.providers.remove_query(value)
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))
                     if intent.kind == "tmdb_action_watched":
                         self.providers.mark_watched(source[0], source[1])
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))
                 except Exception as error:
                     if intent.kind in (
-                        "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+                        "webshare_action_play", "webshare_action_mutate", "webshare_history_mutate", "tmdb_action_watched",
                     ):
                         self._private_playbacks.discard(intent.sequence)
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "service_error"), tuple(handles))
@@ -539,7 +546,7 @@ def create_window(
                     "watchlist_open_manual", "watchlist_refresh", "discovery",
                     "seasons", "episodes", "local_library", "local_seasons",
                     "local_episodes", "webshare_search", "webshare_collection",
-                    "webshare_action_play", "webshare_action_mutate", "tmdb_action_watched",
+                    "webshare_action_play", "webshare_action_mutate", "webshare_history_mutate", "tmdb_action_watched",
                 )
             }
             coordinator = operation_coordinator
@@ -823,7 +830,7 @@ def create_window(
 
         def _invalidate_nocturne_reads(self):
             self._nocturne_generation += 1
-            action_kinds = ("webshare_action_play", "webshare_action_mutate", "tmdb_action_watched")
+            action_kinds = ("webshare_action_play", "webshare_action_mutate", "webshare_history_mutate", "tmdb_action_watched")
             for sequence, context in tuple(self._nocturne_read_contexts.items()):
                 if context["intent"].kind not in action_kinds:
                     self._nocturne_read_contexts.pop(sequence, None)
@@ -1298,11 +1305,27 @@ def create_window(
                     self._settings_invalidated_reads = None
                     self._settings_open = False
 
+        def _mutate_search_history(self, operation, value):
+            if self.closed:
+                return False
+            source = (operation, value)
+            self._nocturne_sequence += 1
+            registration = presentation_domain("webshare_history_mutate", source)
+            generation = self._nocturne_source_generations.get(registration, 0) + 1
+            self._nocturne_source_generations[registration] = generation
+            intent = Intent(
+                self._nocturne_sequence, generation, "webshare_history_mutate", source
+            )
+            if self._operation_coordinator.start(intent):
+                return True
+            self.providers.runtime.notify(self._labels.text(30107))
+            return False
+
         def _ask_search(self):
             value = self.providers.runtime.ask("", self._labels.text(30205))
             if value is None:
                 return
-            self.providers.remember_query(value)
+            self._mutate_search_history("remember", value)
             self.search_category = None
             self.search_sort = None
             self._show_webshare_results(value)
@@ -3158,7 +3181,7 @@ def create_window(
             if controlId == 1005:
                 self._primary(card)
             elif controlId == 1006 and card.media == "query":
-                self.providers.remove_query(card.original_title)
+                self._mutate_search_history("remove", card.original_title)
                 self._show_utility("search")
             elif controlId == 1006 and card.media == "file":
                 self._run_plugin(card.original_action)

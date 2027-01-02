@@ -2439,7 +2439,12 @@ class NetflixWebshareTests(NativeWindowTests):
         try:
             real.onClick(real.getFocusId())
             self.assertTrue(started.wait(2))
-            initial_workers = set(real._operation_coordinator.workers) - workers_before
+            new_workers = set(real._operation_coordinator.workers) - workers_before
+            for worker in new_workers:
+                if worker.name.startswith("Nocturne-webshare_history_mutate-"):
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+            initial_workers = {worker for worker in new_workers if worker.is_alive()}
             self.assertEqual(len(initial_workers), 1)
             self.assertEqual(real.controller.rails[0].status, "loading")
 
@@ -2448,7 +2453,11 @@ class NetflixWebshareTests(NativeWindowTests):
             real._remote_router.cancel_select_echo()
             real.onAction(mock.Mock(getId=lambda: 7))
 
-            current_workers = set(real._operation_coordinator.workers) - workers_before
+            current_workers = {
+                worker
+                for worker in set(real._operation_coordinator.workers) - workers_before
+                if worker.is_alive()
+            }
             if len(current_workers) > 1:
                 self.assertTrue(second_started.wait(2))
             self.assertEqual(len(current_workers), 1)

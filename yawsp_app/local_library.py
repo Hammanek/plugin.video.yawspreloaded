@@ -109,9 +109,11 @@ class LocalLibraryService:
                 raise LocalSourceError("Local library lock is unavailable") from error
             yield
         finally:
-            if lock is not None:
-                lock.release()
-            process_lock.release()
+            try:
+                if lock is not None:
+                    lock.release()
+            finally:
+                process_lock.release()
 
     def _genre_map(self, media):
         if self.genres is None:

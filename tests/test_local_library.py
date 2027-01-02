@@ -594,6 +594,41 @@ if rails[0].status != "content":
         self.assertEqual([], calls)
         self.assertIsNone(service._catalog)
 
+    def test_unlock_failure_still_releases_process_lock_for_independent_owner(self):
+        from yawsp_app.tmdb_service_store import _new_lock, _process_lock
+
+        original_factory = _new_lock
+
+        def failing_unlock(path):
+            lock = original_factory(path)
+            release = lock.release
+
+            def release_then_fail():
+                release()
+                raise OSError("synthetic unlock failure")
+
+            lock.release = release_then_fail
+            return lock
+
+        service = self.service([], api_key="")
+        with mock.patch("yawsp_app.tmdb_service_store._new_lock", side_effect=failing_unlock):
+            with self.assertRaisesRegex(OSError, "synthetic unlock failure"):
+                service.open_library()
+        process_lock = _process_lock(self.cache.path + ".lock")
+        acquired = []
+
+        def acquire_independently():
+            owned = process_lock.acquire(blocking=False)
+            acquired.append(owned)
+            if owned:
+                process_lock.release()
+
+        worker = threading.Thread(target=acquire_independently)
+        worker.start()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([True], acquired)
+
     def test_cancelled_rescan_cannot_extend_memory_playback_authorization(self):
         cache = AtomicJsonCache(os.path.join(self.tempdir.name, "cancelled-rescan.json"))
         files = [local("Committed.2020.mkv", ParsedMedia("movie", "Committed", 2020))]

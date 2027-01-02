@@ -1,6 +1,9 @@
+import json
+import logging
 import os
 import tempfile
 import threading
+import time
 import unittest
 from dataclasses import replace
 from unittest import mock
@@ -14,8 +17,9 @@ from yawsp_app.netflix_window import create_window as create_native_window
 from yawsp_app.nocturne_grid import scroll_to_target
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.tmdb import TMDBError
+from yawsp_app.tmdb_service_store import _new_lock
 from yawsp_app.watchlist_snapshot import SnapshotScope, WatchlistSnapshotStore
-from yawsp_app.webshare_operations import SearchResult
+from yawsp_app.webshare_operations import SearchHistoryStore, SearchResult
 
 
 BASE = "plugin://plugin.video.yawspreloaded/"
@@ -4121,6 +4125,64 @@ class DelayedReadWindowTests(unittest.TestCase):
         self.assertTrue(self.providers.provider_threads)
         self.assertTrue(all(thread is not threading.current_thread() for thread in self.providers.provider_threads))
 
+    def test_history_ui_mutations_use_existing_workers_without_waiting_for_real_lock(self):
+        window = self.make_window()
+        window.initialized = True
+        window.screen = "search"
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "w", encoding="utf-8") as output:
+                json.dump(["Remove"], output)
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.providers.search_history = store
+            self.providers.remember_query = store.remember
+            self.providers.remove_query = store.remove
+            self.providers.runtime.ask.return_value = "Added"
+            self.providers.release.set()
+            lease = _new_lock(path + ".lock")
+            self.assertTrue(lease.acquire(blocking=False))
+            self.addCleanup(lease.release)
+            remembered = threading.Event()
+            removed = threading.Event()
+            search_intents = []
+            removed_card = replace(
+                media_card(51, "Remove", "query", ""),
+                original_title="Remove", action="", original_action="",
+            )
+
+            def ui_actions():
+                window._ask_search()
+                search_intents.append(window._nocturne_active_intent)
+                remembered.set()
+                window.detail_card = removed_card
+                window.onClick(1006)
+                removed.set()
+
+            caller = threading.Thread(target=ui_actions, daemon=True)
+            caller.start()
+            verified = False
+            try:
+                self.assertTrue(remembered.wait(0.2), "remember waited for the real sidecar lock")
+                self.assertTrue(removed.wait(0.2), "remove waited for the real sidecar lock")
+                self.assertEqual(["Remove"], store.load())
+                self.assertEqual("webshare_search", search_intents[0].kind)
+                self.assertEqual(("Added", 0, None, None, "Added"), search_intents[0].source_key)
+                verified = True
+            finally:
+                lease.release()
+                caller.join(5)
+                if not verified:
+                    window.close_resources()
+            self.assertFalse(caller.is_alive())
+            self.drain()
+            deadline = time.monotonic() + 2
+            while store.load() != ["Added"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(["Added"], store.load())
+            self.assertEqual("search", window.screen)
+            self.assertEqual("Added", window.search_query)
+            self.assertEqual("content", window.controller.rails[0].status)
+
     def test_saved_query_menu_reads_off_gui_and_mutations_reload_current_menu(self):
         window = self.make_window()
         window.initialized = True
@@ -4146,7 +4208,7 @@ class DelayedReadWindowTests(unittest.TestCase):
 
         def remove_query(value):
             removed.append((value, threading.current_thread()))
-            self.assertIs(threading.current_thread(), threading.main_thread())
+            self.assertIsNot(threading.current_thread(), threading.main_thread())
 
         self.providers.search_menu = search_menu
         self.providers.remove_query = remove_query
@@ -4179,10 +4241,12 @@ class DelayedReadWindowTests(unittest.TestCase):
         prior_menu_intent = window._operation_coordinator.presented_history[-1].intent
 
         window.onClick(1006)
-        self.assertEqual(removed, [("Saved", threading.main_thread())])
         self.assertGreater(window._nocturne_active_intent.sequence, prior_menu_intent.sequence)
         self.assertEqual(window.controller.rails[0].status, "loading")
         self.drain()
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(removed[0][0], "Saved")
+        self.assertIsNot(removed[0][1], threading.main_thread())
         self.assertEqual(window.screen, "search")
         self.assertEqual(window.controller.rails[0].cards[1].original_title, "Saved")
 
