@@ -1,8 +1,14 @@
 import ast
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -1451,6 +1457,67 @@ class KodiRepositoryPublicationTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.workflow)
         self.assertEqual(1, self.workflow.count("cmp -s "))
+
+    def test_workflow_imports_only_the_current_source_verifier(self):
+        trusted_import = 'sys.path.insert(0, str(Path(os.environ["SOURCE"]) / "scripts"))'
+        self.assertTrue(
+            trusted_import in self.workflow,
+            "workflow must import the verifier from the current SOURCE checkout",
+        )
+        self.assertFalse(
+            'sys.path.insert(0, str(release / "scripts"))' in self.workflow,
+            "workflow must not import code from the detached RELEASE checkout",
+        )
+
+    def test_workflow_executes_trusted_verifier_with_attacker_release_and_cwd_modules(self):
+        from tests.test_release_verification import FIXTURE_VERSION, GitCheckoutFixture
+
+        command = self.workflow.split(
+            'python -B - "$RELEASE" "$EXPECTED" <<\'PY\'\n', 1
+        )
+        self.assertEqual(2, len(command), "missing detached verifier heredoc")
+        script = textwrap.dedent(command[1].split("\n          PY", 1)[0])
+        release_fixture = GitCheckoutFixture(self)
+        release = release_fixture.root
+        attacker_source = 'raise ImportError("synthetic untrusted verifier import attempted")\n'
+        release_attacker = release / "scripts" / "verify_release.py"
+        release_attacker.parent.mkdir()
+        release_attacker.write_text(attacker_source, encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source checkout"
+            trusted_scripts = source / "scripts"
+            trusted_scripts.mkdir(parents=True)
+            shutil.copyfile(
+                ROOT / "scripts" / "verify_release.py",
+                trusted_scripts / "verify_release.py",
+            )
+            expected = root / "expected output"
+            cwd = root / "untrusted cwd"
+            cwd.mkdir()
+            (cwd / "verify_release.py").write_text(attacker_source, encoding="utf-8")
+            environment = os.environ.copy()
+            environment["SOURCE"] = str(source)
+            environment["PYTHONPATH"] = str(cwd)
+            completed = subprocess.run(
+                [sys.executable, "-B", "-", str(release), str(expected)],
+                input=script,
+                cwd=str(cwd),
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            archive_exists = (
+                expected / ("plugin.video.yawspreloaded-" + FIXTURE_VERSION + ".zip")
+            ).is_file()
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("verified detached release " + FIXTURE_VERSION, completed.stdout)
+        self.assertTrue(archive_exists)
 
     def test_workflow_separates_generator_pages_bootstrap_and_focused_tests(self):
         tools_checkout = self.workflow.split(

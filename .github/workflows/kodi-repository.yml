@@ -108,10 +108,11 @@ jobs:
               raise SystemExit("download did not produce exactly the expected plugin asset")
           PY
           python -B - "$RELEASE" "$EXPECTED" <<'PY'
+          import os
           from pathlib import Path
           import sys
           release = Path(sys.argv[1])
-          sys.path.insert(0, str(release / "scripts"))
+          sys.path.insert(0, str(Path(os.environ["SOURCE"]) / "scripts"))
           import verify_release
           result = verify_release.verify_release(
               source_root=str(release), archive_directory=sys.argv[2]

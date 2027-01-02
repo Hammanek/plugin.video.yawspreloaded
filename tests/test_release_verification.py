@@ -105,6 +105,26 @@ class GitCheckoutFixture:
             "commit", "--quiet", "-m", "fixture update",
         )
 
+    def commit_synthetic_blob(self, relative, content):
+        payload = self.root / "synthetic-blob-payload"
+        payload.write_bytes(content)
+        blob = self._git("hash-object", "-w", "--", str(payload)).stdout.decode("ascii").strip()
+        payload.unlink()
+        self._git(
+            "-c", "core.protectNTFS=false",
+            "update-index", "--add", "--cacheinfo",
+            "100644,{0},{1}".format(blob, relative),
+        )
+        self._git(
+            "-c", "user.name=Fixture",
+            "-c", "user.email=fixture@example.invalid",
+            "commit", "--quiet", "-m", "synthetic path fixture",
+        )
+        self._git(
+            "-c", "core.protectNTFS=false",
+            "update-index", "--skip-worktree", "--", relative,
+        )
+
 
 class ReleaseVerificationTests(unittest.TestCase):
     def make_fixture(self):
@@ -307,6 +327,65 @@ class ReleaseVerificationTests(unittest.TestCase):
         fixture.commit("yawsp_app")
         with self.assertRaisesRegex(ReleaseVerificationError, "yawsp_app/metadata.py"):
             release_verifier._read_source_file(fixture.root, "yawsp_app/metadata.py")
+
+    def test_source_colon_path_segments_are_rejected_before_archive_output(self):
+        for relative in (
+            "resources/icon.png:stream",
+            "resources/nested:stream/icon.png",
+        ):
+            with self.subTest(path=relative):
+                fixture = self.make_fixture()
+                fixture.commit_synthetic_blob(relative, b"synthetic alternate stream\n")
+                self.assertEqual(
+                    b"", fixture._git("diff", "--name-only", "HEAD", "--").stdout
+                )
+                with tempfile.TemporaryDirectory() as archive_directory:
+                    with self.assertRaisesRegex(ReleaseVerificationError, "colon"):
+                        verify_release(fixture.root, archive_directory=archive_directory)
+                    self.assertEqual([], list(Path(archive_directory).iterdir()))
+
+    def test_archive_member_validator_rejects_colon_in_each_path_segment(self):
+        for member in (
+            ADDON_ID + "/resources/icon.png:stream",
+            ADDON_ID + "/resources/nested:stream/icon.png",
+        ):
+            with self.subTest(member=member):
+                with self.assertRaisesRegex(ReleaseVerificationError, "colon"):
+                    release_verifier._archive_member_name(member)
+
+    def test_archive_colon_member_names_are_rejected_before_crc_and_source_reads(self):
+        fixture = self.make_fixture()
+        manifest = (fixture.root / "addon.xml").read_bytes()
+        for index, relative in enumerate(
+            ("resources/icon.png:stream", "resources/nested:stream/icon.png")
+        ):
+            with self.subTest(path=relative):
+                payload = b"synthetic alternate stream\n"
+                archive = self.write_archive(
+                    fixture.root,
+                    [
+                        (ADDON_ID + "/addon.xml", manifest),
+                        (ADDON_ID + "/" + relative, payload),
+                    ],
+                    "colon-{0}.zip".format(index),
+                )
+                source_files = {"addon.xml": manifest, relative: payload}
+                with mock.patch.object(
+                    zipfile.ZipFile, "testzip", return_value=None
+                ) as check_crc, mock.patch.object(
+                    release_verifier,
+                    "_source_bytes",
+                    wraps=release_verifier._source_bytes,
+                ) as read_source:
+                    with self.assertRaisesRegex(ReleaseVerificationError, "colon"):
+                        validate_archive(
+                            archive,
+                            fixture.root,
+                            ["addon.xml", relative],
+                            source_files=source_files,
+                        )
+                    check_crc.assert_not_called()
+                    read_source.assert_not_called()
 
     def test_wrong_archive_prefix_fails_with_expected_root(self):
         fixture = self.make_fixture()

@@ -80,6 +80,8 @@ def _validate_repo_path(name):
     parts = name.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise ReleaseVerificationError("unsafe traversal or empty path segment: " + name)
+    if any(":" in part for part in parts):
+        raise ReleaseVerificationError("unsafe colon in runtime path segment: " + name)
     return name
 
 
@@ -303,8 +305,11 @@ def _archive_member_name(name):
         raise ReleaseVerificationError("unsafe absolute or platform-specific archive path: " + name)
     if any(ord(character) < 32 or ord(character) == 127 for character in name):
         raise ReleaseVerificationError("unsafe control character in archive path")
-    if any(part in ("", ".", "..") for part in name.split("/")):
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
         raise ReleaseVerificationError("unsafe archive path traversal or empty segment: " + name)
+    if any(":" in part for part in parts):
+        raise ReleaseVerificationError("unsafe colon in archive path segment: " + name)
     return name
 
 
