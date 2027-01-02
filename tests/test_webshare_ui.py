@@ -12,7 +12,7 @@ from tests.support.http_stubs import FakeResponse, FakeSession
 from tests.support.kodi_stubs import AddonRecorder, KodiRecorder
 from tests.test_metadata import RecordingInfoTag
 from tests.test_runtime import RecordingLogger
-from yawsp_app.download_jobs import DownloadJobManager
+from yawsp_app.download_jobs import DownloadJobManager, media_job_key
 from yawsp_app.runtime import ActionRunner, DirectoryResult, KodiRuntime, PlaybackResult
 from yawsp_app.webshare import WebshareError, XmlSearchPage
 from yawsp_app.webshare_ui import build_webshare_handlers
@@ -89,6 +89,8 @@ class ContainedLocalFileOps(LocalFileOps):
 
     def _check(self, operation, path):
         self.attempts.append((operation, path))
+        if ":" in os.path.basename(path):
+            raise AssertionError("attempted to write an alternate data stream: " + path)
         absolute = os.path.abspath(path)
         if os.path.commonpath((self.root, absolute)) != self.root:
             raise AssertionError("attempted to escape download sandbox: " + path)
@@ -904,12 +906,33 @@ class WebshareUITests(unittest.TestCase):
         self.assertIn("fallback-id", self.wait_for_job())
         self.assertIn("Download failed", self.plugin.notifications[-1]["message"])
 
+    def test_download_rejects_legacy_error_link_before_http_or_file(self):
+        self.client.link_results = ["https://cdn.invalid/movie?error=denied"]
+        self.client.info_results = [
+            xml("<response><name>Movie.mkv</name><ident>abc</ident></response>")
+        ]
+        self.worker_session.queue_response(
+            FakeResponse(content=b"<html>denied</html>", headers={"Content-Length": "19"})
+        )
+
+        accepted = self.handlers["download"]({"action": "download", "ident": "abc"})
+
+        self.assertTrue(accepted.handled)
+        self.assertIn("Download failed", self.wait_for_job())
+        self.assertEqual([], self.worker_session.calls)
+        self.assertEqual([], os.listdir(self.download_dir))
+        self.assertEqual(
+            [("get_link", {"ident": "abc", "wst": "token", "dtype": "file_download"})],
+            self.client.api_calls,
+        )
+
     def test_download_rejects_multicomponent_api_names_and_uses_safe_fallback(self):
         cases = (
             ("../outside.mkv", "Requested.mkv", "Requested.mkv"),
             ("..\\outside.mkv", "Requested.mkv", "Requested.mkv"),
             (os.path.join(self.tempdir.name, "absolute.mkv"), "Requested.mkv", "Requested.mkv"),
             ("C:drive-relative.mkv", "Requested.mkv", "Requested.mkv"),
+            ("Movie:extra.mkv", "Requested.mkv", "Requested.mkv"),
             ("C:\\absolute.mkv", "Requested.mkv", "Requested.mkv"),
             ("folder\\nested.mkv", "Requested.mkv", "Requested.mkv"),
             ("../mixed\\separators.mkv", "Requested.mkv", "Requested.mkv"),
@@ -1037,6 +1060,45 @@ class WebshareUITests(unittest.TestCase):
         self.assertLess(events.index("invocation-returned"), events.index("stream-released"))
         self.assertEqual(len(self.plugin.resolved_url_calls), 1)
         self.assertEqual(self.plugin.resolved_url_calls[0]["handle"], 9)
+
+    def test_close_after_media_promote_preserves_real_operation_success(self):
+        self.client.link_results = ["https://cdn.invalid/movie"]
+        self.client.info_results = [
+            xml("<response><name>Movie.mkv</name><ident>abc</ident></response>")
+        ]
+        response = FakeResponse(
+            content=b"movie", headers={"Content-Length": "5"}, chunks=[b"movie"]
+        )
+        self.worker_session.queue_response(response)
+        destination = os.path.join(self.download_dir, "Movie.mkv")
+        promoted = threading.Event()
+        finish_terminal = threading.Event()
+        terminal_finished = threading.Event()
+        original_terminal = self.download_jobs._terminal
+
+        def gated_terminal(job, state, result=None, error=None):
+            if state == "succeeded":
+                promoted.set()
+                self.assertTrue(finish_terminal.wait(2))
+            try:
+                return original_terminal(job, state, result=result, error=error)
+            finally:
+                terminal_finished.set()
+
+        self.download_jobs._terminal = gated_terminal
+        accepted = self.handlers["download"]({"action": "download", "ident": "abc"})
+        self.assertTrue(accepted.handled)
+        self.assertTrue(promoted.wait(2))
+        with open(destination, "rb") as downloaded:
+            self.assertEqual(downloaded.read(), b"movie")
+
+        self.download_jobs.close(wait=False)
+        finish_terminal.set()
+
+        self.assertTrue(terminal_finished.wait(2))
+        self.assertEqual("succeeded", self.download_jobs.status(media_job_key(destination)))
+        self.assertEqual("Downloaded Movie.mkv", self.job_messages[-1])
+        self.assertTrue(response.closed)
 
     def test_close_during_media_stream_cleans_partial_without_stale_success(self):
         entered = threading.Event()

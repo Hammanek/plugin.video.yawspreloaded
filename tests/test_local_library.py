@@ -695,6 +695,103 @@ if rails[0].status != "content":
                     child.wait()
                     child.stderr.close()
 
+    def test_operation_lock_wait_honors_cancellation_without_leaking_ownership(self):
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        second_started = threading.Event()
+        cancel = threading.Event()
+        scans = []
+
+        def scanner(source, current_year, cancellation=None):
+            scans.append(cancellation)
+            first_entered.set()
+            if not release_first.wait(2):
+                raise AssertionError("first library owner was not released")
+            return scan([])
+
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), self.cache, lambda: self.source,
+            lambda: self.language[0], scanner,
+        )
+        first_errors = []
+        second_errors = []
+        first = threading.Thread(target=self._capture_open, args=(service, None, first_errors))
+
+        def waiting_open():
+            second_started.set()
+            self._capture_open(service, cancel, second_errors)
+
+        second = threading.Thread(target=waiting_open)
+        first.start()
+        try:
+            self.assertTrue(first_entered.wait(2))
+            second.start()
+            self.assertTrue(second_started.wait(2))
+            cancel.set()
+            second.join(2)
+            self.assertFalse(second.is_alive(), "cancelled worker remained blocked on operation lock")
+        finally:
+            release_first.set()
+            first.join(2)
+            second.join(2)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual([], first_errors)
+        self.assertEqual(1, len(second_errors))
+        self.assertIsInstance(second_errors[0], LocalScanAborted)
+        self.assertEqual([None], scans)
+        self.assertTrue(service._operation_lock.acquire(blocking=False))
+        service._operation_lock.release()
+        from yawsp_app.tmdb_service_store import _new_lock
+
+        lease = _new_lock(self.cache.path + ".lock")
+        self.assertTrue(lease.acquire(blocking=False))
+        lease.release()
+
+    def test_process_storage_lock_wait_honors_cancellation_without_os_lease(self):
+        from yawsp_app.tmdb_service_store import _process_lock
+
+        process_lock = _process_lock(self.cache.path + ".lock")
+        first_acquired = threading.Event()
+        release_first = threading.Event()
+        second_started = threading.Event()
+        cancel = threading.Event()
+
+        def hold_process_lock():
+            with process_lock:
+                first_acquired.set()
+                if not release_first.wait(2):
+                    raise AssertionError("first process-lock owner was not released")
+
+        service = self.service([], api_key="")
+        errors = []
+        first = threading.Thread(target=hold_process_lock)
+
+        def waiting_open():
+            second_started.set()
+            self._capture_open(service, cancel, errors)
+
+        second = threading.Thread(target=waiting_open)
+        first.start()
+        try:
+            self.assertTrue(first_acquired.wait(2))
+            second.start()
+            self.assertTrue(second_started.wait(2))
+            cancel.set()
+            second.join(2)
+            self.assertFalse(second.is_alive(), "cancelled worker remained blocked on process lock")
+        finally:
+            release_first.set()
+            first.join(2)
+            second.join(2)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(1, len(errors))
+        self.assertIsInstance(errors[0], LocalScanAborted)
+        self.assertTrue(process_lock.acquire(blocking=False))
+        process_lock.release()
+        self.assertFalse(os.path.exists(self.cache.path + ".lock"))
+
     def test_storage_lock_wait_honors_cancellation(self):
         from yawsp_app.tmdb_service_store import _new_lock
 

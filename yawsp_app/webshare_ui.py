@@ -179,6 +179,7 @@ def _safe_filename(value):
         and bool(value.strip())
         and value not in (".", "..")
         and "\x00" not in value
+        and ":" not in value
         and "/" not in value
         and "\\" not in value
         and not ntpath.splitdrive(value)[0]
@@ -296,8 +297,8 @@ class _MediaDownloadOperation(DownloadOperation):
         if not token:
             raise WebshareError("Webshare download requires authentication")
         link = client.get_link(self.ident, token, "file_download")
-        if not link:
-            raise WebshareError("Webshare download returned an empty link")
+        if not link or "?error=" in link:
+            raise WebshareError("Webshare download returned an invalid link")
         xml = client.get_info(self.ident, token)
         metadata = _to_dict(xml)
         self.display_name = _download_name(
@@ -317,17 +318,17 @@ class _MediaDownloadOperation(DownloadOperation):
 
         progress.interval = self.interval
         response = context.session.get(link, stream=True, timeout=60)
-        stream_download(
+        receipt = stream_download(
             _CancellableResponse(response, context),
             destination,
             self.display_name,
             _CancellableFileOps(self.file_ops, context),
             progress if self.notify_progress else None,
         )
-        return self.display_name
+        return receipt
 
-    def succeeded(self, display_name):
-        self.notify("{0} {1}".format(self.downloaded_label, display_name))
+    def succeeded(self, unused_result):
+        self.notify("{0} {1}".format(self.downloaded_label, self.display_name))
 
     def failed(self, error):
         sanitize_exception(error)

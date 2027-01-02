@@ -74,7 +74,7 @@ class LocalLibraryService:
         return self._document is not None and self.cache.save(self._document)
 
     @contextmanager
-    def _storage_lock(self, cancel):
+    def _storage_lock(self, cancel, deadline=None):
         from yawsp_app.tmdb_service_store import _new_lock, _process_lock
 
         cache_path = getattr(self.cache, "path", None)
@@ -86,7 +86,8 @@ class LocalLibraryService:
         except OSError as error:
             raise LocalSourceError("Local library storage is unavailable") from error
         process_lock = _process_lock(lock_path)
-        deadline = time.monotonic() + 30
+        if deadline is None:
+            deadline = time.monotonic() + 30
         while not process_lock.acquire(blocking=False):
             self._check_cancel(cancel)
             if time.monotonic() >= deadline:
@@ -302,16 +303,29 @@ class LocalLibraryService:
         return source.root, source.username, source.password, self.language()
 
     def open_library(self, cancel=None):
-        with self._operation_lock:
-            return self._open_library(cancel)
+        deadline = time.monotonic() + 30
+        try:
+            while not self._operation_lock.acquire(blocking=False):
+                self._check_cancel(cancel)
+                if time.monotonic() >= deadline:
+                    raise LocalSourceError("Local library is busy")
+                time.sleep(0.05)
+        except LocalScanAborted:
+            raise
+        except LocalSourceError:
+            return (Rail("local_movies", self.runtime.localized(30495), status="error", error=self.runtime.localized(30499)),)
+        try:
+            return self._open_library(cancel, deadline)
+        finally:
+            self._operation_lock.release()
 
-    def _open_library(self, cancel=None):
+    def _open_library(self, cancel=None, deadline=None):
         self._check_cancel(cancel)
         source = self.source_loader()
         if source is None:
             return (Rail("local_movies", self.runtime.localized(30495), status="configuration", error=self.runtime.localized(30497)),)
         try:
-            with self._storage_lock(cancel):
+            with self._storage_lock(cancel, deadline):
                 # Reload only after acquiring ownership; other complete sources are retained.
                 catalog = self._scan(source, cancel)
         except LocalScanAborted:
