@@ -1445,11 +1445,21 @@ class KodiRepositoryPublicationTests(unittest.TestCase):
             "- name: Check out current publication tools", 1
         )[1].split("- name:", 1)[0]
         self.assertIn("ref: main", tools_checkout)
+        job_environment = self.workflow.split("    env:\n", 1)[1].split(
+            "    steps:", 1
+        )[0]
+        self.assertNotIn("${{ runner.temp }}", job_environment)
+        for declaration in (
+            'RELEASE: ${{ github.workspace }}/kodi-release',
+            'PAGES: ${{ github.workspace }}/kodi-pages',
+            'ASSETS: ${{ github.workspace }}/kodi-assets',
+            'EXPECTED: ${{ github.workspace }}/kodi-expected',
+        ):
+            with self.subTest(declaration=declaration):
+                self.assertIn(declaration, job_environment)
         for phrase in (
             "path: source",
             'SOURCE: ${{ github.workspace }}/source',
-            'RELEASE: ${{ runner.temp }}/kodi-release',
-            'PAGES: ${{ runner.temp }}/kodi-pages',
             'worktree add --detach "$PAGES" origin/gh-pages',
             'checkout --orphan gh-pages',
             '"$SOURCE/scripts/kodi_repository.py" init',
