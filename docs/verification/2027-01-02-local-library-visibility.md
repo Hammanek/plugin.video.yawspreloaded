@@ -1,8 +1,8 @@
 # Conditional Local Library Visibility Verification — 2027-01-02
 
-## Current status — PENDING controller
+## Public release 2.5.8 — COMPLETE within stated scope
 
-The 2.5.8 documentation is prepared and the bounded native Kodi GUI checks below passed. The final whole-task review remains **PENDING controller**. CI, tagging, release creation, publication, public-delivery checks, and shared-checkout installation ZIP delivery also remain **PENDING controller**. Documentation and live evidence below reflects only commands actually run; it does not by itself satisfy the final-review or publication gates.
+The 2.5.8 release and Pages publication completed with the offline, native and independent-review evidence below. Final candidate `8154a3f3c96be10e33150195e4aed7abfcd24997` was the fast-forwarded primary `main`, the resolved annotated-tag commit and the exact tested/released source. Public release https://github.com/Hammanek/plugin.video.yawspreloaded/releases/tag/v2.5.8 is a non-draft, non-prerelease latest release. The installation ZIP is delivered in the primary shared project root and byte-verified against the public asset. Historical assets remain unchanged.
 
 ## Reviewed implementation and offline evidence
 
@@ -34,6 +34,15 @@ The prescribed Windows Microsoft Store Kodi 21.2 EventServer/`PrintWindow` harne
 6. Restoring the original nonblank path and closing Settings re-exposed the menu (`07_restored_original_menu.png`). Subsequent comparison confirmed **all saved setting values match the pre-test backup and `settings.xml` bytes are identical**. The final live Kodi remains on the candidate 2.5.8 with the original configuration.
 
 Screenshots are temporary private test artifacts, not repository deliverables. The current Kodi log yielded **0 error signatures** from the harness parser. These observations establish native visibility and focus transitions only. They do not establish a manually navigated SMB browse-dialog edit, new SMB connectivity, or SMB playback verification. No Webshare/TMDB account mutations or download operations were performed.
+
+## Final review, CI and public delivery
+
+- Task 1 and the final candidate review found no production issues. The only final-review Minor was a stale pending-live statement in `TECHNICAL.md`; the exact one-line correction was tested by **44 documentation tests, OK** and the scoped re-review returned **ADDRESSED, no new breakage, no open findings**. No deferred findings remain.
+- Primary main fast-forwarded to `8154a3f3c96be10e33150195e4aed7abfcd24997` and passed local full validation **1597 tests, OK, 4 skipped**. Hosted Offline tests on main, run `53249543104`, passed Python **3.8 and 3.12**. The pushed annotated-tag CI, run `53249732009`, also passed both versions including archive verification. The pre-existing nonblocking `actions/checkout` Node 20 deprecation annotation did not fail any job.
+- Release-production workflow run `53249874522` passed every publication step for v2.5.8. `gh-pages` advanced to `9d123cf1f507b951682eadf587f42027e78011fc` and the Pages build is **built** at this exact head.
+- Independent public HTTP verification succeeded for **8 files**: index, `addons.xml`, exact MD5, repository ZIP/icon, plugin icon and both plugin 2.5.7/2.5.8 archives. The catalog now selects version 2.5.8 while the old asset remains reachable. Both plugin ZIPs are byte-identical with their original matching release assets, CRC and manifest identities passed, and declared repository/icon/directory URLs match. The 2.5.8 public SHA-256 is `e4e36e823305b5870addc063b4d2f12d39add52958301a5b905da1101c53e197`; the previous public 2.5.7 hash remains unchanged.
+- Remote annotated tag dereferences to `8154a3f3c96be10e33150195e4aed7abfcd24997`; the attached asset is uploaded, non-draft and has that exact public digest. `plugin.video.yawspreloaded-2.5.8.zip` is also in the primary user-visible shared project root. Its local bytes match the public candidate only after successful public verification. Only older installation ZIPs in that shared root were then removed; remote assets/history were not altered.
+- The primary candidate installation was already verified before publication as all 70/70 exact archive bytes; no later claim of an unattended public-repository background upgrade is made. Manual GUI snapshot helpers and inspected screenshots were removed after evidence collection; the private complete backup remains in the user's approved temporary location, outside Git.
 
 ## Documentation-change verification
 
