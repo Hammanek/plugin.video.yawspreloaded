@@ -7,6 +7,7 @@ from requests import HTTPError
 
 from tests.support.http_stubs import FakeResponse
 from yawsp_app.downloads import DownloadError, DownloadReceipt, stream_download
+from yawsp_app.runtime import LocalFileOps as RuntimeLocalFileOps
 
 
 class LocalFileOps:
@@ -319,6 +320,28 @@ class DownloadTests(unittest.TestCase):
 
         self.assertNotIn((100, "Movie"), progress.calls)
         self.assertFalse(os.path.exists(self.destination))
+        self.assertTrue(response.closed)
+
+    def test_real_local_replace_preserves_late_competing_destination(self):
+        self.file_ops = RuntimeLocalFileOps()
+        real_replace = self.file_ops.replace
+
+        def introduce_competitor_then_replace(source, destination):
+            with open(destination, "xb") as competing:
+                competing.write(b"competing")
+            return real_replace(source, destination)
+
+        self.file_ops.replace = introduce_competitor_then_replace
+        response = self.response(
+            headers={"Content-Length": "6"}, chunks=[b"abcdef"]
+        )
+
+        with self.assertRaises(FileExistsError):
+            stream_download(response, self.destination, "Movie", self.file_ops)
+
+        with open(self.destination, "rb") as existing:
+            self.assertEqual(existing.read(), b"competing")
+        self.assertEqual(os.listdir(self.tempdir.name), ["movie.mkv"])
         self.assertTrue(response.closed)
 
     def test_replacement_failure_never_reports_complete_progress(self):

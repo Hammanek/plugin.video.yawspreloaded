@@ -6,9 +6,12 @@ import hashlib
 import json
 import logging
 import os
+import queue
 import secrets
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -26,6 +29,36 @@ OTHER_TOKEN = "d" * 32
 WAITER = "0123456789abcdef0123456789abcdef"
 LARGE_RESULT_CHARS = 1048400
 RESERVED_ABORT_FIXTURE_BYTES = 16384
+
+
+_NATIVE_CHILD_CONTRACT = r"""
+import os
+import sys
+from yawsp_app.tmdb_service_store import ServiceStateStore
+
+mode, root = sys.argv[1:3]
+store = ServiceStateStore(root)
+if mode == "lease":
+    if not store.lease.acquire():
+        raise SystemExit(2)
+    print("READY", flush=True)
+    command = sys.stdin.readline().strip()
+    if command == "release":
+        store.lease.release()
+        print("RELEASED", flush=True)
+    elif command == "exit":
+        os._exit(23)
+    else:
+        raise SystemExit(3)
+elif mode == "identity":
+    with store.identity_transaction():
+        print("READY", flush=True)
+        if sys.stdin.readline().strip() != "release":
+            raise SystemExit(4)
+        print("RELEASED", flush=True)
+else:
+    raise SystemExit(5)
+"""
 
 
 def request(number):
@@ -1338,6 +1371,126 @@ class StoreTests(unittest.TestCase):
         expired = caller.read_wait_result(first["job_id"], WAITER)
         self.assertEqual(expired["outcome"], "failed")
         self.assertEqual(expired["error"]["code"], "RESULT_EXPIRED")
+
+
+@unittest.skipUnless(
+    os.name == "nt",
+    "live child-process locking is verified on native Windows; POSIX is not claimed",
+)
+class NativeWindowsProcessContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = self.temporary.name
+        self.processes = []
+        self.stores = []
+
+    def tearDown(self):
+        for process in self.processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+        for store in self.stores:
+            store.lease.release()
+        self.temporary.cleanup()
+
+    def store(self):
+        store = store_module.ServiceStateStore(self.root)
+        self.stores.append(store)
+        return store
+
+    def start_child(self, mode):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-c", _NATIVE_CHILD_CONTRACT, mode, self.root],
+            cwd=project_root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        self.processes.append(process)
+        lines = queue.Queue()
+
+        def read_stdout():
+            for line in process.stdout:
+                lines.put(line.rstrip("\r\n"))
+
+        threading.Thread(target=read_stdout, daemon=True).start()
+        return process, lines
+
+    def assert_child_line(self, lines, expected):
+        try:
+            line = lines.get(timeout=5)
+        except queue.Empty:
+            self.fail("controlled child did not reach its readiness/release gate")
+        self.assertEqual(line, expected)
+
+    @staticmethod
+    def command(process, value):
+        process.stdin.write(value + "\n")
+        process.stdin.flush()
+
+    def test_real_os_lease_excludes_child_and_recovers_after_release(self):
+        child, lines = self.start_child("lease")
+        self.assert_child_line(lines, "READY")
+        contender = self.store()
+
+        self.assertFalse(contender.lease.acquire())
+        self.command(child, "release")
+        self.assert_child_line(lines, "RELEASED")
+        self.assertEqual(child.wait(timeout=5), 0)
+        self.assertTrue(contender.lease.acquire())
+        contender.lease.release()
+
+    def test_real_os_lease_is_released_by_abrupt_child_exit(self):
+        child, lines = self.start_child("lease")
+        self.assert_child_line(lines, "READY")
+        contender = self.store()
+        self.assertFalse(contender.lease.acquire())
+
+        self.command(child, "exit")
+
+        self.assertEqual(child.wait(timeout=5), 23)
+        self.assertTrue(contender.lease.acquire())
+        contender.lease.release()
+
+    def test_real_identity_transaction_excludes_parent_until_child_release(self):
+        child, lines = self.start_child("identity")
+        self.assert_child_line(lines, "READY")
+        contender = self.store()
+        attempted = threading.Event()
+        entered = threading.Event()
+        finished = threading.Event()
+        errors = []
+
+        def enter_identity():
+            attempted.set()
+            try:
+                with contender.identity_transaction():
+                    entered.set()
+            except Exception as error:  # pragma: no cover - asserted in parent
+                errors.append(error)
+            finally:
+                finished.set()
+
+        thread = threading.Thread(target=enter_identity)
+        thread.start()
+        self.assertTrue(attempted.wait(2))
+        self.assertFalse(entered.wait(0.25), "child identity owner was not exclusive")
+
+        self.command(child, "release")
+
+        self.assertTrue(finished.wait(5))
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(entered.is_set())
+        self.assertEqual(errors, [])
+        self.assert_child_line(lines, "RELEASED")
+        self.assertEqual(child.wait(timeout=5), 0)
 
 
 class PosixAdapterContractTests(unittest.TestCase):

@@ -766,11 +766,13 @@ class ServiceRunner:
             if self.abort():
                 raise _OperationAborted()
             # A completed result is validated through the same closed codec as
-            # other service values; domain failures still use succeeded IPC with
-            # TrailerLookup("error") or (public value, False) semantics.
+            # other service values. After the bounded retry, an invalid domain
+            # outcome becomes the existing typed failed terminal so it is not joined.
             candidate = protocol.make_result(claim["job_id"], "succeeded", value)
-            if self._valid_metadata_success(request, value) or attempts >= 1:
+            if self._valid_metadata_success(request, value):
                 return candidate["value"]
+            if attempts >= 1:
+                raise TMDBError("TMDB metadata operation failed")
             attempts = 1
             # The fenced job remains active across the single short deferred
             # domain retry. No second reservation, owner, or session is created.

@@ -5,8 +5,10 @@ import threading
 import unittest
 from unittest import mock
 
-from tests.support.http_stubs import FakeSession
+from tests.support.http_stubs import FakeResponse, FakeSession
 from tests.test_runtime import RecordingLogger
+from yawsp_app.downloads import DownloadReceipt, stream_download
+from yawsp_app.runtime import LocalFileOps
 from yawsp_app.download_jobs import (
     DownloadJobCancelled,
     DownloadJobKey,
@@ -216,6 +218,53 @@ class DownloadJobManagerTests(unittest.TestCase):
         self.assertEqual(manager.status(key), "cancelled")
         self.assertEqual(operation.events, ["cancelled"])
         self.assertEqual(len(self.sessions), 1)
+
+    def test_close_or_abort_after_receipt_preserves_committed_download(self):
+        for action in ("close", "abort"):
+            with self.subTest(action=action):
+                with tempfile.TemporaryDirectory() as temporary:
+                    self.abort = False
+                    manager = self.manager()
+                    destination = os.path.join(temporary, "movie.mkv")
+                    response = FakeResponse(
+                        headers={"Content-Length": "9"}, chunks=[b"committed"]
+                    )
+                    operation = ControlledOperation(
+                        [],
+                        lambda context: stream_download(
+                            response, destination, "Movie", LocalFileOps()
+                        ),
+                    )
+                    receipt_ready = threading.Event()
+                    finish_terminal = threading.Event()
+                    original_terminal = manager._terminal
+
+                    def gated_terminal(job, state, result=None, error=None):
+                        if isinstance(result, DownloadReceipt):
+                            receipt_ready.set()
+                            self.assertTrue(finish_terminal.wait(2))
+                        return original_terminal(job, state, result=result, error=error)
+
+                    manager._terminal = gated_terminal
+                    key = media_job_key(destination)
+                    try:
+                        self.assertTrue(manager.submit(key, operation))
+                        self.assertTrue(receipt_ready.wait(2))
+                        with open(destination, "rb") as downloaded:
+                            self.assertEqual(downloaded.read(), b"committed")
+                        if action == "close":
+                            manager.close(wait=False)
+                        else:
+                            self.abort = True
+                        finish_terminal.set()
+                        self.assertTrue(operation.succeeded_event.wait(2))
+                        self.assertEqual(manager.status(key), "succeeded")
+                        self.assertEqual(operation.events, ["run", "succeeded"])
+                        self.assertFalse(operation.cancelled_event.is_set())
+                        self.assertTrue(response.closed)
+                    finally:
+                        self.abort = False
+                        finish_terminal.set()
 
     def test_abort_during_job_cancels_and_skips_stale_success_callback(self):
         manager = self.manager()

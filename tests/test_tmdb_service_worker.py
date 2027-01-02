@@ -502,24 +502,50 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(len(session.calls), 30)
         self.assertEqual(len({call["url"] for call in session.calls}), 30)
 
-    def test_metadata_failure_gets_one_deferred_retry_and_no_negative_cache(self):
-        url = "https://api.themoviedb.org/3/tv/42"
+    def _assert_failed_metadata_retry_allows_new_interactive_job(
+        self, request, url, cache
+    ):
         session = DynamicMetadataSession(failures={url: 100})
         runner, _ = self.make_runner(session)
-        row = self.caller.join(protocol.show_request(42), WAITER)
-        self.assertEqual(row["status"], "accepted")
+        first = self.caller.join(request, WAITER)
+        self.assertEqual(first["status"], "accepted")
 
         with self.assertLogs("test.service.runner.metadata", level="ERROR"):
             runner.run_once()
 
-        document = self.caller.read_wait_result(row["job_id"], WAITER)
-        self.assertEqual(document["job_id"], row["job_id"])
-        self.assertEqual(
-            TMDBServiceClient._decode_show(document["value"]), (None, False)
-        )
+        document = self.caller.read_wait_result(first["job_id"], WAITER)
+        self.assertEqual(document["job_id"], first["job_id"])
+        self.assertEqual(document["outcome"], "failed")
+        self.assertEqual(document["error"]["code"], "FAILED")
         self.assertEqual(session.attempts[url], 2)
         self.assertEqual(self.waits, [0.05])
-        self.assertFalse(os.path.exists(self.show_cache.path))
+        self.assertFalse(os.path.exists(cache.path))
+
+        second = self.caller.join(request, OTHER_WAITER)
+        self.assertEqual(second["status"], "accepted")
+        self.assertNotEqual(second["job_id"], first["job_id"])
+        self.assertEqual(session.attempts[url], 2, "no extra background attempt")
+        with self.assertLogs("test.service.runner.metadata", level="ERROR"):
+            runner.run_once()
+        self.assertEqual(session.attempts[url], 4)
+        repeated = self.caller.read_wait_result(second["job_id"], OTHER_WAITER)
+        self.assertEqual(repeated["outcome"], "failed")
+        self.assertEqual(repeated["error"]["code"], "FAILED")
+        self.assertEqual(self.waits, [0.05, 0.05])
+
+    def test_show_failure_is_failed_terminal_and_interactive_retry_makes_http(self):
+        self._assert_failed_metadata_retry_allows_new_interactive_job(
+            protocol.show_request(42),
+            "https://api.themoviedb.org/3/tv/42",
+            self.show_cache,
+        )
+
+    def test_trailer_failure_is_failed_terminal_and_interactive_retry_makes_http(self):
+        self._assert_failed_metadata_retry_allows_new_interactive_job(
+            protocol.trailer_request("movie", 42),
+            "https://api.themoviedb.org/3/movie/42/videos",
+            self.trailer_cache,
+        )
 
     def _assert_retry_binding_survives_identity_replacement(self, original, replacement):
         settings = Settings()
@@ -562,7 +588,8 @@ class RunnerTests(unittest.TestCase):
             runner.run_once()
 
         first, second = [self.result_document(row["job_id"]) for row in rows]
-        self.assertEqual(first["outcome"], "succeeded")
+        self.assertEqual(first["outcome"], "failed")
+        self.assertEqual(first["error"]["code"], "FAILED")
         self.assertEqual(second["outcome"], "succeeded")
         self.assertEqual(settings.get("tmdb_access_token"), replacement)
         self.assertEqual(

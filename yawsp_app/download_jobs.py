@@ -7,6 +7,7 @@ import os
 import threading
 
 from yawsp_app.diagnostics import sanitize_exception
+from yawsp_app.downloads import DownloadReceipt
 from yawsp_app.runtime import is_vfs_path
 
 
@@ -224,8 +225,10 @@ class DownloadJobManager:
 
     def _terminal(self, job, state, result=None, error=None):
         with self._condition:
-            if state == "succeeded" and (
-                self._closed or job.state == "cancelled" or self._abort_requested()
+            if (
+                state == "succeeded"
+                and not isinstance(result, DownloadReceipt)
+                and (self._closed or job.state == "cancelled" or self._abort_requested())
             ):
                 state = "cancelled"
             job.state = state
