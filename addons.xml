@@ -1,0 +1,34 @@
+<?xml version='1.0' encoding='utf-8'?>
+<addons><addon id="plugin.video.yawspreloaded" name="YAWsP Reloaded" version="2.5.7" provider-name="Hammanek">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0" />
+        <import addon="script.module.requests" version="2.25.0" />
+        <import addon="script.module.unidecode" version="1.1.1" />
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="main.py">
+        <provides>video</provides>
+    </extension>
+    <extension point="xbmc.python.script" library="netflix_home.py" />
+    <extension point="xbmc.service" library="service.py" />
+    <extension point="xbmc.addon.metadata">
+        <summary>Yet Another Webshare Plugin Reloaded</summary>
+        <platform>all</platform>
+        <license>AGPL 3.0</license>
+        <source>https://github.com/Hammanek/plugin.video.yawspreloaded</source>
+        <assets>
+            <icon>resources/icon.png</icon>
+        </assets>
+        <news>Nocturne 2.5.7 váže Webshare token na aktuální účet a brání přepsání souborů při stahování. Velké kolekce se zobrazí kompletně, obnovení a opakování TMDB akcí vytvoří novou operaci. Lokální SMB knihovna odstraní smazané soubory a zrušený scan nemíchá stavy. Historie hledání odolá chybě zápisu a TMDB debug logy neobsahují přihlašovací údaje. Pravé položky menu zůstávají kompaktní; vycentrovaný text a jednotné mezery se nemění. Verze 2.5.5 umožnila upgrade z obou balíčků 2.5.4 a oddělila přihlašovací údaje v SMB cestě. Cestu lze vybrat v Kodi procházení sítových umístění. Nocturne 2.5.2 obnoví knihovnu po zavření nastavení bez restartu Kodi. Knihovna nabízí Filmy / Seriály, sezóny, epizody a přímé přehrávání; chybějící obrázek nahradí textová karta. Přihlašovací údaje zůstávají v nastavení Kodi. Webshare hledání s uloženými dotazy, jednořádkové výsledky s velikostí souborů, watchlist, fronta, historie i free Webshare bez VIP zůstávají zachované.</news>
+    </extension>
+</addon><addon id="repository.yawspreloaded" name="YAWsP Reloaded repozitář" version="1.0.0" provider-name="Hammanek">
+    <extension point="xbmc.addon.repository"><dir><info compressed="false">https://hammanek.github.io/plugin.video.yawspreloaded/addons.xml</info><checksum>https://hammanek.github.io/plugin.video.yawspreloaded/addons.xml.md5</checksum><datadir zip="true">https://hammanek.github.io/plugin.video.yawspreloaded/</datadir></dir></extension>
+    <extension point="xbmc.addon.metadata">
+        <summary>Oficiální repozitář doplňku YAWsP Reloaded</summary>
+        <description>Nainstalujte repozitář jednou a Kodi potom nabídne nové stabilní verze YAWsP Reloaded jako běžné aktualizace doplňku.</description>
+        <platform>all</platform>
+        <license>AGPL-3.0</license>
+        <assets>
+            <icon>resources/icon.png</icon>
+        </assets>
+    </extension>
+</addon></addons>
