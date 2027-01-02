@@ -313,6 +313,27 @@ class PlaybackWaiterTests(unittest.TestCase):
                 self.assertEqual(result, "exit")
                 self.assertEqual(self.monitor.waits, [])
 
+    def test_starter_exception_exits_once_with_one_sanitized_diagnostic(self):
+        sensitive = "https://media.invalid/private/file.mkv?token=synthetic-secret"
+        attempts = []
+
+        def fail_start(destination):
+            attempts.append(destination)
+            raise RuntimeError("starter failed for " + destination)
+
+        with self.assertLogs("yawsp_app.nocturne_playback", level="ERROR") as captured:
+            result = wait_for_playback_return(
+                sensitive, fail_start, monitor_factory=self.factory,
+            )
+
+        self.assertEqual(result, "exit")
+        self.assertEqual(attempts, [sensitive])
+        self.assertEqual(len(captured.records), 1)
+        self.assertEqual(captured.records[0].exc_info, None)
+        self.assertNotIn(sensitive, captured.output[0])
+        self.assertNotIn("synthetic-secret", captured.output[0])
+        self.assertNotIn("Traceback", captured.output[0])
+
     def test_monitor_registration_precedes_playback_and_no_worker_or_timer_is_created(self):
         with mock.patch("yawsp_app.nocturne_playback.threading.Thread") as thread, mock.patch(
             "yawsp_app.nocturne_playback.threading.Timer",

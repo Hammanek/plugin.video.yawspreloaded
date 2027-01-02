@@ -788,6 +788,22 @@ class RealStoreTests(unittest.TestCase):
         self.assertEqual(len(self.manifest()["jobs"]), 1)
         self.assertEqual(self.manifest()["jobs"][0]["job_id"], job_id)
 
+    def test_client_close_detaches_queued_reads_once_and_cancels_before_claim(self):
+        client = self.make_client()
+        first = client.begin_read(protocol.catalog_request("popular_movies", "cs-CZ"))
+        second = client.begin_read(protocol.catalog_request("top_rated_movies", "cs-CZ"))
+
+        client.close(wait=True)
+        client.close(wait=False)
+
+        jobs = {job["job_id"]: job for job in self.manifest()["jobs"]}
+        self.assertEqual(jobs[first.job_id]["state"], "aborted")
+        self.assertEqual(jobs[second.job_id]["state"], "aborted")
+        self.assertEqual(jobs[first.job_id]["attempts"], 0)
+        self.assertEqual(jobs[second.job_id]["attempts"], 0)
+        self.assertFalse(client.acknowledge_terminal(first))
+        self.assertIsNone(self.service.claim_next(EPOCH, CLAIM))
+
     def test_close_during_blocked_terminal_read_maps_detach_race_to_abort(self):
         caller = ServiceStateStore(self.root)
         waiting_for_result = threading.Event()
@@ -1023,7 +1039,7 @@ class RealStoreTests(unittest.TestCase):
         self.assertEqual(remaining_results, [{"handled": True}])
         self.assertNotIn(foreign_waiter, self.manifest()["jobs"][0]["waiters"])
 
-    def test_committed_join_system_exit_reconciles_waiter_and_preserves_result(self):
+    def test_committed_join_system_exit_reconciles_waiter_and_cancels_unclaimed_job(self):
         caller = ServiceStateStore(self.root)
         original_join = caller.join
         joins = []
@@ -1048,9 +1064,9 @@ class RealStoreTests(unittest.TestCase):
         self.assertEqual(current["jobs"][0]["waiters"], [])
         self.assertEqual(client._waiters, {})
 
-        job_id = self.complete_value({"handled": True})
-        self.assertEqual(job_id, joins[0][0])
-        self.assertEqual(self.manifest()["jobs"][0]["state"], "succeeded")
+        self.assertIsNone(self.service.claim_next(EPOCH, CLAIM))
+        self.assertEqual(self.manifest()["jobs"][0]["state"], "aborted")
+        self.assertEqual(self.manifest()["jobs"][0]["attempts"], 0)
 
     def test_committed_join_malformed_row_reconciles_waiter_without_another_job(self):
         caller = ServiceStateStore(self.root)
@@ -1072,7 +1088,9 @@ class RealStoreTests(unittest.TestCase):
         self.assertEqual(len(current["jobs"]), 1)
         self.assertEqual(current["jobs"][0]["waiters"], [])
         self.assertEqual(client._waiters, {})
-        self.assertEqual(self.complete_value({"handled": True}), current["jobs"][0]["job_id"])
+        self.assertIsNone(self.service.claim_next(EPOCH, CLAIM))
+        self.assertEqual(current["jobs"][0]["state"], "aborted")
+        self.assertEqual(current["jobs"][0]["attempts"], 0)
 
     def test_join_system_exit_survives_reconcile_failure_until_close_retries(self):
         caller = ServiceStateStore(self.root)

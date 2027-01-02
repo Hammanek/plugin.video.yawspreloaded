@@ -1,8 +1,12 @@
 """Deterministic, event-driven Nocturne playback return coordination."""
 
 from dataclasses import dataclass
+import logging
 import threading
 import time
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -120,4 +124,5 @@ def wait_for_playback_return(
                 return "exit"
         return state.outcome
     except Exception:
+        _LOGGER.error("Nocturne playback coordination failed; exiting without restore")
         return "exit"

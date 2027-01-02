@@ -2261,6 +2261,7 @@ def create_window(
             presentation = self._presentation_history.pop() if self._presentation_history else self._capture_presentation()
             self.detail_card = presentation["detail_card"] if destination == "detail" else None
             self.detail_origin = presentation["detail_origin"]
+            self._detail_source_key = presentation["detail_source_key"]
             self._season_show_card = presentation["season_show_card"] if destination in ("detail", "seasons", "episodes") else None
             self._rail_positions = presentation["rail_positions"]
             self._grid_offset = presentation.get("grid_offset", self._grid_offset)
@@ -2463,8 +2464,8 @@ def create_window(
             self._invalidate_nocturne_reads()
             if origin in ("queue", "history"):
                 self._show_collection(origin, original_focus=invoked_control)
-            elif origin == "files":
-                self._show_webshare_results(offset=self.search_offset, original_focus=invoked_control)
+            elif origin == "files" and self.screen == "detail":
+                self._restore_back(self.controller.back())
             self._update_hero()
             if invoked_control in self._visible_actions:
                 self.setFocusId(invoked_control)

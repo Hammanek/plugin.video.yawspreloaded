@@ -1247,6 +1247,114 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(service.lease.acquire())
         # The original ready state remains readable; publication is epoch-fenced.
 
+    def test_last_waiter_aborts_only_unclaimed_interactive_work_before_worker_http(self):
+        service = self.store()
+        forbidden = mock.Mock(side_effect=AssertionError("HTTP engine must not be constructed"))
+        runner = ServiceRunner(
+            service, forbidden, forbidden, forbidden,
+            lambda: False, lambda _seconds: False, mock.Mock(),
+        )
+        self.addCleanup(runner.close)
+        self.assertFalse(runner.run_once())
+        caller = self.store()
+        first = caller.join(protocol.catalog_request("popular_movies", "en-US"), waiter(1))
+        second = caller.join(protocol.catalog_request("top_rated_movies", "en-US"), waiter(2))
+        prefetch = self.submit_one(caller, request(99))
+
+        caller.acknowledge(first["job_id"], waiter(1))
+        caller.acknowledge(first["job_id"], waiter(1))
+        caller.acknowledge(second["job_id"], waiter(2))
+
+        jobs = {job["job_id"]: job for job in self.manifest()["jobs"]}
+        self.assertEqual(jobs[first["job_id"]]["state"], "aborted")
+        self.assertEqual(jobs[second["job_id"]]["state"], "aborted")
+        self.assertEqual(jobs[prefetch["job_id"]]["state"], "queued")
+        for row in (first, second):
+            job = jobs[row["job_id"]]
+            self.assertEqual(job["waiters"], [])
+            self.assertIsNone(job["claim_token"])
+            self.assertEqual(job["attempts"], 0)
+            self.assertTrue(caller.result_candidate(row["job_id"]))
+        claim = service.claim_next(runner._epoch, CLAIM_TOKEN)
+        self.assertEqual(claim["job_id"], prefetch["job_id"])
+        service.complete(claim, result(claim["job_id"]))
+        self.assertFalse(runner.run_once())
+        forbidden.assert_not_called()
+
+    def test_acknowledge_preserves_claimed_shared_terminal_and_prefetch_work(self):
+        service = self.start()
+        caller = self.store()
+        shared = caller.join(protocol.catalog_request("popular_movies", "en-US"), waiter(1))
+        other = caller.join(shared["request"], waiter(2))
+        self.assertEqual(other["job_id"], shared["job_id"])
+        active = service.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+        self.assertEqual(active["job_id"], shared["job_id"])
+        prefetch = self.submit_one(caller, request(50))
+
+        caller.acknowledge(shared["job_id"], waiter(1))
+        current = next(job for job in self.manifest()["jobs"] if job["job_id"] == shared["job_id"])
+        self.assertEqual(current["state"], "active")
+        self.assertEqual(current["waiters"], [waiter(2)])
+        expected = result(shared["job_id"])
+        service.complete(active, expected)
+        self.assertEqual(caller.read_wait_result(shared["job_id"], waiter(2)), expected)
+        caller.acknowledge(shared["job_id"], waiter(2))
+        caller.acknowledge(shared["job_id"], waiter(2))
+
+        current = {job["job_id"]: job for job in self.manifest()["jobs"]}
+        self.assertEqual(current[shared["job_id"]]["state"], "succeeded")
+        self.assertEqual(current[prefetch["job_id"]]["state"], "queued")
+
+    def test_claim_and_last_ack_are_atomic_in_both_orders(self):
+        for winner in ("ack", "claim"):
+            with self.subTest(winner=winner):
+                root = os.path.join(self.root, "claim-ack-" + winner)
+                service = self.start(self.store(root))
+                caller = self.store(root)
+                row = caller.join(protocol.catalog_request("popular_movies", "en-US"), waiter(1))
+                entered = threading.Event()
+                release = threading.Event()
+                started = threading.Event()
+
+                def commit_hook(_document):
+                    entered.set()
+                    self.assertTrue(release.wait(5))
+
+                if winner == "ack":
+                    caller._commit_hook = commit_hook
+                    first_call = lambda: caller.acknowledge(row["job_id"], waiter(1))
+                    second_call = lambda: service.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+                else:
+                    service._commit_hook = commit_hook
+                    first_call = lambda: service.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+                    second_call = lambda: caller.acknowledge(row["job_id"], waiter(1))
+                outcomes = {}
+
+                def invoke(name, callback, signal=False):
+                    if signal:
+                        started.set()
+                    outcomes[name] = callback()
+
+                first = threading.Thread(target=invoke, args=("first", first_call))
+                first.start()
+                self.assertTrue(entered.wait(5))
+                second = threading.Thread(target=invoke, args=("second", second_call, True))
+                second.start()
+                self.assertTrue(started.wait(5))
+                release.set()
+                first.join(5)
+                second.join(5)
+                self.assertFalse(first.is_alive())
+                self.assertFalse(second.is_alive())
+                job = next(job for job in self.manifest(root)["jobs"] if job["job_id"] == row["job_id"])
+                if winner == "ack":
+                    self.assertIsNone(outcomes["second"])
+                    self.assertEqual(job["state"], "aborted")
+                else:
+                    self.assertEqual(outcomes["first"]["job_id"], row["job_id"])
+                    self.assertEqual(job["state"], "active")
+                    self.assertEqual(job["claim_token"], CLAIM_TOKEN)
+
     def test_scheduling_uses_interactive_priority_then_metadata_round_robin_and_fifo(self):
         service = self.start()
         caller = self.store()

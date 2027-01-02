@@ -1488,15 +1488,26 @@ class ServiceStateStore:
 
         return self._read_transaction(read)
 
+    def _detach_waiter(self, document, job, waiter_id):
+        if job is None or waiter_id not in job["waiters"]:
+            return
+        job["waiters"].remove(waiter_id)
+        if (
+            not job["waiters"]
+            and job["interactive"]
+            and job["state"] in ("queued", "backlog")
+        ):
+            aborted = protocol.make_result(job["job_id"], "aborted", "ABORTED")
+            self._terminalize(document, job, aborted, promote=True)
+        self._collect(document)
+
     def acknowledge(self, job_id, waiter_id):
         _job_id(job_id)
         _job_id(waiter_id)
 
         def mutate(document):
             job = self._find_job(document, job_id)
-            if job is not None and waiter_id in job["waiters"]:
-                job["waiters"].remove(waiter_id)
-            self._collect(document)
+            self._detach_waiter(document, job, waiter_id)
             return None
 
         return self._transaction(mutate)
@@ -1515,8 +1526,7 @@ class ServiceStateStore:
             if len(matches) != 1:
                 raise protocol.ProtocolError("waiter registration is ambiguous")
             job = matches[0]
-            job["waiters"].remove(waiter_id)
-            self._collect(document)
+            self._detach_waiter(document, job, waiter_id)
             return job["job_id"]
 
         return self._transaction(mutate)

@@ -275,7 +275,7 @@ class RealStoreLifecycleTests(unittest.TestCase):
         self.assertEqual(attempts, [(pending.job_id, pending.waiter_id)])
         self.assertEqual(self.manifest()["jobs"][0]["waiters"], [])
 
-    def test_ack_during_candidate_poll_cannot_read_or_consume_reused_registration(self):
+    def test_ack_during_candidate_poll_cannot_read_or_consume_fresh_registration(self):
         client = self.make_client()
         request = protocol.catalog_request("popular_movies", "cs-CZ")
         old_pending = client.begin_read(request, None)
@@ -319,7 +319,7 @@ class RealStoreLifecycleTests(unittest.TestCase):
             self.assertTrue(client.acknowledge_terminal(old_pending))
             client._id_factory = lambda _size: old_pending.waiter_id
             new_pending = client.begin_read(request, None)
-            self.assertEqual(new_pending.job_id, old_pending.job_id)
+            self.assertNotEqual(new_pending.job_id, old_pending.job_id)
             self.assertEqual(new_pending.waiter_id, old_pending.waiter_id)
             self.assertIsNot(new_pending, old_pending)
             value = {"rows": [{"title": "new-registration"}]}

@@ -1896,8 +1896,10 @@ class NetflixWebshareTests(NativeWindowTests):
 
     def test_focus_restores_to_nearest_card_after_mutation(self):
         self.open_file()
+        searches_before = len(self.providers.searches)
         self.window.onClick(1008)
         self.assertEqual(self.window.screen, "files")
+        self.assertEqual(len(self.providers.searches), searches_before)
         self.assertFalse(self.window.closed)
         self.assertIsNotNone(self.window.controller.hero)
 

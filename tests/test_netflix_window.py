@@ -1303,6 +1303,47 @@ class NativeWindowTests(unittest.TestCase):
 
         self.assertIn(1, self.providers.watched)
 
+    def test_files_queue_mutations_reuse_local_page_and_only_update_membership_cta(self):
+        window = self.window
+        window.initialized = True
+        window.screen = "files"
+        window.search_query = "Local files"
+        window.search_offset = 500
+        window.search_category = "video"
+        window.search_sort = "largest"
+        window.previous_offset = 0
+        window.next_offset = 1000
+        card = media_card("local-file", "Local file", "file", "plugin://local-file")
+        window._reset_rails([Rail("files", "Local files", (card,), status="content")])
+        original_rails = window.controller.rails
+        window._queue_membership = set()
+        mutations = []
+        self.providers.resolve_webshare_action = lambda operation, media_id, original_title=None: (
+            mutations.append((operation, media_id, original_title)) or ("success", None)
+        )
+        calls_before = list(self.providers.calls)
+        self.providers.runtime.notify = mock.Mock()
+
+        for operation, queued in (("queue", True), ("dequeue", False)):
+            with self.subTest(operation=operation):
+                window.onClick(1008)
+                self.assertEqual(self.providers.calls, calls_before)
+                self.assertIs(window.controller.rails, original_rails)
+                self.assertEqual(window.search_query, "Local files")
+                self.assertEqual(window.search_offset, 500)
+                self.assertEqual(window.search_category, "video")
+                self.assertEqual(window.search_sort, "largest")
+                self.assertEqual(window.previous_offset, 0)
+                self.assertEqual(window.next_offset, 1000)
+                self.assertEqual((str(card.media_id) in window._queue_membership), queued)
+                self.assertEqual(
+                    window.getControl(1008).label,
+                    "Odebrat z fronty" if queued else "Přidat do fronty",
+                )
+                self.assertEqual(window.getFocusId(), 1008)
+        self.assertEqual([item[0] for item in mutations], ["queue", "dequeue"])
+        self.assertEqual(self.providers.runtime.notify.call_count, 2)
+
     def test_tv_primary_label_describes_opening_seasons(self):
         self.window.doModal()
         self.window.onClick(2003)
@@ -1482,6 +1523,45 @@ class NativeWindowTests(unittest.TestCase):
         self.window.onAction(mock.Mock(getId=lambda: 92))
         self.assertEqual(self.window.screen, "shows")
         self.assertIsNone(self.window.detail_card)
+
+    def test_back_restores_saved_source_key_through_watchlist_show_chain(self):
+        for navigation, origin, section in ((2003, "shows", 0), (2004, "watchlist", 1)):
+            with self.subTest(origin=origin):
+                window = create_window(Addon(), providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                window.doModal()
+                window.onClick(navigation)
+                show = window.controller.rails[section].cards[0]
+                window._open_detail(show)
+                window.onClick(1005)
+                window.onClick(5001)
+                self.assertEqual(window.screen, "episodes")
+                window.onAction(mock.Mock(getId=lambda: 92))
+                self.assertEqual(window.screen, "seasons")
+                window.onAction(mock.Mock(getId=lambda: 92))
+                self.assertEqual(window.screen, "detail")
+                self.assertEqual(window.detail_origin, origin)
+                self.assertIsNone(window._detail_source_key)
+
+                window._detail_source_key = "stale-unrelated-source"
+                window.onAction(mock.Mock(getId=lambda: 92))
+                self.assertEqual(window.screen, origin)
+                self.assertIsNone(window._detail_source_key)
+                self.assertEqual(window._active_navigation(), navigation)
+
+    def test_back_from_movie_restores_absent_saved_source_without_inference(self):
+        self.window.doModal()
+        self.window.onClick(2002)
+        self.window._open_detail(self.window.controller.rails[0].cards[0])
+        self.assertEqual(self.window.screen, "detail")
+        self.assertEqual(self.window.detail_origin, "movies")
+        self.assertIsNone(self.window._detail_source_key)
+
+        self.window._detail_source_key = "watchlist_shows"
+        self.window.onAction(mock.Mock(getId=lambda: 92))
+        self.assertEqual(self.window.screen, "movies")
+        self.assertIsNone(self.window._detail_source_key)
+        self.assertEqual(self.window._active_navigation(), 2002)
 
     def test_terminal_rail_keeps_unique_navigation_slots_and_actionable_cards(self):
         self.window.doModal()
