@@ -2,7 +2,7 @@
 
 ## Current status — PENDING controller
 
-The 2.5.8 documentation is prepared, but this report is not a live-GUI, CI, release, or publication approval. GUI verification and the final whole-task review remain **PENDING controller**. CI, tagging, release creation, publication, public-delivery checks, and shared-checkout installation ZIP delivery also remain **PENDING controller**. Documentation test evidence below reflects only commands actually run; it does not satisfy the live or final-review gates.
+The 2.5.8 documentation is prepared and the bounded native Kodi GUI checks below passed. The final whole-task review remains **PENDING controller**. CI, tagging, release creation, publication, public-delivery checks, and shared-checkout installation ZIP delivery also remain **PENDING controller**. Documentation and live evidence below reflects only commands actually run; it does not by itself satisfy the final-review or publication gates.
 
 ## Reviewed implementation and offline evidence
 
@@ -13,25 +13,27 @@ The 2.5.8 documentation is prepared, but this report is not a live-GUI, CI, rele
 - Exact synthetic local fixture: `smb://server/share`. Missing, blank, ASCII-whitespace, and Unicode-whitespace variants exercised visibility without reading a real server. Tests also covered saving a nonblank path, clearing while local content was open, Home/focus behavior, nonlocal screen preservation, and hidden-control routing.
 - Visibility depends only on whether the configured path is nonblank after whitespace stripping; it performs **no SMB/network validation**. The synthetic fixture and offline tests do not establish server availability, credentials, catalog loading, or actual SMB playback. No new SMB playback claim is made here.
 
-## Private backup state — incomplete, controller action required
+## Private backup and candidate — verified
 
 Private backup location: `%LOCALAPPDATA%\Temp\opencode\kodi-local-visibility-live-backup-2027-01-02`.
 
-All nonvolatile runtime and settings content is currently reported fully copied. Copying the live `tmdb_service_state/lease.lock` is blocked, and the remaining source lock was left in place. Therefore this is **not yet a verified complete live backup**. The controller must resolve and verify the outstanding live-file backup before candidate synchronization or live changes.
+- The active `tmdb_service_state/lease.lock` initially failed copying and even shared-read with an `IOException`; all 51 other addon-data files matched. The cause was isolated to this runtime lock, not a claimed complete backup.
+- Before candidate synchronization, native Kodi `Quit()` completed and the process was confirmed stopped. The repeated copy then verified **52/52 addon-data files byte-for-byte**, including the formerly locked file. The 70-file installed runtime was also preserved.
+- Build `3fd1dced8f901a9de826200b3e3be3fc8beea1de` used the exact `verify_release` archive result for 2.5.8. Candidate installation compared **70/70 runtime members byte-for-byte, zero mismatches**. The installed manifest reports 2.5.8.
+- The earlier protected backup was not modified. No private settings values or raw log excerpts are included here.
 
-An earlier complete protected backup exists and must remain untouched. This documentation task did not open, read, edit, move, or delete it. No settings values, hashes, or raw log snippets are included in this report.
+## Live GUI and sanitized evidence — PASS within stated scope
 
-## Live GUI and sanitized evidence — PENDING controller
+The prescribed Windows Microsoft Store Kodi 21.2 EventServer/`PrintWindow` harness ran the native Nocturne window as one continuous process. No restart occurred between Settings-close transitions.
 
-No live Kodi was accessed by this documentation task. The controller must use the prescribed Kodi 21.2 live harness only after resolving the backup state, then record sanitized evidence for:
+1. An initially blank path showed Home without **Lokální knihovna**; all other visible navigation remained. Screenshot `01_blank_home.png` was inspected locally.
+2. From **Hledat** (2005), Right focused **Chci si stáhnout** (2006), visibly skipping the hidden Local-library target. Screenshot `02_search_right_to_queue.png` confirms the focus pill on 2006.
+3. A synthetic nonblank SMB-shaped test value was saved through Kodi's in-process `Addon.setSetting`; this is not test of SMB connectivity. The ordinary external `Addon.OpenSettings` builtin did not refresh Nocturne and was not accepted as a success. Using Nocturne's own **Nastavení** button and closing that dialog showed **Lokální knihovna** immediately, without restart (`04_saved_path_native_settings.png`).
+4. The original path was restored internally from the private backup, without printing its value. Native Local-library activation opened real cached local content (`05_original_path_local_screen.png`); no playback action was requested.
+5. An empty-string API write did not persist in this particular live profile and was not counted as a clearing success. A deliberately saved whitespace-only value was confirmed both through a fresh in-process Kodi read (stripped empty) and persisted storage. Closing Nocturne's own Settings then redirected to **Domů**, removed Local-library navigation and left visibly valid native focus on Nastavení (`08_whitespace_local_home.png`). Offline tests separately cover literally empty paths including that same return branch.
+6. Restoring the original nonblank path and closing Settings re-exposed the menu (`07_restored_original_menu.png`). Subsequent comparison confirmed **all saved setting values match the pre-test backup and `settings.xml` bytes are identical**. The final live Kodi remains on the candidate 2.5.8 with the original configuration.
 
-- blank or whitespace-only path hiding Local library;
-- saving a nonblank path showing it without restarting Kodi;
-- clearing the path from local content returning to Home with ordinary valid focus, also without restart;
-- navigation from control 2005 to 2006 while control 2009 is hidden;
-- preservation of nonlocal screens and restoration of the user's configuration after testing.
-
-These GUI observations, including any focus or playback result, are currently **NOT RUN**. In particular, no-network visibility checks must not be presented as actual SMB connectivity or playback verification.
+Screenshots are temporary private test artifacts, not repository deliverables. The current Kodi log yielded **0 error signatures** from the harness parser. These observations establish native visibility and focus transitions only. They do not establish a manually navigated SMB browse-dialog edit, new SMB connectivity, or SMB playback verification. No Webshare/TMDB account mutations or download operations were performed.
 
 ## Documentation-change verification
 
