@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="repository.yawspreloaded" name="YAWsP Reloaded repozitář" version="1.0.0" provider-name="Hammanek">
+    <extension point="xbmc.addon.repository"/>
+    <extension point="xbmc.addon.metadata">
+        <summary>Oficiální repozitář doplňku YAWsP Reloaded</summary>
+        <description>Nainstalujte repozitář jednou a Kodi potom nabídne nové stabilní verze YAWsP Reloaded jako běžné aktualizace doplňku.</description>
+        <platform>all</platform>
+        <license>AGPL-3.0</license>
+        <assets>
+            <icon>resources/icon.png</icon>
+        </assets>
+    </extension>
+</addon>
