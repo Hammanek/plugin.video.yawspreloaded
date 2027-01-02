@@ -522,10 +522,11 @@ def create_window(
                     if intent.kind == "webshare_history_mutate":
                         operation, value = source
                         if operation == "remember":
-                            self.providers.remember_query(value)
+                            persisted = self.providers.remember_query(value)
                         else:
-                            self.providers.remove_query(value)
-                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))
+                            persisted = self.providers.remove_query(value)
+                        status = "success" if persisted else "service_error"
+                        return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, status), tuple(handles))
                     if intent.kind == "tmdb_action_watched":
                         self.providers.mark_watched(source[0], source[1])
                         return Outcome(intent, ActionReceipt(intent.sequence, intent.kind, "success"), tuple(handles))

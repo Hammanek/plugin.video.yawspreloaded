@@ -89,10 +89,12 @@ class WebshareProviders(Providers):
     def remember_query(self, query):
         if query not in self.queries:
             self.queries.insert(0, query)
+        return True
 
     def remove_query(self, query):
         self.removed_queries.append(query)
         self.queries.remove(query)
+        return True
 
     def webshare_search(self, what, offset=0, category=None, sort=None):
         self.searches.append((what, offset, category, sort))

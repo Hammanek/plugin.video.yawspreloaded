@@ -4274,8 +4274,8 @@ class DelayedReadWindowTests(unittest.TestCase):
                 json.dump(["Remove", "Keep"], output)
             store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
             self.providers.search_history = store
-            self.providers.remember_query = store.remember
-            self.providers.remove_query = store.remove
+            self.providers.remember_query = lambda value: NetflixProviders.remember_query(self.providers, value)
+            self.providers.remove_query = lambda value: NetflixProviders.remove_query(self.providers, value)
             self.providers.runtime.localized.side_effect = lambda string_id: {
                 30201: "Hledat", 30205: "Nový dotaz", 30208: "Nejnovější", 30209: "Největší",
             }.get(string_id, str(string_id))
@@ -4304,6 +4304,8 @@ class DelayedReadWindowTests(unittest.TestCase):
                 if card.media == "query"
             ])
             reloads.clear()
+            history_outcomes = []
+            window._nocturne_outcome_handler = history_outcomes.append
             removed_card = next(
                 card for card in window.controller.rails[0].cards
                 if card.media == "query" and card.original_title == "Remove"
@@ -4356,6 +4358,11 @@ class DelayedReadWindowTests(unittest.TestCase):
                 card.original_title for card in window.controller.rails[0].cards
                 if card.media == "query"
             ])
+            self.assertEqual(["success"], [
+                outcome.payload_or_symbolic_failure.status
+                for outcome in history_outcomes
+                if outcome.intent.kind == "webshare_history_mutate"
+            ])
             window.detail_card = next(
                 card for card in window.controller.rails[0].cards
                 if card.media == "query" and card.original_title == "Keep"
@@ -4381,6 +4388,62 @@ class DelayedReadWindowTests(unittest.TestCase):
             ))
             self.assertEqual("home", window.screen)
             self.assertEqual(2, len(reloads))
+
+    def test_history_write_failures_preserve_disk_and_do_not_report_success_or_refresh(self):
+        window = self.make_window()
+        window.initialized = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "w", encoding="utf-8") as output:
+                json.dump(["Remove", "Keep"], output)
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.providers.search_history = store
+            self.providers.remember_query = lambda value: NetflixProviders.remember_query(self.providers, value)
+            self.providers.remove_query = lambda value: NetflixProviders.remove_query(self.providers, value)
+            self.providers.runtime.localized.side_effect = lambda string_id: {
+                30201: "Hledat", 30205: "Nový dotaz", 30208: "Nejnovější", 30209: "Největší",
+            }.get(string_id, str(string_id))
+            self.providers.search_menu = lambda: NetflixProviders.search_menu(self.providers)
+            self.providers.release.set()
+            reloads = []
+            show_utility = window._show_utility
+
+            def observe_reload(name, origin="navigation"):
+                if name == "search":
+                    reloads.append(store.load())
+                return show_utility(name, origin=origin)
+
+            window._show_utility = observe_reload
+            window._show_utility("search")
+            self.drain()
+            reloads.clear()
+            with open(path, "rb") as source:
+                original = source.read()
+            outcomes = []
+            window._nocturne_outcome_handler = outcomes.append
+            window.detail_card = next(
+                card for card in window.controller.rails[0].cards
+                if card.media == "query" and card.original_title == "Remove"
+            )
+            store._save = mock.Mock(return_value=False)
+
+            window.onClick(1006)
+            self.drain()
+            window._mutate_search_history("remember", "Added")
+            self.drain()
+
+            statuses = [
+                outcome.payload_or_symbolic_failure.status
+                for outcome in outcomes
+                if outcome.intent.kind == "webshare_history_mutate"
+            ]
+            self.assertEqual((["service_error", "service_error"], []), (statuses, reloads))
+            self.assertEqual("search", window.screen)
+            self.assertEqual("content", window.controller.rails[0].status)
+            self.assertEqual(["Remove", "Keep"], store.load())
+            with open(path, "rb") as source:
+                self.assertEqual(original, source.read())
+            self.assertEqual(2, store._save.call_count)
 
     def test_query_remove_admission_failure_keeps_visible_menu_and_notifies(self):
         window = self.make_window()
@@ -4442,6 +4505,7 @@ class DelayedReadWindowTests(unittest.TestCase):
         def remove_query(value):
             removed.append((value, threading.current_thread()))
             self.assertIsNot(threading.current_thread(), threading.main_thread())
+            return True
 
         self.providers.search_menu = search_menu
         self.providers.remove_query = remove_query

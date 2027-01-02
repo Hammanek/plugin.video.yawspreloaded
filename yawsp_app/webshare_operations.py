@@ -164,28 +164,31 @@ class SearchHistoryStore:
 
     def remember(self, value):
         if not value:
-            return
+            return True
         try:
             with self._mutation_lock():
                 values = self._load_values()
                 if value in values:
                     values.remove(value)
                 values.insert(0, value)
-                self._save(values[:int(self.size() or 20)])
+                return self._save(values[:int(self.size() or 20)])
         except (OSError, UnicodeError, ValueError):
             self.logger.exception("Cannot update Webshare search history")
+            return False
 
     def remove(self, value):
         if not value:
-            return
+            return True
         try:
             with self._mutation_lock():
                 values = self._load_values()
                 if value in values:
                     values.remove(value)
-                    self._save(values)
+                    return self._save(values)
+                return True
         except (OSError, UnicodeError, ValueError):
             self.logger.exception("Cannot update Webshare search history")
+            return False
 
 
 class WebshareOperations:

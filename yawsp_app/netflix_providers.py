@@ -738,11 +738,13 @@ class NetflixProviders:
 
     def remember_query(self, query):
         if self.search_history is not None:
-            self.search_history.remember(query)
+            return self.search_history.remember(query)
+        return True
 
     def remove_query(self, query):
         if self.search_history is not None:
-            self.search_history.remove(query)
+            return self.search_history.remove(query)
+        return True
 
     def _file_card(self, entry):
         action = self._url(action="play", ident=entry.ident, name=entry.name)

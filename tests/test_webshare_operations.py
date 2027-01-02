@@ -264,6 +264,32 @@ else:
                 self.assertFalse(store._save(["Changed"]))
             self.assertEqual(store.load(), ["Movie", "Next"])
 
+    def test_failed_remember_and_remove_return_false_and_persist_original_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.assertTrue(store._save(["Remove", "Keep"]))
+            with open(path, "rb") as source:
+                original = source.read()
+            with mock.patch.object(store, "_save", return_value=False) as save:
+                results = (store.remember("Added"), store.remove("Remove"))
+            self.assertEqual((False, False), results)
+            self.assertEqual(2, save.call_count)
+            with open(path, "rb") as source:
+                self.assertEqual(original, source.read())
+            self.assertEqual(["Remove", "Keep"], store.load())
+
+    def test_successful_and_already_absent_mutations_return_true_without_extra_save(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            results = (store.remember("A"), store.remove("A"))
+            with mock.patch.object(store, "_save", wraps=store._save) as save:
+                absent = store.remove("A")
+            self.assertEqual((True, True, True), results + (absent,))
+            save.assert_not_called()
+            self.assertEqual([], store.load())
+
     def test_history_size_unicode_and_remove(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SearchHistoryStore(os.path.join(directory, "search_history"), lambda: 2, logging.getLogger("test"))
