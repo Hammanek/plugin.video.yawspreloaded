@@ -862,6 +862,26 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
                 self.assertTrue(redirect.closed)
                 self.assertEqual(producer.close_calls, 1)
 
+    def test_malformed_redirect_host_closes_response_and_producer_session(self):
+        from tests.support.http_stubs import FakeResponse
+
+        self.prepare(cache=FakeBufferCache())
+        redirect = FakeResponse(
+            status_code=302,
+            headers={"Location": "https://[invalid"},
+            url="https://cdn.invalid/start",
+        )
+        RecordingProducerSession.next_responses = [redirect]
+
+        with self.assertRaises(ValueError):
+            self.provider._free_playback_response(
+                "https://cdn.invalid/start", "synthetic-token"
+            )
+
+        producer = RecordingProducerSession.instances[0]
+        self.assertTrue(redirect.closed)
+        self.assertEqual(producer.close_calls, 1)
+
     def test_free_response_redirects_are_bounded_and_closed(self):
         import requests
         from tests.support.http_stubs import FakeResponse

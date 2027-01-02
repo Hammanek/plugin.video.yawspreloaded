@@ -1,6 +1,8 @@
+import gc
 import hashlib
 import threading
 import unittest
+import weakref
 from unittest import mock
 from xml.etree import ElementTree as ET
 
@@ -115,30 +117,34 @@ class TransportTests(unittest.TestCase):
 
 
 class AuthenticationTests(unittest.TestCase):
-    def test_shared_revalidation_lock_serializes_concurrent_authentication(self):
-        responses = [
-            xml_response("<response><status>OK</status><vip>0</vip></response>"),
-            xml_response("<response><status>OK</status><vip>0</vip></response>"),
-        ]
-        client, session, _ = client_for(responses, token="existing-token")
-        original_post = session.post
+    def test_clients_with_shared_settings_share_and_release_auth_lock(self):
+        settings = MemorySettings(token="existing-token")
+        settings_reference = weakref.ref(settings)
+        session_a = FakeSession(
+            [xml_response("<response><status>OK</status><vip>0</vip></response>")]
+        )
+        session_b = FakeSession(
+            [xml_response("<response><status>OK</status><vip>0</vip></response>")]
+        )
+        client_a = WebshareClient(session_a, settings)
+        client_b = WebshareClient(session_b, settings)
+        original_post = session_a.post
         first_entered = threading.Event()
         release_first = threading.Event()
 
         def blocking_post(*args, **kwargs):
             response = original_post(*args, **kwargs)
-            if response is responses[0]:
-                first_entered.set()
-                if not release_first.wait(2):
-                    raise AssertionError("timed out waiting to release first validation")
+            first_entered.set()
+            if not release_first.wait(2):
+                raise AssertionError("timed out waiting to release first validation")
             return response
 
-        session.post = blocking_post
+        session_a.post = blocking_post
         results = []
         errors = []
         second_done = threading.Event()
 
-        def authenticate(capture_completion=False):
+        def authenticate(client, capture_completion=False):
             try:
                 results.append(client.revalidate())
             except Exception as error:
@@ -147,17 +153,19 @@ class AuthenticationTests(unittest.TestCase):
                 if capture_completion:
                     second_done.set()
 
-        first = threading.Thread(target=authenticate)
-        second = threading.Thread(target=authenticate, kwargs={"capture_completion": True})
+        first = threading.Thread(target=authenticate, args=(client_a,))
+        second = threading.Thread(
+            target=authenticate, args=(client_b,), kwargs={"capture_completion": True}
+        )
         first.start()
         self.assertTrue(first_entered.wait(1))
         second.start()
         try:
             self.assertFalse(
                 second_done.wait(0.1),
-                "second authentication entered while shared validation was locked",
+                "independent client entered while shared settings were locked",
             )
-            self.assertEqual(len(session.calls), 1)
+            self.assertEqual(session_b.calls, [])
         finally:
             release_first.set()
             first.join(2)
@@ -167,6 +175,51 @@ class AuthenticationTests(unittest.TestCase):
         self.assertFalse(second.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(results, ["existing-token", "existing-token"])
+
+        del client_a, client_b, settings
+        gc.collect()
+        self.assertIsNone(settings_reference())
+
+    def test_nonweakrefable_settings_fail_closed_to_one_shared_auth_lock(self):
+        class SlottedSettings:
+            __slots__ = ()
+
+        first = WebshareClient(FakeSession(), SlottedSettings())
+        settings = first.settings
+        second = WebshareClient(FakeSession(), settings)
+
+        self.assertIs(first._auth_lock, second._auth_lock)
+
+    def test_late_successful_login_preserves_and_revalidates_replacement(self):
+        client, session, settings = client_for(
+            [
+                xml_response("<response><status>ERROR</status></response>"),
+                xml_response("<response><status>OK</status><salt>salt1234</salt></response>"),
+                xml_response("<response><status>OK</status><token>stale-login-token</token></response>"),
+                xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            ],
+            token="expired-token",
+        )
+        original_post = session.post
+
+        def replacing_post(*args, **kwargs):
+            response = original_post(*args, **kwargs)
+            if args[0].endswith("/login/"):
+                settings.set("token", "replacement-token")
+            return response
+
+        session.post = replacing_post
+
+        self.assertEqual(client.revalidate(), "replacement-token")
+
+        self.assertEqual(settings.get("token"), "replacement-token")
+        self.assertEqual(
+            [call["url"].rsplit("/", 2)[-2] for call in session.calls],
+            ["user_data", "salt", "login", "user_data"],
+        )
+        self.assertEqual(
+            session.calls[-1]["kwargs"]["data"], {"wst": "replacement-token"}
+        )
 
     def test_late_rejection_revalidates_and_preserves_replacement_token(self):
         responses = [

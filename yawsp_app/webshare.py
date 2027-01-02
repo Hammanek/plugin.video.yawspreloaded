@@ -6,6 +6,7 @@ import logging
 import threading
 from typing import Tuple
 import uuid
+import weakref
 from xml.etree import ElementTree as ET
 
 import requests
@@ -44,13 +45,31 @@ def _is_ok(xml):
     return _required_text(xml, "status") == "OK"
 
 
+_SETTINGS_AUTH_LOCKS = weakref.WeakKeyDictionary()
+_SETTINGS_AUTH_LOCKS_GUARD = threading.Lock()
+_UNSUPPORTED_SETTINGS_AUTH_LOCK = threading.RLock()
+
+
+def _settings_auth_lock(settings):
+    try:
+        with _SETTINGS_AUTH_LOCKS_GUARD:
+            lock = _SETTINGS_AUTH_LOCKS.get(settings)
+            if lock is None:
+                lock = threading.RLock()
+                _SETTINGS_AUTH_LOCKS[settings] = lock
+            return lock
+    except TypeError:
+        # Over-serialize unsupported settings rather than permit independent auth.
+        return _UNSUPPORTED_SETTINGS_AUTH_LOCK
+
+
 class WebshareClient:
     def __init__(self, session, settings, api_url="https://webshare.cz/api/"):
         self.session = session
         self.settings = settings
         self.api_url = api_url if api_url.endswith("/") else api_url + "/"
         self.is_vip = None
-        self._auth_lock = threading.RLock()
+        self._auth_lock = _settings_auth_lock(settings)
 
     def _post(self, endpoint, data):
         response = None
@@ -138,6 +157,8 @@ class WebshareClient:
                 return self._reject_login(expected_token)
 
             token = _required_text(login_xml, "token")
+            if self.settings.get("token") != expected_token:
+                return None
             self.settings.set("token", token)
             self.settings.set("token_wsuser_hash", hashlib.sha256(username.encode("utf-8")).hexdigest())
             return token

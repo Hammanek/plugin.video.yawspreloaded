@@ -633,6 +633,7 @@ class NetflixProviders:
                 return None
             return parsed.scheme.lower(), parsed.hostname, 443 if port is None else port
 
+        response = None
         try:
             origin = https_origin(link)
             if origin is None:
@@ -653,15 +654,22 @@ class NetflixProviders:
                     return response
                 if redirect_count >= requests.models.DEFAULT_REDIRECT_LIMIT:
                     response.close()
+                    response = None
                     raise WebshareError("Webshare free playback exceeded its redirect limit")
                 next_url = urljoin(current_url, location)
                 if https_origin(next_url) != origin:
                     response.close()
+                    response = None
                     raise WebshareError("Webshare free playback rejected an unsafe redirect")
                 response.close()
+                response = None
                 current_url = next_url
         except Exception:
-            session.close()
+            try:
+                if response is not None:
+                    response.close()
+            finally:
+                session.close()
             raise
 
     def _new_free_playback(self, media_type, link, token, cancel, bitrate_bps=None, progress=None):
