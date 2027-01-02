@@ -279,6 +279,7 @@ class TMDBClient:
                     json=json_data,
                     timeout=_TIMEOUT,
                     stream=True,
+                    allow_redirects=False,
                 )
             except requests.RequestException as error:
                 _sanitize_requests_error(error)
@@ -292,6 +293,10 @@ class TMDBClient:
 
             succeeded = False
             try:
+                if 300 <= response.status_code < 400:
+                    raise TMDBError(
+                        "TMDB {0} returned HTTP {1}".format(route, response.status_code)
+                    )
                 response.raise_for_status()
             except requests.RequestException as error:
                 if response.status_code == 401 and invalidate_on_unauthorized:

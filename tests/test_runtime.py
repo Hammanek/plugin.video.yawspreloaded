@@ -1,6 +1,13 @@
+import os
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from unittest import mock
 
 from tests.support.kodi_stubs import AddonRecorder, KodiRecorder
+from tests.support.vfs_stubs import LocalFilesystemVFS, RecordingVFS
 from yawsp_app.runtime import (
     ActionResult,
     ActionRunner,
@@ -11,6 +18,28 @@ from yawsp_app.runtime import (
     KodiVfsFileOps,
     completion_for,
 )
+
+
+_NATIVE_VFS_COMPETITOR_CHILD = r'''
+import sys
+from tests.support.vfs_stubs import LocalFilesystemVFS
+from yawsp_app.runtime import KodiVfsFileOps
+root, profile, source, destination, ready, release, result = sys.argv[1:]
+vfs = LocalFilesystemVFS(
+    root, gate_destination=destination, ready_path=ready, release_path=release
+)
+vfs.write(source, b"child")
+operations = KodiVfsFileOps(vfs)
+operations.profile = profile
+try:
+    operations.replace(source, destination)
+except FileExistsError:
+    outcome = "FileExistsError"
+else:
+    outcome = "false-success"
+with open(result, "w") as output:
+    output.write(outcome)
+'''
 
 
 class ListItem:
@@ -235,11 +264,12 @@ class ActionRunnerTests(unittest.TestCase):
 
 class RuntimeLocalizationTests(unittest.TestCase):
     def make_runtime(self, addon, **kwargs):
+        profile = kwargs.pop("profile", "")
         return KodiRuntime(
             plugin=KodiRecorder(),
             addon=addon,
             session=object(),
-            profile="",
+            profile=profile,
             base_url="plugin://test/",
             handle=1,
             listitem_factory=ListItem,
@@ -257,6 +287,14 @@ class RuntimeLocalizationTests(unittest.TestCase):
         self.assertFalse(hasattr(runtime, "system_localized"))
         with self.assertRaises(TypeError):
             self.make_runtime(addon, system_localizer=lambda string_id: "Core string")
+
+    def test_vfs_file_ops_receive_the_profile_for_promotion_locks(self):
+        with tempfile.TemporaryDirectory() as profile:
+            runtime = self.make_runtime(AddonRecorder(), profile=profile)
+            with mock.patch.dict(sys.modules, {"xbmcvfs": RecordingVFS()}):
+                operations = runtime.file_ops_for("smb://host/share/movie.mkv")
+
+            self.assertEqual(operations.profile, profile)
 
 
 class RuntimeFileOperationTests(unittest.TestCase):
@@ -277,6 +315,95 @@ class RuntimeFileOperationTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             operations.replace("part", "smb://synthetic-user:synthetic-pass@host/movie")
         self.assertEqual(vfs.renames, [])
+
+    def test_unavailable_promotion_lock_never_renames_the_destination(self):
+        vfs = RecordingVFS()
+        source = "smb://host/share/movie.part"
+        destination = "smb://host/share/movie.mkv"
+        vfs.files[source] = b"partial"
+        operations = KodiVfsFileOps(vfs)
+        with tempfile.TemporaryDirectory() as profile:
+            operations.profile = profile
+            with mock.patch(
+                "yawsp_app.tmdb_service_store._new_lock",
+                side_effect=OSError("synthetic lock failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "synthetic lock failure"):
+                    operations.replace(source, destination)
+
+        self.assertEqual(vfs.renames, [])
+        self.assertNotIn(destination, vfs.files)
+
+
+@unittest.skipUnless(
+    os.name == "nt",
+    "live child-process VFS locking is verified on native Windows; POSIX is not claimed",
+)
+class NativeWindowsVfsPromotionTests(unittest.TestCase):
+    def test_competitor_between_initial_check_and_promotion_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = os.path.join(directory, "profile")
+            os.makedirs(profile)
+            root = os.path.join(directory, "vfs")
+            source = "smb://HOST/share/child.part"
+            parent_source = "smb://HOST/share/parent.part"
+            destination = "smb://HOST/share/Movie.mkv"
+            ready = os.path.join(directory, "ready")
+            release = os.path.join(directory, "release")
+            result = os.path.join(directory, "result")
+            vfs = LocalFilesystemVFS(root)
+            vfs.write(parent_source, b"parent")
+            operations = KodiVfsFileOps(vfs)
+            operations.profile = profile
+            child = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    _NATIVE_VFS_COMPETITOR_CHILD,
+                    root,
+                    profile,
+                    source,
+                    destination,
+                    ready,
+                    release,
+                    result,
+                ],
+                cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                deadline = time.monotonic() + 15
+                while (
+                    not os.path.exists(ready)
+                    and child.poll() is None
+                    and time.monotonic() < deadline
+                ):
+                    time.sleep(0.01)
+                child_error = (
+                    child.stderr.read().decode("utf-8", "replace")
+                    if child.poll() is not None
+                    else ""
+                )
+                self.assertTrue(os.path.exists(ready), child_error)
+
+                operations.replace(parent_source, destination)
+                with open(release, "w") as output:
+                    output.write("go")
+                self.assertEqual(child.wait(timeout=15), 0)
+                with open(result, encoding="utf-8") as outcome:
+                    self.assertEqual(outcome.read(), "FileExistsError")
+                self.assertEqual(vfs.read(destination), b"parent")
+                self.assertEqual(vfs.read(source), b"child")
+            finally:
+                if not os.path.exists(release):
+                    with open(release, "w") as output:
+                        output.write("go")
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+                child.stderr.close()
 
 
 if __name__ == "__main__":

@@ -75,8 +75,15 @@ class WebshareClient:
         response = None
         try:
             response = self.session.post(
-                self.api_url + endpoint + "/", data=data, timeout=_TIMEOUT
+                self.api_url + endpoint + "/",
+                data=data,
+                timeout=_TIMEOUT,
+                allow_redirects=False,
             )
+            if 300 <= response.status_code < 400:
+                raise WebshareError(
+                    "Webshare {0} returned HTTP {1}".format(endpoint, response.status_code)
+                )
             response.raise_for_status()
             content_length = next(
                 (

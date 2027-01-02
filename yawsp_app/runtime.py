@@ -3,10 +3,13 @@
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
+import hashlib
 import logging
 import os
 import time
 from typing import Optional
+
+from yawsp_app.local_scanner import _visit_key
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -187,12 +190,13 @@ class _VFSOutput:
 class KodiVfsFileOps:
     """Kodi VFS implementation; false writes/renames are never false success."""
 
-    def __init__(self, vfs=None):
+    def __init__(self, vfs=None, profile=None):
         if vfs is None:
             import xbmcvfs
 
             vfs = xbmcvfs
         self.vfs = vfs
+        self.profile = profile
 
     def open_write(self, path):
         return _VFSOutput(self.vfs.File(path, "w"))
@@ -200,9 +204,27 @@ class KodiVfsFileOps:
     def replace(self, source, destination):
         if self.vfs.exists(destination):
             raise FileExistsError(destination)
-        # shortcut: Kodi VFS has no exclusive rename; guard before rename until it offers rename-if-absent.
-        if not self.vfs.rename(source, destination):
-            raise OSError("Kodi VFS could not rename download into place")
+        if not self.profile:
+            raise OSError("Kodi VFS promotion lock is unavailable")
+
+        from yawsp_app.tmdb_service_store import _ensure_directory, _new_lock, _process_lock
+
+        _ensure_directory(self.profile)
+        destination_key = _visit_key(os.fspath(destination))
+        digest = hashlib.sha256(destination_key.encode("utf-8")).hexdigest()
+        lock_path = os.path.join(self.profile, "download-{0}.lock".format(digest))
+        process_lock = _process_lock(lock_path)
+        with process_lock:
+            lock = _new_lock(lock_path)
+            if not lock.acquire(blocking=False):
+                raise OSError("Kodi VFS promotion lock is busy")
+            try:
+                if self.vfs.exists(destination):
+                    raise FileExistsError(destination)
+                if not self.vfs.rename(source, destination):
+                    raise OSError("Kodi VFS could not rename download into place")
+            finally:
+                lock.release()
 
     def remove(self, path):
         if not self.vfs.delete(path):
@@ -285,7 +307,7 @@ class KodiRuntime:
         if self._injected_file_ops is not None or not is_vfs_path(path):
             return self.file_ops
         if self.vfs_file_ops is None:
-            self.vfs_file_ops = KodiVfsFileOps()
+            self.vfs_file_ops = KodiVfsFileOps(profile=self.profile)
         return self.vfs_file_ops
 
     def localized(self, string_id):

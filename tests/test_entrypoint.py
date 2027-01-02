@@ -464,7 +464,7 @@ class EntrypointTests(unittest.TestCase):
             self.assertEqual(logger.calls, [])
 
     def run_production_vfs_download(self, response, vfs):
-        with install_kodi_stubs(), mock.patch.object(
+        with tempfile.TemporaryDirectory() as profile, install_kodi_stubs(), mock.patch.object(
             sys,
             "argv",
             ["plugin://plugin.video.yawspreloaded/", "17", "?action=download"],
@@ -495,6 +495,8 @@ class EntrypointTests(unittest.TestCase):
             addon.setSetting("dnormalize", "false")
             addon.setSetting("dnotify", "false")
             vfs_module = sys.modules["xbmcvfs"]
+            sys.modules["xbmc"].translatePath = lambda value: profile
+            vfs_module.translatePath = lambda value: profile
             vfs_module.exists = vfs.exists
             vfs_module.File = vfs.File
             vfs_module.rename = vfs.rename

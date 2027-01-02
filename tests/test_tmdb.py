@@ -185,6 +185,26 @@ class ClientTests(TMDBServiceTestCase):
         self.assertEqual(first["kwargs"]["params"]["session_id"], "session-token")
         self.assertEqual(session.calls[1]["kwargs"]["params"]["language"], "en-US")
 
+    def test_cross_origin_redirect_rejects_response_without_forwarding_url_secrets(self):
+        for location in (
+            "https://attacker.invalid/collect",
+            "/3/same-origin-target",
+        ):
+            with self.subTest(location=location):
+                redirect = json_response(
+                    {"ok": True}, status_code=302, headers={"Location": location}
+                )
+                acceptable_target = json_response({"ok": True})
+                client, session, _, _ = self.make_client([redirect, acceptable_target])
+
+                with self.assertRaisesRegex(TMDBError, "returned HTTP 302"):
+                    client.get("/3/example")
+
+                self.assertEqual(len(session.calls), 1)
+                self.assertIs(session.calls[0]["kwargs"]["allow_redirects"], False)
+                self.assertTrue(redirect.closed)
+                self.assertFalse(acceptable_target.closed)
+
     def test_urllib3_debug_records_hide_credentials_without_changing_the_request(self):
         client, session, _, _ = self.make_client([json_response({"ok": True})])
         client.get("/3/example")

@@ -58,6 +58,27 @@ class TransportTests(unittest.TestCase):
 
         self.assertIsInstance(caught.exception.__cause__, requests.HTTPError)
 
+    def test_redirect_rejects_post_without_forwarding_body_credentials(self):
+        for status_code, location in (
+            (307, "https://attacker.invalid/collect-307"),
+            (308, "https://attacker.invalid/collect-308"),
+            (302, "/api/same-origin-target/"),
+        ):
+            with self.subTest(status_code=status_code, location=location):
+                valid_xml = "<response><status>OK</status><vip>0</vip></response>"
+                redirect = xml_response(valid_xml, status_code=status_code)
+                redirect.headers["Location"] = location
+                acceptable_target = xml_response(valid_xml)
+                client, session, _ = client_for([redirect, acceptable_target])
+
+                with self.assertRaisesRegex(WebshareError, "HTTP {0}".format(status_code)):
+                    client._post("user_data", {"wst": "synthetic-wst"})
+
+                self.assertEqual(len(session.calls), 1)
+                self.assertIs(session.calls[0]["kwargs"]["allow_redirects"], False)
+                self.assertTrue(redirect.closed)
+                self.assertFalse(acceptable_target.closed)
+
     def test_malformed_xml_raises_chained_domain_error(self):
         client, _, _ = client_for([xml_response("<response><status>OK</status>")])
 
