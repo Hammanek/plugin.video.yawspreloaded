@@ -880,6 +880,34 @@ class WebshareUITests(unittest.TestCase):
         self.assertFalse(returned.succeeded)
         self.assertEqual(len(self.plugin.resolved_url_calls), 1)
 
+    def test_play_rejects_error_query_keys_without_player_handoff(self):
+        for link in (
+            "https://cdn.invalid/file?error=denied",
+            "https://cdn.invalid/file?token=abc&error=denied",
+            "https://cdn.invalid/file?token=abc&error",
+            "https://cdn.invalid/file?token=abc&%65rror=denied",
+            "https://[invalid/file?token=abc",
+        ):
+            with self.subTest(link=link):
+                self.client.link_results = [link]
+
+                result = self.handlers["play"](
+                    {"action": "play", "ident": "abc", "name": "Movie"}
+                )
+
+                self.assertFalse(result.succeeded)
+                self.assertEqual(result.list_item.path, "")
+                self.assertEqual(self.session.calls, [])
+                self.assertEqual(self.plugin.notifications[-1]["message"], "Unavailable")
+
+        signed_link = "https://cdn.invalid/file?token=abc%26error%3Ddenied&message=error%3Ddenied"
+        self.client.link_results = [signed_link]
+
+        result = self.handlers["play"]({"action": "play", "ident": "abc", "name": "Movie"})
+
+        self.assertTrue(result.succeeded)
+        self.assertTrue(result.list_item.path.startswith(signed_link + "|"))
+
     def test_info_textviewer_precedes_action_completion(self):
         self.client.info_results = [
             xml("<response><name>Movie.mkv</name><ident>abc</ident><size>12</size></response>")
@@ -906,25 +934,34 @@ class WebshareUITests(unittest.TestCase):
         self.assertIn("fallback-id", self.wait_for_job())
         self.assertIn("Download failed", self.plugin.notifications[-1]["message"])
 
-    def test_download_rejects_legacy_error_link_before_http_or_file(self):
-        self.client.link_results = ["https://cdn.invalid/movie?error=denied"]
-        self.client.info_results = [
-            xml("<response><name>Movie.mkv</name><ident>abc</ident></response>")
-        ]
-        self.worker_session.queue_response(
-            FakeResponse(content=b"<html>denied</html>", headers={"Content-Length": "19"})
-        )
+    def test_download_rejects_error_query_keys_before_metadata_http_or_file(self):
+        for link in (
+            "https://cdn.invalid/movie?error=denied",
+            "https://cdn.invalid/movie?token=abc&error=denied",
+            "https://cdn.invalid/movie?token=abc&error",
+            "https://cdn.invalid/movie?token=abc&%65rror=denied",
+            "https://[invalid/movie?token=abc",
+        ):
+            with self.subTest(link=link):
+                self.client.api_calls.clear()
+                self.client.link_results = [link]
+                self.client.info_results = [
+                    xml("<response><name>Movie.mkv</name><ident>abc</ident></response>")
+                ]
+                self.worker_session.queue_response(
+                    FakeResponse(content=b"<html>denied</html>", headers={"Content-Length": "19"})
+                )
 
-        accepted = self.handlers["download"]({"action": "download", "ident": "abc"})
+                accepted = self.handlers["download"]({"action": "download", "ident": "abc"})
 
-        self.assertTrue(accepted.handled)
-        self.assertIn("Download failed", self.wait_for_job())
-        self.assertEqual([], self.worker_session.calls)
-        self.assertEqual([], os.listdir(self.download_dir))
-        self.assertEqual(
-            [("get_link", {"ident": "abc", "wst": "token", "dtype": "file_download"})],
-            self.client.api_calls,
-        )
+                self.assertTrue(accepted.handled)
+                self.assertIn("Download failed", self.wait_for_job())
+                self.assertEqual([], self.worker_session.calls)
+                self.assertEqual([], os.listdir(self.download_dir))
+                self.assertEqual(
+                    [("get_link", {"ident": "abc", "wst": "token", "dtype": "file_download"})],
+                    self.client.api_calls,
+                )
 
     def test_download_rejects_multicomponent_api_names_and_uses_safe_fallback(self):
         cases = (

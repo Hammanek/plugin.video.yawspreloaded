@@ -11,6 +11,11 @@ from xml.etree import ElementTree as ET
 
 import requests
 
+try:
+    from urllib.parse import parse_qs, urlsplit
+except ImportError:  # pragma: no cover - retained for older Kodi interpreters
+    from urlparse import parse_qs, urlsplit
+
 from md5crypt import md5crypt
 from yawsp_app.diagnostics import sanitize_exception
 
@@ -24,6 +29,13 @@ _LOGGER = logging.getLogger(__name__)
 
 class WebshareError(RuntimeError):
     """A Webshare transport failure or invalid API response."""
+
+
+def _has_error_query(link):
+    try:
+        return "error" in parse_qs(urlsplit(link).query, keep_blank_values=True)
+    except (TypeError, ValueError):
+        return True
 
 
 @dataclass(frozen=True)

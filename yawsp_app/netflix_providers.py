@@ -43,7 +43,7 @@ from yawsp_app.tmdb import (
 from yawsp_app.tmdb_ui import map_episodes_response, map_seasons_response
 from yawsp_app.search import czech_sort_key
 from yawsp_app.watchlist_snapshot import SnapshotScope
-from yawsp_app.webshare import WebshareError
+from yawsp_app.webshare import WebshareError, _has_error_query
 from yawsp_app.webshare_operations import BROWSING_SENTINEL, SearchResult
 
 
@@ -699,7 +699,7 @@ class NetflixProviders:
                     trusted_name = info.findtext("name")
                     media_type = os.path.splitext(trusted_name)[1].lstrip(".").lower()
                     link = self.webshare.client.get_link(ident, token, "file_download")
-                    if not link or "?error=" in link:
+                    if not link or _has_error_query(link):
                         raise WebshareError("Webshare file link returned no playable media")
                     path, lease = self._new_free_playback(
                         media_type, link, token, cancel,
@@ -713,7 +713,7 @@ class NetflixProviders:
                     return "link_failure", None
                 return "success", ResolvedPlayback(trusted_name, path, lease)
             link = self.webshare.client.get_link(ident, token)
-            if not link or "?error=" in link:
+            if not link or _has_error_query(link):
                 return "link_failure", None
             headers = dict(getattr(self.runtime.session, "headers", {}))
             headers.update({"Cookie": "wst={0}".format(token)})

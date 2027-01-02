@@ -16,7 +16,7 @@ from yawsp_app.download_jobs import DownloadOperation, media_job_key
 from yawsp_app.downloads import stream_download
 from yawsp_app.metadata import apply_video_metadata
 from yawsp_app.runtime import ActionResult, DirectoryResult, PlaybackResult, is_vfs_path
-from yawsp_app.webshare import WebshareError
+from yawsp_app.webshare import WebshareError, _has_error_query
 from yawsp_app.webshare_operations import (
     BROWSING_SENTINEL as _BROWSING_SENTINEL,
     CATEGORIES as _CATEGORIES,
@@ -297,7 +297,7 @@ class _MediaDownloadOperation(DownloadOperation):
         if not token:
             raise WebshareError("Webshare download requires authentication")
         link = client.get_link(self.ident, token, "file_download")
-        if not link or "?error=" in link:
+        if not link or _has_error_query(link):
             raise WebshareError("Webshare download returned an invalid link")
         xml = client.get_info(self.ident, token)
         metadata = _to_dict(xml)
@@ -618,7 +618,7 @@ def build_webshare_handlers(
         except WebshareError:
             runtime.notify(runtime.localized(30107))
             return PlaybackResult(False, runtime.list_item(label=params.get("name", "")))
-        if not link or "?error=" in link:
+        if not link or _has_error_query(link):
             runtime.notify(runtime.localized(30107))
             return PlaybackResult(False, runtime.list_item(label=params.get("name", "")))
         headers = dict(getattr(runtime.session, "headers", {}))

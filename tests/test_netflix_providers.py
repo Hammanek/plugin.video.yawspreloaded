@@ -788,12 +788,40 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         self.assertNotIn("private-token", repr(playback))
         self.assertNotIn("released", repr(playback).lower())
 
-    def test_error_link_is_link_failure_in_free_and_direct_branches(self):
-        for is_vip in (False, True):
-            with self.subTest(is_vip=is_vip):
+    def test_free_playback_rejects_error_query_keys_before_buffer_or_session(self):
+        for link in (
+            "https://cdn.invalid/video?error=denied",
+            "https://cdn.invalid/video?token=abc&error=denied",
+            "https://cdn.invalid/video?token=abc&error",
+            "https://cdn.invalid/video?token=abc&%65rror=denied",
+            "https://[invalid/video?token=abc",
+        ):
+            with self.subTest(link=link):
                 cache = FakeBufferCache()
-                self.prepare(is_vip=is_vip, cache=cache)
-                self.client.link = "https://cdn.invalid/video?error=denied"
+                self.prepare(cache=cache)
+                self.client.link = link
+
+                status, playback = self.provider.resolve_webshare_action(
+                    "play", "file-1", "Video.mp4"
+                )
+
+                self.assertEqual(status, "link_failure")
+                self.assertIsNone(playback)
+                self.assertEqual(cache.calls, [])
+                self.assertEqual(RecordingProducerSession.instances, [])
+
+    def test_direct_playback_rejects_error_query_keys_before_player_handoff(self):
+        for link in (
+            "https://cdn.invalid/video?error=denied",
+            "https://cdn.invalid/video?token=abc&error=denied",
+            "https://cdn.invalid/video?token=abc&error",
+            "https://cdn.invalid/video?token=abc&%65rror=denied",
+            "https://[invalid/video?token=abc",
+        ):
+            with self.subTest(link=link):
+                cache = FakeBufferCache()
+                self.prepare(is_vip=True, cache=cache)
+                self.client.link = link
 
                 status, playback = self.provider.resolve_webshare_action(
                     "play", "file-1", "Video.mp4"
