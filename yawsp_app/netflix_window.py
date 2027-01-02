@@ -2608,6 +2608,22 @@ def create_window(
 
         def _apply_nocturne_outcome(self, outcome):
             intent = outcome.intent
+            if intent.kind == "webshare_history_mutate":
+                receipt = outcome.payload_or_symbolic_failure
+                if (
+                    type(receipt) is not ActionReceipt
+                    or receipt.sequence != intent.sequence
+                    or receipt.kind != intent.kind
+                ):
+                    return False
+                if (
+                    self.closed or receipt.status != "success"
+                    or intent.source_key[:1] != ("remove",)
+                    or self.screen != "search"
+                ):
+                    return False
+                self._show_utility("search")
+                return True
             context = self._nocturne_read_contexts.pop(intent.sequence, None)
             registration = context.get("registration") if context is not None else None
             if context is not None and intent.kind in (
@@ -3182,7 +3198,6 @@ def create_window(
                 self._primary(card)
             elif controlId == 1006 and card.media == "query":
                 self._mutate_search_history("remove", card.original_title)
-                self._show_utility("search")
             elif controlId == 1006 and card.media == "file":
                 self._run_plugin(card.original_action)
             elif controlId == 1006 and card.original_action and self._search_handoff(card.original_action):

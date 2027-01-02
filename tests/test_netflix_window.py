@@ -14,7 +14,9 @@ from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.netflix_data import Card, Rail, episode_search, largest_search
 from yawsp_app.netflix_providers import NetflixProviders
 from yawsp_app.netflix_window import create_window as create_native_window
+from yawsp_app.nocturne_actions import ActionReceipt
 from yawsp_app.nocturne_grid import scroll_to_target
+from yawsp_app.nocturne_operation_coordinator import Intent, Outcome
 from yawsp_app.runtime import PlaybackResult
 from yawsp_app.tmdb import TMDBError
 from yawsp_app.tmdb_service_store import _new_lock
@@ -4179,9 +4181,160 @@ class DelayedReadWindowTests(unittest.TestCase):
             while store.load() != ["Added"] and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertEqual(["Added"], store.load())
-            self.assertEqual("search", window.screen)
+            self.assertEqual("files", window.screen)
             self.assertEqual("Added", window.search_query)
             self.assertEqual("content", window.controller.rails[0].status)
+
+    def test_query_remove_refreshes_real_menu_once_after_committed_outcome(self):
+        window = self.make_window()
+        window.initialized = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "w", encoding="utf-8") as output:
+                json.dump(["Remove", "Keep"], output)
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.providers.search_history = store
+            self.providers.remember_query = store.remember
+            self.providers.remove_query = store.remove
+            self.providers.runtime.localized.side_effect = lambda string_id: {
+                30201: "Hledat", 30205: "Nový dotaz", 30208: "Nejnovější", 30209: "Největší",
+            }.get(string_id, str(string_id))
+            menu_reads = []
+
+            def real_search_menu():
+                menu_reads.append(store.load())
+                return NetflixProviders.search_menu(self.providers)
+
+            self.providers.search_menu = real_search_menu
+            self.providers.release.set()
+            reloads = []
+            show_utility = window._show_utility
+
+            def observe_reload(name, origin="navigation"):
+                if name == "search":
+                    reloads.append(store.load())
+                return show_utility(name, origin=origin)
+
+            window._show_utility = observe_reload
+            window._show_utility("search")
+            self.assertEqual("loading", window.controller.rails[0].status)
+            self.drain()
+            self.assertEqual(["Remove", "Keep"], [
+                card.original_title for card in window.controller.rails[0].cards
+                if card.media == "query"
+            ])
+            reloads.clear()
+            removed_card = next(
+                card for card in window.controller.rails[0].cards
+                if card.media == "query" and card.original_title == "Remove"
+            )
+            window.detail_card = removed_card
+            lease = _new_lock(path + ".lock")
+            self.assertTrue(lease.acquire(blocking=False))
+            self.addCleanup(lease.release)
+            returned = threading.Event()
+
+            def remove_from_ui():
+                window.onClick(1006)
+                returned.set()
+
+            caller = threading.Thread(target=remove_from_ui, daemon=True)
+            caller.start()
+            verified = False
+            try:
+                self.assertTrue(returned.wait(0.2), "query removal blocked on real history lock")
+                self.assertEqual("search", window.screen)
+                self.assertEqual("content", window.controller.rails[0].status)
+                self.assertEqual([], reloads)
+                self.assertEqual(["Remove", "Keep"], store.load())
+                verified = True
+            finally:
+                lease.release()
+                caller.join(5)
+                if not verified:
+                    self.finish()
+            self.assertFalse(caller.is_alive())
+            for worker in tuple(window._operation_coordinator.workers):
+                if worker.name.startswith("Nocturne-webshare_history_mutate-"):
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+            self.assertEqual(["Keep"], store.load())
+            self.assertEqual([], reloads)
+            self.assertEqual(["Remove", "Keep"], [
+                card.original_title for card in window.controller.rails[0].cards
+                if card.media == "query"
+            ])
+
+            self.drain()
+            # The committed receipt schedules a fresh read; drain its native notification too.
+            self.drain()
+
+            self.assertEqual([["Keep"]], reloads)
+            self.assertEqual(2, len(menu_reads))
+            self.assertEqual("search", window.screen)
+            self.assertEqual(["Keep"], [
+                card.original_title for card in window.controller.rails[0].cards
+                if card.media == "query"
+            ])
+            window.detail_card = next(
+                card for card in window.controller.rails[0].cards
+                if card.media == "query" and card.original_title == "Keep"
+            )
+            window.onClick(1006)
+            self.drain()
+            self.drain()
+            self.assertEqual([["Keep"], []], reloads)
+            self.assertEqual(3, len(menu_reads))
+            self.assertEqual([], [
+                card.original_title for card in window.controller.rails[0].cards
+                if card.media == "query"
+            ])
+            added = Intent(9001, 1, "webshare_history_mutate", ("remember", "Added"))
+            window._apply_nocturne_outcome(Outcome(
+                added, ActionReceipt(9001, added.kind, "success"), (),
+            ))
+            self.assertEqual(2, len(reloads))
+            window.screen = "home"
+            removed_elsewhere = Intent(9002, 1, "webshare_history_mutate", ("remove", "Keep"))
+            window._apply_nocturne_outcome(Outcome(
+                removed_elsewhere, ActionReceipt(9002, removed_elsewhere.kind, "success"), (),
+            ))
+            self.assertEqual("home", window.screen)
+            self.assertEqual(2, len(reloads))
+
+    def test_query_remove_admission_failure_keeps_visible_menu_and_notifies(self):
+        window = self.make_window()
+        window.initialized = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "w", encoding="utf-8") as output:
+                json.dump(["Remove", "Keep"], output)
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            self.providers.search_history = store
+            self.providers.remove_query = store.remove
+            self.providers.runtime.localized.side_effect = lambda string_id: {
+                30201: "Hledat", 30205: "Nový dotaz", 30208: "Nejnovější", 30209: "Největší",
+            }.get(string_id, str(string_id))
+            self.providers.search_menu = lambda: NetflixProviders.search_menu(self.providers)
+            self.providers.release.set()
+            window._show_utility("search")
+            self.drain()
+            removed_card = next(
+                card for card in window.controller.rails[0].cards
+                if card.media == "query" and card.original_title == "Remove"
+            )
+            window.detail_card = removed_card
+            window._operation_coordinator.start = mock.Mock(return_value=False)
+
+            window.onClick(1006)
+
+            self.providers.runtime.notify.assert_called()
+            self.assertEqual("search", window.screen)
+            self.assertEqual("content", window.controller.rails[0].status)
+            self.assertEqual(["Remove", "Keep"], [
+                card.original_title for card in window.controller.rails[0].cards
+                if card.media == "query"
+            ])
 
     def test_saved_query_menu_reads_off_gui_and_mutations_reload_current_menu(self):
         window = self.make_window()
@@ -4238,11 +4391,13 @@ class DelayedReadWindowTests(unittest.TestCase):
         window._show_webshare_results.assert_called_once_with("Saved")
         window._show_webshare_results = real_show_results
         window._open_detail(query)
-        prior_menu_intent = window._operation_coordinator.presented_history[-1].intent
+        window.screen = "search"
+        prior_active_intent = window._nocturne_active_intent
 
         window.onClick(1006)
-        self.assertGreater(window._nocturne_active_intent.sequence, prior_menu_intent.sequence)
-        self.assertEqual(window.controller.rails[0].status, "loading")
+        self.assertIs(window._nocturne_active_intent, prior_active_intent)
+        self.assertEqual(window.controller.rails[0].status, "content")
+        self.drain()
         self.drain()
         self.assertEqual(len(removed), 1)
         self.assertEqual(removed[0][0], "Saved")
