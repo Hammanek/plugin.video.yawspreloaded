@@ -188,6 +188,14 @@ def _preflight_destination(root, relative, data, allow_replace=False):
 
 def _append_only_files(site_root, files):
     root = Path(site_root)
+    files = [(_relative_path(name), data) for name, data in files]
+    destinations = {name for name, _ in files}
+    if len(destinations) != len(files):
+        raise RepositoryError("duplicate planned repository destination")
+    for name, _ in files:
+        parts = name.split("/")
+        if any("/".join(parts[:length]) in destinations for length in range(1, len(parts))):
+            raise RepositoryError("planned repository file is an ancestor of another file")
     checked = [_preflight_destination(root, name, data) for name, data in files]
     for destination, data, needed in checked:
         if not needed:
@@ -411,8 +419,8 @@ def _build_parser():
     stage.add_argument("--tag", required=True)
 
     def stage_release(arguments):
-        if not arguments.tag.startswith("v"):
-            raise RepositoryError("release tag must start with v")
+        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", arguments.tag) is None:
+            raise RepositoryError("release tag must use stable vX.Y.Z form")
         stage_archive(arguments.site, arguments.asset, PLUGIN_ID, arguments.tag[1:])
 
     stage.set_defaults(handler=stage_release)

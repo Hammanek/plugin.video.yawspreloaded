@@ -281,6 +281,28 @@ class KodiRepositoryTests(unittest.TestCase):
         self.assertNotEqual(0, raised.exception.code)
         self.assertEqual(before, self.snapshot())
 
+    def test_cli_rejects_prerelease_and_nonnumeric_tags_without_changes(self):
+        for tag in ("v2.5.7-beta", "vnightly", "vanything"):
+            with self.subTest(tag=tag):
+                version = tag[1:]
+                self.site = self.root / ("stable-" + version)
+                archive = self.make_archive(
+                    "tag-" + version + ".zip",
+                    version=version,
+                    manifest=manifest_bytes(version=version),
+                )
+                self.site.mkdir()
+                (self.site / "keep.bin").write_bytes(b"preexisting sentinel")
+                before = self.snapshot()
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as raised:
+                        main([
+                            "stage", "--site", str(self.site), "--asset", str(archive),
+                            "--tag", tag,
+                        ])
+                self.assertNotEqual(0, raised.exception.code)
+                self.assertEqual(before, self.snapshot())
+
     def test_stage_rejects_missing_and_escaping_declared_assets(self):
         cases = ("resources/missing.png", "../outside.png", "/outside.png", "..\\outside.png")
         for index, asset in enumerate(cases):
@@ -328,6 +350,30 @@ class KodiRepositoryTests(unittest.TestCase):
                 with self.assertRaises(RepositoryError):
                     stage_archive(self.site, self.make_archive(collision + ".zip"), PLUGIN_ID, "2.5.7")
                 self.assertEqual(before, self.snapshot())
+
+    def test_stage_rejects_duplicate_planned_destination_without_partial_writes(self):
+        archive_name = PLUGIN_ID + "-2.5.7.zip"
+        archive = self.make_archive(
+            "planned-duplicate.zip",
+            manifest=manifest_bytes(assets=(archive_name,)),
+            include_icon=False,
+            extra_entries=((PLUGIN_ID + "/" + archive_name, b"declared asset", 0o100644),),
+        )
+        self.assert_rejected_without_changes(archive)
+
+    def test_stage_rejects_ancestor_planned_destination_without_partial_writes(self):
+        archive = self.root / "planned-ancestor.zip"
+        with zipfile.ZipFile(str(archive), "w") as source:
+            source.writestr(
+                zip_info(PLUGIN_ID + "/addon.xml"),
+                manifest_bytes(assets=("resources", "resources/icon.png")),
+            )
+            source.writestr(zip_info(PLUGIN_ID + "/main.py"), b"# synthetic addon\n")
+            source.writestr(zip_info(PLUGIN_ID + "/resources"), b"declared ancestor file")
+            source.writestr(
+                zip_info(PLUGIN_ID + "/resources/icon.png"), self.icon.read_bytes()
+            )
+        self.assert_rejected_without_changes(archive)
 
     def test_init_rejects_different_existing_repository_bytes(self):
         self.site.mkdir()
