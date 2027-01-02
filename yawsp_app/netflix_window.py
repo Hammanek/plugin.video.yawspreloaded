@@ -1272,16 +1272,31 @@ def create_window(
                 return
             self._settings_open = True
             self._settings_invalidated_reads = self._invalidated_screen_read_descriptors()
+            settings_returned = False
             try:
                 self._invalidate_nocturne_reads()
                 self._queue_epoch += 1
                 self._queue_membership = None
                 self._addon.openSettings()
-                if not self.closed:
-                    self._restart_invalidated_screen_reads()
+                settings_returned = True
             finally:
-                self._settings_invalidated_reads = None
-                self._settings_open = False
+                try:
+                    clear_local = (
+                        not self.closed
+                        and not self._addon.getSetting("local_path").strip()
+                        and self.screen in _LOCAL_SCREENS
+                    )
+                    if clear_local:
+                        self._settings_invalidated_reads = []
+                        self._invalidate_nocturne_reads()
+                        self._show_home()
+                    elif not self.closed:
+                        self._update_navigation()
+                        if settings_returned:
+                            self._restart_invalidated_screen_reads()
+                finally:
+                    self._settings_invalidated_reads = None
+                    self._settings_open = False
 
         def _ask_search(self):
             value = self.providers.runtime.ask("", self._labels.text(30205))
@@ -1710,6 +1725,7 @@ def create_window(
 
         def _update_navigation(self):
             active = self._active_navigation()
+            local_configured = bool(self._addon.getSetting("local_path").strip())
             localized = [
                 (control_id, self._labels.text(label_id))
                 for control_id, label_id in ((2001, 30450), (2002, 30421), (2003, 30422), (2004, 30459), (2005, 30463), (2009, 30491))
@@ -1738,7 +1754,7 @@ def create_window(
                 if callable(is_visible) and not is_visible():
                     hidden.append(control_id)
             signature = (
-                active, tuple(entries), tuple(utilities),
+                active, local_configured, tuple(entries), tuple(utilities),
                 tuple((control_id, widths[control_id], positions[control_id]) for control_id, text in localized + utilities),
                 tuple(hidden),
                 tuple(self.getControl(control_id) for control_id in range(2001, 2010)),
@@ -1746,7 +1762,7 @@ def create_window(
             if signature == self._navigation_signature:
                 return
             for control_id in range(2001, 2010):
-                self.getControl(control_id).setVisible(True)
+                self.getControl(control_id).setVisible(control_id != 2009 or local_configured)
             for control_id, text in localized + utilities:
                 control = self.getControl(control_id)
                 color = "FFF6F6F7" if control_id == active else "FF9D9D9D"

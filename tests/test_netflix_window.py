@@ -42,7 +42,7 @@ def show_all_card(category="movies"):
 
 class Addon:
     def __init__(self):
-        self.settings = {"tmdb_api_key": "key", "tmdb_access_token": "session", "tmdb_account_id": "42", "tmdb_sort": "0", "tmdb_hide_unreleased": "false"}
+        self.settings = {"tmdb_api_key": "key", "tmdb_access_token": "session", "tmdb_account_id": "42", "tmdb_sort": "0", "tmdb_hide_unreleased": "false", "local_path": "smb://server/share"}
 
     def getAddonInfo(self, key):
         return {"name": "YAWsP", "path": "C:\\addon"}.get(key, "")
@@ -832,6 +832,73 @@ class NativeWindowTests(unittest.TestCase):
                     tuple(rail.key for rail in window.controller.rails),
                     ("watchlist_movies", "watchlist_shows"),
                 )
+
+    def test_local_navigation_visibility_tracks_saved_setting(self):
+        for local_path in ("", " \t ", "\u2003", None):
+            with self.subTest(local_path=local_path):
+                addon = Addon()
+                if local_path is None:
+                    addon.settings.pop("local_path")
+                else:
+                    addon.settings["local_path"] = local_path
+                window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                window._update_navigation()
+                self.assertFalse(window.getControl(2009).isVisible())
+                self.assertTrue(window.getControl(2006).isVisible())
+
+                addon.settings["local_path"] = "smb://server/share"
+                window._open_settings()
+                self.assertTrue(window.getControl(2009).isVisible())
+                state = window._presentation_route_state(2005)
+                self.assertEqual(2009, window._remote_router.route_direction("right", state).target)
+
+    def test_blank_local_path_skips_hidden_navigation_when_routing(self):
+        for local_path in ("", " \t ", "\u2003", None):
+            with self.subTest(local_path=local_path):
+                addon = Addon()
+                if local_path is None:
+                    addon.settings.pop("local_path")
+                else:
+                    addon.settings["local_path"] = local_path
+                window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+                self.addCleanup(window.close_resources)
+                window._update_navigation()
+                state = window._presentation_route_state(2005)
+                self.assertEqual(2006, window._remote_router.route_direction("right", state).target)
+
+    def test_clearing_local_path_leaves_local_screen_with_valid_home_focus(self):
+        addon = Addon()
+        window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+        self.addCleanup(window.close_resources)
+        window.onClick(2009)
+        grid_control = window._grid_control_for_target(0, 0)
+        self.assertIsNotNone(grid_control)
+        window.setFocusId(grid_control)
+
+        addon.settings["local_path"] = ""
+        window._open_settings()
+        OwnerDrainedWindow.drain(window)
+
+        self.assertEqual("home", window.screen)
+        self.assertFalse(window.getControl(2009).isVisible())
+        self.assertIsNotNone(window.getFocusId())
+        self.assertTrue(window.getControl(window.getFocusId()).isVisible())
+
+    def test_clearing_local_path_on_nonlocal_screen_refreshes_without_home_redirect(self):
+        addon = Addon()
+        window = create_window(addon, providers=self.providers, gui=self.xbmcgui)
+        self.addCleanup(window.close_resources)
+        window.onClick(2002)
+        self.assertEqual("movies", window.screen)
+
+        addon.settings["local_path"] = " \t "
+        window._open_settings()
+        OwnerDrainedWindow.drain(window)
+
+        self.assertEqual("movies", window.screen)
+        self.assertFalse(window.getControl(2009).isVisible())
+        self.assertTrue(window.getControl(2006).isVisible())
 
     def test_selected_hero_card_hides_frame_on_actions_and_top_navigation(self):
         self.window.doModal()
