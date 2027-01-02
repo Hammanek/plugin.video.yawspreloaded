@@ -1247,6 +1247,88 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(service.lease.acquire())
         # The original ready state remains readable; publication is epoch-fenced.
 
+    def test_interactive_first_background_join_survives_last_ui_ack(self):
+        service = self.start()
+        caller = self.store()
+        independent = self.store()
+        shared_request = protocol.show_request(500)
+        original = caller.join(shared_request, WAITER)
+        initial_job = next(job for job in self.manifest()["jobs"] if job["job_id"] == original["job_id"])
+
+        prefetch = independent.submit([shared_request])[0]
+        self.assertEqual(prefetch["status"], "joined")
+        self.assertEqual(prefetch["job_id"], original["job_id"])
+        caller.acknowledge(original["job_id"], WAITER)
+
+        persisted = next(job for job in independent._load()["jobs"] if job["job_id"] == original["job_id"])
+        self.assertEqual(persisted["state"], "queued")
+        self.assertFalse(persisted["interactive"])
+        self.assertTrue(persisted["priority"])
+        self.assertTrue(persisted["reservation"])
+        self.assertEqual(persisted["waiters"], [])
+        self.assertEqual(persisted["attempts"], 0)
+        self.assertEqual(set(persisted), set(initial_job))
+        self.assertIs(type(persisted["interactive"]), bool)
+        claim = service.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+        self.assertIsNotNone(claim)
+        self.assertEqual(claim["job_id"], original["job_id"])
+        expected = result(original["job_id"], "shared")
+        service.complete(claim, expected)
+
+        rejoined = caller.join(shared_request, WAITER)
+        self.assertEqual(rejoined["job_id"], original["job_id"])
+        self.assertEqual(independent.read_wait_result(original["job_id"], WAITER), expected)
+
+    def test_prefetch_first_ui_join_still_survives_last_ui_ack(self):
+        service = self.start()
+        caller = self.store()
+        shared_request = protocol.show_request(501)
+        prefetch = self.submit_one(caller, shared_request)
+        joined = caller.join(shared_request, WAITER)
+        self.assertEqual(joined["job_id"], prefetch["job_id"])
+
+        caller.acknowledge(prefetch["job_id"], WAITER)
+
+        job = next(job for job in self.manifest()["jobs"] if job["job_id"] == prefetch["job_id"])
+        self.assertEqual(job["state"], "queued")
+        self.assertFalse(job["interactive"])
+        self.assertTrue(job["priority"])
+        self.assertTrue(job["reservation"])
+        claim = service.claim_next(SERVICE_EPOCH, CLAIM_TOKEN)
+        self.assertEqual(claim["job_id"], prefetch["job_id"])
+        service.complete(claim, result(prefetch["job_id"]))
+
+    def test_background_participation_respects_full_target_class_capacity(self):
+        for initial_state in ("queued", "backlog"):
+            with self.subTest(initial_state=initial_state):
+                root = os.path.join(self.root, "mixed-capacity-" + initial_state)
+                self.start(self.store(root))
+                caller = self.store(root)
+                shared_request = protocol.show_request(502)
+                if initial_state == "backlog":
+                    blocker = caller.join(protocol.show_request(503), waiter(2))
+                    self.assertEqual(blocker["status"], "accepted")
+                original = caller.join(shared_request, WAITER)
+                for media_id in range(1, 97):
+                    row = self.submit_one(caller, request(media_id))
+                    self.assertEqual(row["status"], "accepted")
+
+                joined = caller.submit([shared_request])[0]
+
+                self.assertEqual(joined["status"], "backpressured")
+                self.assertEqual(joined["code"], "BACKPRESSURED")
+                after = self.manifest(root)
+                job = next(job for job in after["jobs"] if job["job_id"] == original["job_id"])
+                self.assertTrue(job["interactive"])
+                self.assertEqual(job["state"], initial_state)
+                self.assertEqual(job["waiters"], [WAITER])
+                self.assertEqual(sum(item["reservation"] and not item["interactive"] for item in after["jobs"]), 32)
+                self.assertEqual(sum(item["state"] == "backlog" and not item["interactive"] for item in after["jobs"]), 64)
+                self.assertEqual(sum(item["reservation"] and item["interactive"] for item in after["jobs"]), 1)
+                caller.acknowledge(original["job_id"], WAITER)
+                job = next(job for job in self.manifest(root)["jobs"] if job["job_id"] == original["job_id"])
+                self.assertEqual(job["state"], "aborted")
+
     def test_last_waiter_aborts_only_unclaimed_interactive_work_before_worker_http(self):
         service = self.store()
         forbidden = mock.Mock(side_effect=AssertionError("HTTP engine must not be constructed"))

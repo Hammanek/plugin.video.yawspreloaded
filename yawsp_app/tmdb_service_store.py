@@ -977,7 +977,7 @@ class ServiceStateStore:
                     manifest_bytes,
                 )
                 collision = None
-                old_waiter_count = old_priority = None
+                old_waiter_count = old_priority = old_interactive = None
                 appended = None
                 evicted = []
 
@@ -989,6 +989,7 @@ class ServiceStateStore:
                     if collision is not None:
                         del collision["waiters"][old_waiter_count:]
                         collision["priority"] = old_priority
+                        collision["interactive"] = old_interactive
                     if evicted:
                         document["tombstones"][:] = evicted[0][2]
                         for index, job, _tombstones in reversed(evicted):
@@ -1006,6 +1007,22 @@ class ServiceStateStore:
                         )
                         old_waiter_count = len(collision["waiters"])
                         old_priority = collision["priority"]
+                        old_interactive = collision["interactive"]
+                        if (
+                            not interactive
+                            and collision["interactive"]
+                            and collision["state"] in ("queued", "backlog")
+                        ):
+                            ledger_name = "reservations" if collision["state"] == "queued" else "backlog"
+                            cap = BACKGROUND_RESERVATIONS if ledger_name == "reservations" else BACKGROUND_BACKLOG
+                            if ledger[ledger_name][False] >= cap:
+                                rollback()
+                                rows.append(self._row_backpressured(request, "BACKPRESSURED"))
+                                continue
+                            collision["interactive"] = False
+                            collision["priority"] = True
+                            ledger[ledger_name][True] -= 1
+                            ledger[ledger_name][False] += 1
                         if waiter_id is not None and waiter_id not in collision["waiters"]:
                             if waiter_count >= TOTAL_WAITERS:
                                 rollback()
