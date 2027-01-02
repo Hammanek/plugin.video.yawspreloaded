@@ -195,6 +195,82 @@ class LocalLibraryTests(unittest.TestCase):
         self.assertEqual("Show", shows.cards[0].title)
         self.assertEqual(1, sum(path == "/3/search/tv" for path, params in tmdb.calls))
 
+    def test_null_artwork_preserves_committed_matches_and_reopened_cards(self):
+        matched_movie = movie()
+        matched_movie["poster_path"] = None
+        matched_movie["backdrop_path"] = None
+        matched_show = show()
+        matched_show["poster_path"] = None
+        matched_show["backdrop_path"] = None
+        tmdb = FakeTMDB({
+            "/3/search/movie": lambda params: {"results": [matched_movie] if params["query"] == "Oppenheimer" else []},
+            "/3/search/tv": {"results": [matched_show]},
+        })
+        files = self.mixed_files()
+        service = self.service(files, tmdb)
+
+        failure = None
+        try:
+            first_rails = service.open_library()
+        except TypeError as error:
+            failure = error
+
+        document = self.cache.load()
+        matches = document["sources"][self.source.source_id]["matches"]
+        self.assertIsNone(matches["en-US|movie|oppenheimer|2023"]["metadata"]["poster_path"])
+        self.assertIsNone(matches["en-US|movie|oppenheimer|2023"]["metadata"]["backdrop_path"])
+        self.assertIsNone(matches["en-US|tv|show|0"]["metadata"]["poster_path"])
+        self.assertIsNone(matches["en-US|tv|show|0"]["metadata"]["backdrop_path"])
+        if failure is not None:
+            self.fail("Committed null artwork prevented local cards: {0}".format(failure))
+
+        reload_tmdb = FakeTMDB()
+        reopened = self.service(files, reload_tmdb, cache=AtomicJsonCache(self.cache.path))
+        second_rails = reopened.open_library()
+        self.assertEqual(first_rails, second_rails)
+        self.assertEqual([], reload_tmdb.calls)
+        for movies, shows in (first_rails, second_rails):
+            movie_card, unmatched_card = movies.cards
+            show_card, = shows.cards
+            self.assertEqual({}, dict(movie_card.art))
+            self.assertEqual({}, dict(show_card.art))
+            self.assertEqual({}, dict(unmatched_card.art))
+            self.assertEqual("Oppenheimer", movie_card.title)
+            self.assertEqual("Show", show_card.title)
+            self.assertEqual(self.source.file_id("Oppenheimer.2023.mkv"), movie_card.media_id)
+            self.assertEqual(movie_card.media_id, movie_card.action)
+            self.assertEqual(show_card.media_id, show_card.action)
+            self.assertEqual(("Action",), movie_card.genres)
+            self.assertEqual(("Drama",), show_card.genres)
+            self.assertEqual(8.5, movie_card.rating)
+            self.assertEqual(8.0, show_card.rating)
+            self.assertEqual("Unknown", unmatched_card.title)
+            self.assertEqual((), unmatched_card.genres)
+            self.assertEqual(0.0, unmatched_card.rating)
+
+    def test_local_art_requires_nonempty_string_paths(self):
+        cases = [
+            ({"poster_path": None, "backdrop_path": None}, {}),
+            ({}, {}),
+            ({"poster_path": "", "backdrop_path": ""}, {}),
+            ({"poster_path": 42, "backdrop_path": ["/background.jpg"]}, {}),
+            ({"poster_path": "/poster.jpg", "backdrop_path": None}, {
+                "poster": "https://image.tmdb.org/t/p/w500/poster.jpg",
+                "thumb": "https://image.tmdb.org/t/p/w500/poster.jpg",
+            }),
+            ({"poster_path": None, "backdrop_path": "/background.jpg"}, {
+                "fanart": "https://image.tmdb.org/t/p/w780/background.jpg",
+            }),
+            ({"poster_path": "/poster.jpg", "backdrop_path": "/background.jpg"}, {
+                "poster": "https://image.tmdb.org/t/p/w500/poster.jpg",
+                "thumb": "https://image.tmdb.org/t/p/w500/poster.jpg",
+                "fanart": "https://image.tmdb.org/t/p/w780/background.jpg",
+            }),
+        ]
+        for metadata, expected in cases:
+            with self.subTest(metadata=metadata):
+                self.assertEqual(expected, LocalLibraryService._art(metadata))
+
     def test_without_api_key_all_content_remains_browsable(self):
         tmdb = FakeTMDB()
         service = self.service(self.mixed_files(), tmdb, api_key="")

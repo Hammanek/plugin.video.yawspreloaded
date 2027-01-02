@@ -152,10 +152,12 @@ class LocalLibraryService:
     def _art(metadata, movie=True):
         if not metadata:
             return {}
+        poster = metadata.get("poster_path")
+        backdrop = metadata.get("backdrop_path")
         values = {
-            "poster": _IMAGE_URL + "w500" + metadata.get("poster_path", ""),
-            "thumb": _IMAGE_URL + "w500" + metadata.get("poster_path", ""),
-            "fanart": _IMAGE_URL + "w780" + metadata.get("backdrop_path", ""),
+            "poster": _IMAGE_URL + "w500" + poster if isinstance(poster, str) and poster else "",
+            "thumb": _IMAGE_URL + "w500" + poster if isinstance(poster, str) and poster else "",
+            "fanart": _IMAGE_URL + "w780" + backdrop if isinstance(backdrop, str) and backdrop else "",
         }
         return {key: value for key, value in values.items() if value and not value.endswith(("w500", "w780"))}
 
