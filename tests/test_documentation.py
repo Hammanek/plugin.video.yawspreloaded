@@ -1441,6 +1441,10 @@ class KodiRepositoryPublicationTests(unittest.TestCase):
         self.assertEqual(1, self.workflow.count("cmp -s "))
 
     def test_workflow_separates_generator_pages_bootstrap_and_focused_tests(self):
+        tools_checkout = self.workflow.split(
+            "- name: Check out current publication tools", 1
+        )[1].split("- name:", 1)[0]
+        self.assertIn("ref: main", tools_checkout)
         for phrase in (
             "path: source",
             'SOURCE: ${{ github.workspace }}/source',

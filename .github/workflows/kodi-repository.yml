@@ -31,6 +31,7 @@ jobs:
       - name: Check out current publication tools
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: main
           path: source
           fetch-depth: 0
           persist-credentials: true
