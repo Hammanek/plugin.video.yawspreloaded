@@ -483,7 +483,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_readme_preserves_version_installation_and_tmdb_qr_setup(self):
         addon_version = ET.parse(str(ROOT / "addon.xml")).getroot().get("version")
-        self.assertEqual(addon_version, "2.5.8")
+        self.assertEqual(addon_version, "2.5.9")
         self.assertIn("verze-{0}-blue.svg".format(addon_version), self.readme)
         self.assertIn(
             "releases/download/v{0}/plugin.video.yawspreloaded-{0}.zip".format(addon_version),
@@ -575,7 +575,7 @@ class DocumentationContractTests(unittest.TestCase):
 
     def test_addon_news_is_concise_xml_for_the_current_nocturne_release(self):
         addon = ET.parse(str(ROOT / "addon.xml")).getroot()
-        self.assertEqual(addon.get("version"), "2.5.8")
+        self.assertEqual(addon.get("version"), "2.5.9")
         news = addon.findtext("./extension[@point='xbmc.addon.metadata']/news")
         self.assertIsNotNone(news)
         normalized = " ".join(news.split())
@@ -1390,7 +1390,7 @@ class KodiRepositoryPublicationTests(unittest.TestCase):
         self.assertIn("### Ruční instalace release ZIP", installation)
         self.assertIn(
             "https://github.com/Hammanek/plugin.video.yawspreloaded/releases/"
-            "download/v2.5.8/plugin.video.yawspreloaded-2.5.8.zip",
+            "download/v2.5.9/plugin.video.yawspreloaded-2.5.9.zip",
             installation,
         )
 
