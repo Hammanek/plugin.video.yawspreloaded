@@ -1,4 +1,5 @@
 import copy
+from collections import Counter
 from datetime import date
 import os
 import subprocess
@@ -9,11 +10,13 @@ import time
 import unittest
 from unittest import mock
 
+from yawsp_app.genre_file_cache import GenreFileCache
 from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.local_media import ParsedMedia
 from yawsp_app.local_scanner import LocalFile, LocalScanAborted, LocalSource, ScanResult
 from yawsp_app.local_library import LocalLibraryService
-from yawsp_app.tmdb import TMDBError
+from yawsp_app.netflix_data import Card
+from yawsp_app.tmdb import GenreRepository, TMDBError
 
 
 ROOT = "smb://MINIPC/Elements/Filmy"
@@ -233,6 +236,142 @@ class LocalLibraryTests(unittest.TestCase):
         self.assertIn(("/3/tv/10/season/1", {}), tmdb.calls)
         self.assertNotIn(8, [card.season for card in seasons.cards])
         self.assertTrue(all(card.media_id != 10 for card in shows.cards + seasons.cards + episodes.cards))
+
+    def test_genre_file_is_read_once_per_needed_kind_for_each_open(self):
+        files = []
+        matches = {}
+        for index in range(250):
+            movie_title = "Movie {0:03d}".format(index)
+            show_title = "Show {0:03d}".format(index)
+            files.append(local(
+                "Movies/{0}.2023.mkv".format(movie_title),
+                ParsedMedia("movie", movie_title, 2023),
+            ))
+            files.append(local(
+                "{0}/{0}.S01E01.mkv".format(show_title),
+                ParsedMedia("episode", show_title, 2024, 1, 1),
+            ))
+            matches["en-US|movie|{0}|2023".format(movie_title.casefold())] = {
+                "metadata": movie(1000 + index, movie_title),
+            }
+            matches["en-US|tv|{0}|2024".format(show_title.casefold())] = {
+                "metadata": show(2000 + index, show_title),
+            }
+        self.cache.save({"version": 1, "sources": {self.source.source_id: {
+            "files": {}, "matches": matches, "details": {},
+        }}})
+        genre_path = os.path.join(self.tempdir.name, "genres.json")
+        file_cache = GenreFileCache(genre_path)
+        file_cache.store("movie", "en-US", {"28": "Action"})
+        file_cache.store("tv", "en-US", {"18": "Drama"})
+        tmdb = FakeTMDB()
+        service = LocalLibraryService(
+            Runtime(), tmdb, self.cache, lambda: self.source,
+            lambda: self.language[0], lambda source, current_year: scan(files),
+            genre_repository=GenreRepository(file_cache),
+        )
+
+        with mock.patch.object(file_cache, "get", wraps=file_cache.get) as actual_get:
+            movies, shows = service.open_library()
+            reads = Counter(call.args for call in actual_get.call_args_list)
+            self.assertEqual({
+                ("movie", "en-US"): 1,
+                ("tv", "en-US"): 1,
+            }, dict(reads))
+
+            self.assertEqual(["Movie {0:03d}".format(index) for index in range(250)], [card.title for card in movies.cards])
+            self.assertEqual(["Show {0:03d}".format(index) for index in range(250)], [card.title for card in shows.cards])
+            self.assertTrue(all(type(card) is Card for card in movies.cards + shows.cards))
+            self.assertTrue(all(type(card.genres) is tuple for card in movies.cards + shows.cards))
+            self.assertTrue(all(type(card.rating) is float for card in movies.cards + shows.cards))
+            self.assertTrue(all(isinstance(card.media_id, str) and isinstance(card.action, str) for card in movies.cards + shows.cards))
+            self.assertEqual([("Action",)] * 250, [card.genres for card in movies.cards])
+            self.assertEqual([("Drama",)] * 250, [card.genres for card in shows.cards])
+            self.assertEqual([], tmdb.calls)
+
+            file_cache.store("movie", "en-US", {"28": "Updated action"})
+            actual_get.reset_mock()
+            updated_movies, unused_shows = service.open_library()
+            reads = Counter(call.args for call in actual_get.call_args_list)
+            self.assertEqual({
+                ("movie", "en-US"): 1,
+                ("tv", "en-US"): 1,
+            }, dict(reads))
+            self.assertEqual([("Updated action",)] * 250, [card.genres for card in updated_movies.cards])
+
+    def test_genre_cards_keep_literal_fallback_and_language_values(self):
+        cases = {
+            "en-US": (("Action",), ("Drama",)),
+            "cs-CZ": (("Akční",), ("České drama",)),
+            "missing": ((), ()),
+            "corrupt": ((), ()),
+            "none": ((), ()),
+        }
+        for case, (movie_genres, show_genres) in cases.items():
+            with self.subTest(case=case):
+                language = case if case in ("en-US", "cs-CZ") else "en-US"
+                genre_path = os.path.join(self.tempdir.name, "genres-" + case + ".json")
+                repository = None
+                if case != "none":
+                    file_cache = GenreFileCache(genre_path)
+                    repository = GenreRepository(file_cache)
+                    if language in ("en-US", "cs-CZ") and case == language:
+                        file_cache.store("movie", language, {"28": movie_genres[0]})
+                        file_cache.store("tv", language, {"18": show_genres[0]})
+                    elif case == "corrupt":
+                        with open(genre_path, "wb") as output:
+                            output.write(b"{broken")
+                service = LocalLibraryService(
+                    Runtime(), self.matched_tmdb(),
+                    AtomicJsonCache(os.path.join(self.tempdir.name, "local-" + case + ".json")),
+                    lambda: self.source, lambda: language,
+                    lambda source, current_year: scan(self.mixed_files()),
+                    genre_repository=repository,
+                )
+                movies, shows = service.open_library()
+                self.assertEqual((
+                    Card(
+                        media="movie",
+                        media_id="ec9fea456777ae46164075b7e142706befd13662266050d2133c53c835c27615:Oppenheimer.2023.mkv",
+                        title="Oppenheimer", original_title="Oppenheimer", year=2023,
+                        genres=movie_genres, rating=8.5, plot="Oppenheimer plot",
+                        art={
+                            "poster": "https://image.tmdb.org/t/p/w500/movie.jpg",
+                            "thumb": "https://image.tmdb.org/t/p/w500/movie.jpg",
+                            "fanart": "https://image.tmdb.org/t/p/w780/movie-bg.jpg",
+                        },
+                        action="ec9fea456777ae46164075b7e142706befd13662266050d2133c53c835c27615:Oppenheimer.2023.mkv",
+                    ),
+                    Card(
+                        media="movie",
+                        media_id="ec9fea456777ae46164075b7e142706befd13662266050d2133c53c835c27615:Unknown.2020.mkv",
+                        title="Unknown", original_title="Unknown", year=2020,
+                        genres=(), rating=0.0, plot="Unrecognized", art={},
+                        action="ec9fea456777ae46164075b7e142706befd13662266050d2133c53c835c27615:Unknown.2020.mkv",
+                    ),
+                ), movies.cards)
+                self.assertEqual((Card(
+                    media="tvshow", media_id="cc91b2a692b3f4e72e13c2311247b0bf7750b8c1e900b09a54a5d7080aa8c147",
+                    title="Show", original_title="Show", year=2024,
+                    genres=show_genres, rating=8.0, plot="Show plot",
+                    art={
+                        "poster": "https://image.tmdb.org/t/p/w500/show.jpg",
+                        "thumb": "https://image.tmdb.org/t/p/w500/show.jpg",
+                        "fanart": "https://image.tmdb.org/t/p/w780/show-bg.jpg",
+                    }, action="cc91b2a692b3f4e72e13c2311247b0bf7750b8c1e900b09a54a5d7080aa8c147",
+                ),), shows.cards)
+
+    def test_empty_library_does_not_read_genre_file(self):
+        file_cache = GenreFileCache(os.path.join(self.tempdir.name, "empty-genres.json"))
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), self.cache, lambda: self.source,
+            lambda: self.language[0], lambda source, current_year: scan([]),
+            genre_repository=GenreRepository(file_cache),
+        )
+        with mock.patch.object(file_cache, "get", wraps=file_cache.get) as actual_get:
+            movies, = service.open_library()
+        self.assertEqual((), movies.cards)
+        self.assertEqual([], actual_get.call_args_list)
 
     def test_cache_reuse_and_language_invalidation(self):
         tmdb = self.matched_tmdb()

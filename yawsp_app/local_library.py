@@ -324,17 +324,19 @@ class LocalLibraryService:
         self._playback_files = frozenset(self._source_state.get("files", ()))
         error = self.runtime.localized(30500) if catalog.incomplete else self.runtime.localized(30402) if catalog.tmdb_error else ""
         empty = not catalog.movies and not catalog.shows
+        movie_genres = self._genre_map("movie") if catalog.movies else {}
         movies = Rail(
             "local_movies", self.runtime.localized(30495),
-            tuple(sorted((self._movie_card(file, metadata) for file, metadata in catalog.movies), key=lambda card: czech_sort_key(card.title))),
+            tuple(sorted((self._movie_card(file, metadata, movie_genres) for file, metadata in catalog.movies), key=lambda card: czech_sort_key(card.title))),
             status="error" if empty and catalog.incomplete else "content" if catalog.movies else "empty",
             error=self.runtime.localized(30500) if empty and catalog.incomplete else self.runtime.localized(30498) if empty else error,
         )
         rails = [movies]
         if catalog.shows:
+            show_genres = self._genre_map("tv")
             rails.append(Rail(
                 "local_shows", self.runtime.localized(30496),
-                tuple(sorted((self._show_card(show) for show in catalog.shows.values()), key=lambda card: czech_sort_key(card.title))),
+                tuple(sorted((self._show_card(show, show_genres) for show in catalog.shows.values()), key=lambda card: czech_sort_key(card.title))),
                 status="content", error=error,
             ))
         return tuple(rails)
@@ -481,11 +483,10 @@ class LocalLibraryService:
             status="content" if files else "empty",
         )
 
-    def _movie_card(self, file, metadata):
+    def _movie_card(self, file, metadata, genre_map):
         parsed = file.parsed
         title, original = self._name(metadata, movie=True)
         title = title or parsed.title or self.runtime.localized(30501)
-        genre_map = self._genre_map("movie")
         return Card(
             media="movie", media_id=self.source_loader().file_id(file.relative_path),
             title=title, original_title=original or title,
@@ -496,10 +497,9 @@ class LocalLibraryService:
             art=self._art(metadata), action=self.source_loader().file_id(file.relative_path),
         )
 
-    def _show_card(self, show):
+    def _show_card(self, show, genre_map):
         metadata = show.metadata
         unused_title, original = self._name(metadata, movie=False)
-        genre_map = self._genre_map("tv")
         return Card(
             media="tvshow", media_id=show.show_id, title=show.title,
             original_title=original or show.title, year=show.year,
