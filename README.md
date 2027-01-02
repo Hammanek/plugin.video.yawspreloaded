@@ -5,6 +5,13 @@
 [![Verze](https://img.shields.io/badge/verze-2.5.8-blue.svg)](https://github.com/Hammanek/plugin.video.yawspreloaded)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
+> [!IMPORTANT]
+> **DŮLEŽITÉ – automatické aktualizace přes oficiální repozitář YAWsP Reloaded!**
+>
+> **[Repozitář už funguje: https://hammanek.github.io/plugin.video.yawspreloaded/](https://hammanek.github.io/plugin.video.yawspreloaded/)**
+>
+> **Přidejte jej do Kodi jednou a další verze už nemusíte stahovat ručně.** Stačí nainstalovat [repozitářový ZIP](https://hammanek.github.io/plugin.video.yawspreloaded/repository.yawspreloaded/repository.yawspreloaded-1.0.0.zip) přes **Doplňky → Instalovat ze souboru zip**. Podrobný postup najdete níže v části [Automatické aktualizace](#automatické-aktualizace).
+
 ![Nocturne – domovská obrazovka YAWsP Reloaded](docs/screenshots/nocturne-home.png)
 
 *Režim Nocturne v nativním Kodi 21.2 s reálnými daty katalogu a watchlistu. Snímek pochází z izolované testovací instalace; jde o historický vzhled před aktuální vertikální mřížkou, nikoli o grafický návrh ani důkaz nové navigace či návratu z přehrávání.*
