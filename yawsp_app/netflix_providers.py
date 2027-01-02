@@ -12,9 +12,10 @@ import threading
 import requests
 
 try:
-    from urllib.parse import urlencode
+    from urllib.parse import urlencode, urljoin, urlsplit
 except ImportError:  # pragma: no cover
     from urllib import urlencode
+    from urlparse import urljoin, urlsplit
 
 from yawsp_app import tmdb_service_protocol as protocol
 from yawsp_app.discovery_ui import CATALOG_SOURCES, _normalize_service_record
@@ -621,16 +622,44 @@ class NetflixProviders:
             key: value for key, value in inherited.items()
             if key.lower() not in ("range", "cookie", "wst")
         })
+
+        def https_origin(url):
+            try:
+                parsed = urlsplit(url)
+                port = parsed.port
+            except (TypeError, ValueError):
+                return None
+            if parsed.scheme.lower() != "https" or not parsed.hostname:
+                return None
+            return parsed.scheme.lower(), parsed.hostname, 443 if port is None else port
+
         try:
-            response = session.get(
-                link,
-                headers={"wst": token},
-                stream=True,
-                timeout=(10, 60),
-            )
-            # FreePlaybackBuffer closes this exact producer session with the response.
-            response.session = session
-            return response
+            origin = https_origin(link)
+            if origin is None:
+                raise WebshareError("Webshare free playback rejected an unsafe URL")
+            current_url = link
+            for redirect_count in range(requests.models.DEFAULT_REDIRECT_LIMIT + 1):
+                response = session.get(
+                    current_url,
+                    headers={"wst": token},
+                    stream=True,
+                    timeout=(10, 60),
+                    allow_redirects=False,
+                )
+                location = response.headers.get("Location")
+                if response.status_code not in (301, 302, 303, 307, 308) or not location:
+                    # FreePlaybackBuffer closes this exact producer session with the response.
+                    response.session = session
+                    return response
+                if redirect_count >= requests.models.DEFAULT_REDIRECT_LIMIT:
+                    response.close()
+                    raise WebshareError("Webshare free playback exceeded its redirect limit")
+                next_url = urljoin(current_url, location)
+                if https_origin(next_url) != origin:
+                    response.close()
+                    raise WebshareError("Webshare free playback rejected an unsafe redirect")
+                response.close()
+                current_url = next_url
         except Exception:
             session.close()
             raise
@@ -662,8 +691,8 @@ class NetflixProviders:
                     trusted_name = info.findtext("name")
                     media_type = os.path.splitext(trusted_name)[1].lstrip(".").lower()
                     link = self.webshare.client.get_link(ident, token, "file_download")
-                    if not link:
-                        raise WebshareError("Webshare file link returned no media")
+                    if not link or "?error=" in link:
+                        raise WebshareError("Webshare file link returned no playable media")
                     path, lease = self._new_free_playback(
                         media_type, link, token, cancel,
                         bitrate_bps=_optional_bitrate(info.findtext("bitrate")), progress=progress,
@@ -676,7 +705,7 @@ class NetflixProviders:
                     return "link_failure", None
                 return "success", ResolvedPlayback(trusted_name, path, lease)
             link = self.webshare.client.get_link(ident, token)
-            if not link:
+            if not link or "?error=" in link:
                 return "link_failure", None
             headers = dict(getattr(self.runtime.session, "headers", {}))
             headers.update({"Cookie": "wst={0}".format(token)})

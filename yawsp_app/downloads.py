@@ -105,6 +105,15 @@ def stream_download(
             for chunk in response.iter_content(chunk_size=chunk_size):
                 if not chunk:
                     continue
+                if (
+                    declared_length is not None
+                    and bytes_written + len(chunk) > declared_length
+                ):
+                    raise DownloadError(
+                        "Download of {0} exceeds declared length: expected {1} bytes".format(
+                            display_name, declared_length
+                        )
+                    )
                 bytes_written += _write_all(output, chunk, display_name)
                 if (
                     progress is not None

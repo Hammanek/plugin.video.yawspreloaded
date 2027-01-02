@@ -422,6 +422,28 @@ class ClientTests(TMDBServiceTestCase):
         self.assertEqual(len(session.calls), 2)
         self.assertEqual(sum(clock.sleeps), 9)
 
+    def test_retry_after_numeric_and_http_date_are_capped_at_thirty_seconds(self):
+        clock = FakeClock()
+        retry_values = ("3600", formatdate(clock() + 3600, usegmt=True))
+        for retry_after in retry_values:
+            with self.subTest(retry_after=retry_after):
+                clock = FakeClock()
+                client, session, _, _ = self.make_client(
+                    [
+                        json_response(
+                            {}, status_code=429, headers={"Retry-After": retry_after}
+                        ),
+                        json_response({"ok": True}),
+                    ],
+                    clock=clock,
+                )
+
+                self.assertEqual(client.get("/3/example"), {"ok": True})
+
+                self.assertEqual(len(session.calls), 2)
+                self.assertEqual(sum(clock.sleeps), 30)
+                self.assertTrue(all(wait <= 0.25 for wait in clock.sleeps))
+
     def test_invalid_retry_after_uses_bounded_exponential_fallback_and_exhaustion_errors(self):
         for retry_after in (None, "invalid", "-2", "9" * 400):
             with self.subTest(retry_after=retry_after):

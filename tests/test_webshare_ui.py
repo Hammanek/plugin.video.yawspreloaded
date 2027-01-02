@@ -446,6 +446,13 @@ class WebshareUITests(unittest.TestCase):
         self.assertEqual(self.client.search_calls, [])
         self.assertEqual(self.client.api_calls, [])
 
+    def test_search_caps_api_page_limit_at_five_hundred(self):
+        self.handlers["search"](
+            {"action": "search", "what": "Movie", "limit": "999"}
+        )
+
+        self.assertEqual(self.client.search_calls[0][-2], 500)
+
     def test_browse_sentinel_displays_unfiltered_latest_results(self):
         self.client.search_page = XmlSearchPage(
             files=(xml("<file><name>Latest.mkv</name><ident>latest</ident><size>12</size></file>"),),

@@ -213,7 +213,7 @@ class TMDBClient:
             seconds = int(value)
             if seconds < 0:
                 raise ValueError("negative Retry-After")
-            return float(seconds)
+            return min(float(seconds), _FALLBACK_RETRY_CAP)
         except (ValueError, OverflowError):
             pass
 
@@ -224,7 +224,9 @@ class TMDBClient:
             if retry_at.tzinfo is None:
                 retry_at = retry_at.replace(tzinfo=timezone.utc)
             now = datetime.fromtimestamp(self.clock(), timezone.utc)
-            return max(0.0, (retry_at - now).total_seconds())
+            return min(
+                max(0.0, (retry_at - now).total_seconds()), _FALLBACK_RETRY_CAP
+            )
         except (TypeError, ValueError, OverflowError, OSError):
             return self._fallback_delay(retry_index)
 

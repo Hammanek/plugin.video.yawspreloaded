@@ -264,6 +264,20 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.destination))
         self.assertEqual(os.listdir(self.tempdir.name), [])
 
+    def test_overlong_chunk_never_writes_bytes_beyond_declared_length(self):
+        self.file_ops = RecordingWriteFileOps()
+        response = self.response(
+            headers={"Content-Length": "4"}, chunks=[b"abc", b"def"]
+        )
+
+        with self.assertRaisesRegex(DownloadError, "exceeds declared length"):
+            stream_download(response, self.destination, "Movie", self.file_ops)
+
+        self.assertEqual(self.file_ops.outputs[0].calls, [3])
+        self.assertFalse(os.path.exists(self.destination))
+        self.assertEqual(os.listdir(self.tempdir.name), [])
+        self.assertTrue(response.closed)
+
     def test_partial_adapter_writes_are_completed_and_counted_exactly(self):
         self.file_ops = LimitedWriteFileOps(limit=3)
         response = self.response(

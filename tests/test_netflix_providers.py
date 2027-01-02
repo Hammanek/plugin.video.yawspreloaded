@@ -625,17 +625,20 @@ class NetflixProviderTests(ProvidersFixture):
 
 class RecordingProducerSession:
     instances = []
+    next_responses = []
 
     def __init__(self):
         self.headers = {}
         self.calls = []
-        self.response = SimpleNamespace()
+        self.response = SimpleNamespace(headers={}, status_code=200)
+        self.responses = list(type(self).next_responses)
+        type(self).next_responses = []
         self.close_calls = 0
         type(self).instances.append(self)
 
     def get(self, url, **kwargs):
         self.calls.append((url, kwargs))
-        return self.response
+        return self.responses.pop(0) if self.responses else self.response
 
     def close(self):
         self.close_calls += 1
@@ -683,6 +686,7 @@ class FakeFreeClient:
     def __init__(self, is_vip=False, bitrate="400000"):
         self.is_vip = is_vip
         self.bitrate = bitrate
+        self.link = "https://cdn.invalid/private.mp4?token=private-token"
         self.calls = []
 
     def revalidate(self):
@@ -700,7 +704,7 @@ class FakeFreeClient:
 
     def get_link(self, ident, token, dtype="video_stream"):
         self.calls.append(("link", ident, token, dtype))
-        return "https://cdn.invalid/private.mp4?token=private-token"
+        return self.link
 
 
 class FreeWebsharePlaybackTests(ProvidersFixture):
@@ -725,6 +729,7 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
             "Cookie": "parent-cookie",
         })
         RecordingProducerSession.instances = []
+        RecordingProducerSession.next_responses = []
         self.session_patch = mock.patch(
             "requests.Session", RecordingProducerSession,
         )
@@ -782,6 +787,106 @@ class FreeWebsharePlaybackTests(ProvidersFixture):
         self.assertEqual(buffer.release_calls, 1)
         self.assertNotIn("private-token", repr(playback))
         self.assertNotIn("released", repr(playback).lower())
+
+    def test_error_link_is_link_failure_in_free_and_direct_branches(self):
+        for is_vip in (False, True):
+            with self.subTest(is_vip=is_vip):
+                cache = FakeBufferCache()
+                self.prepare(is_vip=is_vip, cache=cache)
+                self.client.link = "https://cdn.invalid/video?error=denied"
+
+                status, playback = self.provider.resolve_webshare_action(
+                    "play", "file-1", "Video.mp4"
+                )
+
+                self.assertEqual(status, "link_failure")
+                self.assertIsNone(playback)
+                self.assertEqual(cache.calls, [])
+                self.assertEqual(RecordingProducerSession.instances, [])
+
+    def test_free_response_forwards_wst_only_across_same_origin_https_redirects(self):
+        from tests.support.http_stubs import FakeResponse
+
+        self.prepare(cache=FakeBufferCache())
+        redirect = FakeResponse(
+            status_code=302,
+            headers={"Location": "https://cdn.invalid:443/video.mp4"},
+            url="https://cdn.invalid/start",
+        )
+        final = FakeResponse(url="https://cdn.invalid:443/video.mp4")
+        RecordingProducerSession.next_responses = [redirect, final]
+
+        response = self.provider._free_playback_response(
+            "https://cdn.invalid/start", "synthetic-token"
+        )
+
+        self.assertIs(response, final)
+        producer = RecordingProducerSession.instances[0]
+        self.assertEqual(
+            [url for url, _ in producer.calls],
+            ["https://cdn.invalid/start", "https://cdn.invalid:443/video.mp4"],
+        )
+        self.assertTrue(
+            all(call["headers"] == {"wst": "synthetic-token"} for _, call in producer.calls)
+        )
+        self.assertTrue(all(call["allow_redirects"] is False for _, call in producer.calls))
+        self.assertTrue(redirect.closed)
+        self.assertFalse(final.closed)
+
+    def test_free_response_rejects_cross_origin_redirect_without_leaking_target(self):
+        from tests.support.http_stubs import FakeResponse
+        from yawsp_app.webshare import WebshareError
+
+        for location in (
+            "http://cdn.invalid/video.mp4",
+            "https://other.invalid/video.mp4?credential=target-secret",
+            "https://cdn.invalid:444/video.mp4",
+        ):
+            with self.subTest(location=location):
+                self.prepare(cache=FakeBufferCache())
+                redirect = FakeResponse(
+                    status_code=302,
+                    headers={"Location": location},
+                    url="https://cdn.invalid/start",
+                )
+                RecordingProducerSession.next_responses = [redirect]
+
+                with self.assertRaises(WebshareError) as caught:
+                    self.provider._free_playback_response(
+                        "https://cdn.invalid/start", "synthetic-token"
+                    )
+
+                self.assertNotIn("target-secret", str(caught.exception))
+                producer = RecordingProducerSession.instances[0]
+                self.assertEqual(len(producer.calls), 1)
+                self.assertTrue(redirect.closed)
+                self.assertEqual(producer.close_calls, 1)
+
+    def test_free_response_redirects_are_bounded_and_closed(self):
+        import requests
+        from tests.support.http_stubs import FakeResponse
+        from yawsp_app.webshare import WebshareError
+
+        self.prepare(cache=FakeBufferCache())
+        responses = [
+            FakeResponse(
+                status_code=302,
+                headers={"Location": "/redirect-{0}".format(index)},
+                url="https://cdn.invalid/redirect-{0}".format(index),
+            )
+            for index in range(requests.models.DEFAULT_REDIRECT_LIMIT + 1)
+        ]
+        RecordingProducerSession.next_responses = responses
+
+        with self.assertRaisesRegex(WebshareError, "redirect limit"):
+            self.provider._free_playback_response(
+                "https://cdn.invalid/start", "synthetic-token"
+            )
+
+        producer = RecordingProducerSession.instances[0]
+        self.assertEqual(len(producer.calls), requests.models.DEFAULT_REDIRECT_LIMIT + 1)
+        self.assertTrue(all(response.closed for response in responses))
+        self.assertEqual(producer.close_calls, 1)
 
     def test_missing_or_invalid_bitrate_selects_complete_download_fallback(self):
         for bitrate in (None, "", "invalid", "0", "-1", "NaN", "inf", "-inf"):

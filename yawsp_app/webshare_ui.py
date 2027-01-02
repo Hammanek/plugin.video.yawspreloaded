@@ -495,7 +495,7 @@ def build_webshare_handlers(
                 update_listing = True
             category = params.get("category", operations.default_category())
             sort = params.get("sort", operations.default_sort())
-            limit = int(params.get("limit", 500))
+            limit = min(500, int(params.get("limit", 500)))
             offset = int(params.get("offset", 0))
             token = lazy_token()
             if not token:

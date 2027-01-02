@@ -1,5 +1,7 @@
 import hashlib
+import threading
 import unittest
+from unittest import mock
 from xml.etree import ElementTree as ET
 
 import requests
@@ -62,6 +64,39 @@ class TransportTests(unittest.TestCase):
 
         self.assertIsInstance(caught.exception.__cause__, ET.ParseError)
 
+    def test_valid_chunked_xml_is_parsed_without_content_access_and_closed(self):
+        response = FakeResponse(
+            chunks=[b"<response><status>OK</status>", b"<vip>0</vip></response>"],
+            forbid_content=True,
+        )
+        client, _, _ = client_for([response])
+
+        xml = client._post("user_data", {"wst": "token"})
+
+        self.assertEqual(xml.findtext("vip"), "0")
+        self.assertTrue(response.closed)
+
+    def test_declared_and_chunked_oversize_xml_close_before_parsing(self):
+        for declared in (True, False):
+            with self.subTest(declared=declared):
+                headers = {"Content-Length": str(4 * 1024 * 1024 + 1)} if declared else {}
+                chunks = None if declared else [b"<response>", b"x" * (4 * 1024 * 1024)]
+                response = FakeResponse(
+                    chunks=chunks,
+                    headers=headers,
+                    forbid_content=True,
+                )
+                client, _, _ = client_for([response])
+
+                with mock.patch(
+                    "yawsp_app.webshare.ET.fromstring",
+                    side_effect=AssertionError("oversize body reached XML parser"),
+                ):
+                    with self.assertRaisesRegex(WebshareError, "response is too large"):
+                        client._post("user_data", {"wst": "token"})
+
+                self.assertTrue(response.closed)
+
     def test_non_ok_search_response_is_a_domain_error(self):
         client, _, _ = client_for(
             [xml_response("<response><status>ERROR</status></response>")]
@@ -80,6 +115,83 @@ class TransportTests(unittest.TestCase):
 
 
 class AuthenticationTests(unittest.TestCase):
+    def test_shared_revalidation_lock_serializes_concurrent_authentication(self):
+        responses = [
+            xml_response("<response><status>OK</status><vip>0</vip></response>"),
+            xml_response("<response><status>OK</status><vip>0</vip></response>"),
+        ]
+        client, session, _ = client_for(responses, token="existing-token")
+        original_post = session.post
+        first_entered = threading.Event()
+        release_first = threading.Event()
+
+        def blocking_post(*args, **kwargs):
+            response = original_post(*args, **kwargs)
+            if response is responses[0]:
+                first_entered.set()
+                if not release_first.wait(2):
+                    raise AssertionError("timed out waiting to release first validation")
+            return response
+
+        session.post = blocking_post
+        results = []
+        errors = []
+        second_done = threading.Event()
+
+        def authenticate(capture_completion=False):
+            try:
+                results.append(client.revalidate())
+            except Exception as error:
+                errors.append(error)
+            finally:
+                if capture_completion:
+                    second_done.set()
+
+        first = threading.Thread(target=authenticate)
+        second = threading.Thread(target=authenticate, kwargs={"capture_completion": True})
+        first.start()
+        self.assertTrue(first_entered.wait(1))
+        second.start()
+        try:
+            self.assertFalse(
+                second_done.wait(0.1),
+                "second authentication entered while shared validation was locked",
+            )
+            self.assertEqual(len(session.calls), 1)
+        finally:
+            release_first.set()
+            first.join(2)
+            second.join(2)
+
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results, ["existing-token", "existing-token"])
+
+    def test_late_rejection_revalidates_and_preserves_replacement_token(self):
+        responses = [
+            xml_response("<response><status>ERROR</status></response>"),
+            xml_response("<response><status>OK</status><vip>0</vip></response>"),
+        ]
+        client, session, settings = client_for(responses, token="expired-token")
+        original_post = session.post
+
+        def replacing_post(*args, **kwargs):
+            response = original_post(*args, **kwargs)
+            if kwargs["data"] == {"wst": "expired-token"}:
+                settings.set("token", "replacement-token")
+            return response
+
+        session.post = replacing_post
+
+        self.assertEqual(client.revalidate(), "replacement-token")
+
+        self.assertEqual(settings.get("token"), "replacement-token")
+        self.assertEqual(
+            [call["kwargs"]["data"] for call in session.calls],
+            [{"wst": "expired-token"}, {"wst": "replacement-token"}],
+        )
+
     def test_token_from_another_account_is_never_reused(self):
         client, session, settings = client_for(
             [

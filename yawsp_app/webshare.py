@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import hashlib
 import logging
+import threading
 from typing import Tuple
 import uuid
 from xml.etree import ElementTree as ET
@@ -15,6 +16,8 @@ from yawsp_app.diagnostics import sanitize_exception
 
 _REALM = b":Webshare:"
 _TIMEOUT = 30
+_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+_RESPONSE_CHUNK_BYTES = 64 * 1024
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -47,64 +50,97 @@ class WebshareClient:
         self.settings = settings
         self.api_url = api_url if api_url.endswith("/") else api_url + "/"
         self.is_vip = None
+        self._auth_lock = threading.RLock()
 
     def _post(self, endpoint, data):
+        response = None
         try:
             response = self.session.post(
                 self.api_url + endpoint + "/", data=data, timeout=_TIMEOUT
             )
             response.raise_for_status()
+            content_length = next(
+                (
+                    value
+                    for name, value in response.headers.items()
+                    if str(name).casefold() == "content-length"
+                ),
+                None,
+            )
+            if content_length is not None:
+                try:
+                    declared_length = int(content_length)
+                except (TypeError, ValueError, OverflowError):
+                    declared_length = None
+                if declared_length is not None and declared_length > _MAX_RESPONSE_BYTES:
+                    raise WebshareError(
+                        "Webshare {0} response is too large".format(endpoint)
+                    )
+
+            body = bytearray()
+            for chunk in response.iter_content(chunk_size=_RESPONSE_CHUNK_BYTES):
+                if not chunk:
+                    continue
+                if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
+                    raise WebshareError(
+                        "Webshare {0} response is too large".format(endpoint)
+                    )
+                body.extend(chunk)
+            return ET.fromstring(bytes(body))
         except requests.RequestException as error:
             sanitize_exception(error)
             raise WebshareError(
                 "Webshare {0} request failed: {1}".format(endpoint, error)
             ) from error
-
-        try:
-            return ET.fromstring(response.content)
         except ET.ParseError as error:
             raise WebshareError(
                 "Webshare {0} returned malformed XML".format(endpoint)
             ) from error
+        finally:
+            if response is not None:
+                response.close()
 
-    def _reject_login(self):
-        self.is_vip = None
-        self.settings.set("token", "")
+    def _reject_login(self, expected_token):
+        if self.settings.get("token") == expected_token:
+            self.is_vip = None
+            self.settings.set("token", "")
         return None
 
     def login(self):
-        username = self.settings.get("wsuser")
-        password = self.settings.get("wspass")
-        if not username or not password:
-            return self._reject_login()
+        with self._auth_lock:
+            expected_token = self.settings.get("token")
+            username = self.settings.get("wsuser")
+            password = self.settings.get("wspass")
+            if not username or not password:
+                return self._reject_login(expected_token)
 
-        salt_xml = self._post("salt", {"username_or_email": username})
-        if not _is_ok(salt_xml):
-            return self._reject_login()
-        salt = _required_text(salt_xml, "salt")
+            salt_xml = self._post("salt", {"username_or_email": username})
+            if not _is_ok(salt_xml):
+                return self._reject_login(expected_token)
+            salt = _required_text(salt_xml, "salt")
 
-        encrypted_password = hashlib.sha1(
-            md5crypt(password.encode("utf-8"), salt.encode("utf-8")).encode("utf-8")
-        ).hexdigest()
-        digest = hashlib.md5(
-            username.encode("utf-8") + _REALM + encrypted_password.encode("utf-8")
-        ).hexdigest()
-        login_xml = self._post(
-            "login",
-            {
-                "username_or_email": username,
-                "password": encrypted_password,
-                "digest": digest,
-                "keep_logged_in": 1,
-            },
-        )
-        if not _is_ok(login_xml):
-            return self._reject_login()
+            encrypted_password = hashlib.sha1(
+                md5crypt(password.encode("utf-8"), salt.encode("utf-8")).encode("utf-8")
+            ).hexdigest()
+            digest = hashlib.md5(
+                username.encode("utf-8") + _REALM + encrypted_password.encode("utf-8")
+            ).hexdigest()
+            login_xml = self._post(
+                "login",
+                {
+                    "username_or_email": username,
+                    "password": encrypted_password,
+                    "digest": digest,
+                    "keep_logged_in": 1,
+                },
+            )
+            if not _is_ok(login_xml):
+                return self._reject_login(expected_token)
 
-        token = _required_text(login_xml, "token")
-        self.settings.set("token", token)
-        self.settings.set("token_wsuser_hash", hashlib.sha256(username.encode("utf-8")).hexdigest())
-        return token
+            token = _required_text(login_xml, "token")
+            self.settings.set("token", token)
+            self.settings.set("token_wsuser_hash", hashlib.sha256(username.encode("utf-8")).hexdigest())
+            return token
 
     def _validate_token(self, token):
         user_xml = self._post("user_data", {"wst": token})
@@ -117,25 +153,39 @@ class WebshareClient:
         return token
 
     def revalidate(self):
-        token = self.settings.get("token")
-        binding = hashlib.sha256(self.settings.get("wsuser").encode("utf-8")).hexdigest()
-        if token and self.settings.get("token_wsuser_hash") != binding:
-            self.is_vip = None
-            self.settings.set("token", "")
-            token = ""
-        if token:
-            if self._validate_token(token) is not None:
-                return token
-            self.is_vip = None
-            self.settings.set("token", "")
+        with self._auth_lock:
+            while True:
+                token = self.settings.get("token")
+                binding = hashlib.sha256(self.settings.get("wsuser").encode("utf-8")).hexdigest()
+                if token and self.settings.get("token_wsuser_hash") != binding:
+                    if self.settings.get("token") != token:
+                        continue
+                    self.is_vip = None
+                    self.settings.set("token", "")
+                    token = ""
+                if token:
+                    validated = self._validate_token(token)
+                    if self.settings.get("token") != token:
+                        # Another owner installed a token during the HTTP request.
+                        continue
+                    if validated is not None:
+                        return token
+                    self.is_vip = None
+                    self.settings.set("token", "")
 
-        token = self.login()
-        if token is None:
-            return None
-        self.is_vip = None
-        if self._validate_token(token) is None:
-            return self._reject_login()
-        return token
+                previous_token = self.settings.get("token")
+                token = self.login()
+                if token is None:
+                    if self.settings.get("token") != previous_token:
+                        continue
+                    return None
+                self.is_vip = None
+                validated = self._validate_token(token)
+                if self.settings.get("token") != token:
+                    continue
+                if validated is None:
+                    return self._reject_login(token)
+                return token
 
     def search(self, token, query, category, sort, limit, offset):
         xml = self._post(
