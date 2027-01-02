@@ -1,7 +1,11 @@
 import json
 import logging
 import os
+import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from xml.etree import ElementTree as ET
@@ -93,6 +97,132 @@ class SharedOperationTests(unittest.TestCase):
 
 
 class SearchHistoryTests(unittest.TestCase):
+    def test_independent_stores_reload_before_replacing_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            first = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            second = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            first.remember("A")
+            loaded = threading.Event()
+            release = threading.Event()
+            original_load = first._load_values
+            gated = [True]
+
+            def gated_load():
+                value = original_load()
+                if gated.pop() if gated else False:
+                    loaded.set()
+                    self.assertTrue(release.wait(5))
+                return value
+
+            first._load_values = gated_load
+            worker = threading.Thread(target=first.remember, args=("first",))
+            other = threading.Thread(target=second.remember, args=("second",))
+            worker.start()
+            self.assertTrue(loaded.wait(2))
+            other.start()
+            release.set()
+            worker.join(2)
+            other.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(other.is_alive())
+            self.assertEqual({"first", "second", "A"}, set(first.load()))
+
+    def test_malformed_history_is_not_replaced_by_a_mutation_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "wb") as output:
+                output.write(b"not valid json")
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            store.remember("new")
+            with open(path, "rb") as source:
+                self.assertEqual(b"not valid json", source.read())
+
+    def test_non_list_history_is_not_replaced_by_a_mutation_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "search_history")
+            with open(path, "wb") as output:
+                output.write(b'{"history": ["A"]}')
+            store = SearchHistoryStore(path, lambda: 20, logging.getLogger("test"))
+            store.remember("new")
+            with open(path, "rb") as source:
+                self.assertEqual(b'{"history": ["A"]}', source.read())
+
+    def test_child_process_mutations_retain_additions_and_removals(self):
+        script = r'''
+import logging
+import os
+import sys
+import time
+from yawsp_app.webshare_operations import SearchHistoryStore
+store = SearchHistoryStore(sys.argv[1], lambda: 20, logging.getLogger("test"))
+original_load = store._load_values
+first = [True]
+def gated_load():
+    value = original_load()
+    if first.pop() if first else False:
+        with open(sys.argv[4], "w") as output:
+            output.write("ready")
+        deadline = time.monotonic() + 10
+        while not os.path.exists(sys.argv[5]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not os.path.exists(sys.argv[5]):
+            raise RuntimeError("parent release missing")
+    return value
+store._load_values = gated_load
+if sys.argv[2] == "remember":
+    store.remember(sys.argv[3])
+else:
+    store.remove(sys.argv[3])
+'''
+        for actions, expected in (
+            ((("remember", "B"), ("remember", "C")), {"A", "B", "C"}),
+            ((("remember", "B"), ("remove", "A")), {"B"}),
+        ):
+            with self.subTest(actions=actions), tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "search_history")
+                with open(path, "w", encoding="utf-8") as output:
+                    json.dump(["A"], output)
+                children = []
+                for index, (operation, value) in enumerate(actions):
+                    ready = os.path.join(directory, "ready-{0}".format(index))
+                    release = os.path.join(directory, "release-{0}".format(index))
+                    process = subprocess.Popen(
+                        [sys.executable, "-c", script, path, operation, value, ready, release],
+                        cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    )
+                    children.append((process, ready, release))
+                try:
+                    pending = list(children)
+                    deadline = time.monotonic() + 15
+                    while pending and time.monotonic() < deadline:
+                        for child in list(pending):
+                            process, ready, release = child
+                            if os.path.exists(ready):
+                                with open(release, "w") as output:
+                                    output.write("go")
+                                pending.remove(child)
+                                break
+                            if process.poll() is not None:
+                                self.fail(process.stderr.read().decode("utf-8", "replace"))
+                        else:
+                            time.sleep(0.01)
+                    self.assertFalse(pending, "children did not acquire and release their turns")
+                    for process, unused_ready, unused_release in children:
+                        result = process.wait(10)
+                        error = process.stderr.read().decode("utf-8", "replace") if result else ""
+                        self.assertEqual(0, result, error)
+                    self.assertEqual(expected, set(SearchHistoryStore(path, lambda: 20, logging.getLogger("test")).load()))
+                finally:
+                    for process, unused_ready, release in children:
+                        if not os.path.exists(release):
+                            with open(release, "w") as output:
+                                output.write("go")
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait()
+                        process.stderr.close()
+
     def test_mixed_history_values_are_filtered_and_failed_save_preserves_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "search_history")

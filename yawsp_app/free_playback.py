@@ -18,6 +18,7 @@ from yawsp_app.free_playback_readiness import (
     remaining_media_seconds,
     required_media_bytes,
 )
+from yawsp_app.tmdb_service_store import _new_lock, _process_lock
 
 
 _CHUNK_SIZE = 256 * 1024
@@ -80,23 +81,40 @@ def _owner_marker_contents(identifier):
     return "yawsp-free-playback-v1:{0}\n".format(identifier).encode("ascii")
 
 
-def _has_valid_owner_marker(directory, identifier):
+def _has_valid_owner_marker(directory, identifier, descriptor=None):
     marker_path = os.path.join(directory, _OWNER_MARKER)
     expected = _owner_marker_contents(identifier)
     try:
         metadata = os.lstat(marker_path)
         if not stat.S_ISREG(metadata.st_mode):
             return False
+        if descriptor is not None:
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            return os.read(descriptor, len(expected) + 1) == expected
         with open(marker_path, "rb") as marker:
             return marker.read(len(expected) + 1) == expected
     except OSError:
         return False
 
 
-def _remove_marked_directory(directory, identifier):
-    """Remove known generated files, then rmdir only an empty owned directory."""
-    if not _has_valid_owner_marker(directory, identifier):
+def _remove_marked_directory(directory, identifier, owner_lease=None):
+    """Collect owned files only after their marker lease has been released."""
+    marker_path = os.path.join(directory, _OWNER_MARKER)
+    try:
+        if not stat.S_ISREG(os.lstat(marker_path).st_mode):
+            return
+    except OSError:
         return
+    with _process_lock(marker_path):
+        lease = owner_lease or _new_lock(marker_path)
+        if owner_lease is None and not lease.acquire(blocking=False):
+            return
+        valid = _has_valid_owner_marker(
+            directory, identifier, descriptor=lease._descriptor
+        )
+        lease.release()
+        if not valid:
+            return
     removable = True
     for name in _GENERATED_MEDIA_NAMES:
         generated_path = os.path.join(directory, name)
@@ -113,7 +131,7 @@ def _remove_marked_directory(directory, identifier):
     if not removable:
         return
     try:
-        os.remove(os.path.join(directory, _OWNER_MARKER))
+        os.remove(marker_path)
         os.rmdir(directory)
     except OSError:
         # Foreign, partial or locked artifacts remain untouched in place.
@@ -231,6 +249,7 @@ class FreePlaybackBuffer:
         self._cleanup_done = threading.Event()
         self._directory_created = False
         self._marker_created = False
+        self._owner_lease = None
 
     @property
     def path(self):
@@ -433,8 +452,15 @@ class FreePlaybackBuffer:
                 producer.join()
             # A factory may have published its response after the first close pass.
             self._close_network()
-            if self._directory_created and self._marker_created:
-                _remove_marked_directory(self._directory, self._identifier)
+            lease = self._owner_lease
+            self._owner_lease = None
+            if self._directory_created:
+                _remove_marked_directory(
+                    self._directory, self._identifier, owner_lease=lease
+                )
+            elif lease is not None:
+                with _process_lock(os.path.join(self._directory, _OWNER_MARKER)):
+                    lease.release()
         except Exception:
             # Cleanup is best-effort and must never expose third-party failures.
             pass
@@ -544,19 +570,21 @@ class FreePlaybackBuffer:
         os.makedirs(self._directory, exist_ok=False)
         self._directory_created = True
         marker_path = os.path.join(self._directory, _OWNER_MARKER)
-        temporary_marker = marker_path + ".tmp"
-        contents = _owner_marker_contents(self._identifier)
-        descriptor = os.open(
-            temporary_marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-        )
-        with os.fdopen(descriptor, "wb") as marker:
-            written = marker.write(contents)
+        with _process_lock(marker_path):
+            lease = _new_lock(marker_path)
+            if not lease.acquire(blocking=False):
+                raise FreePlaybackError("Local media ownership is already held")
+            self._owner_lease = lease
+            # The lock adapter creates one byte; replace it without changing the locked file.
+            contents = _owner_marker_contents(self._identifier)
+            descriptor = lease._descriptor
+            os.ftruncate(descriptor, 0)
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            written = os.write(descriptor, contents)
             if written != len(contents):
                 raise FreePlaybackError("Unable to initialize local media ownership")
-            marker.flush()
-            os.fsync(marker.fileno())
-        os.replace(temporary_marker, marker_path)
-        self._marker_created = True
+            os.fsync(descriptor)
+            self._marker_created = True
 
     def _produce(self):
         error = None

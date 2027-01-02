@@ -1,7 +1,10 @@
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 from unittest import mock
@@ -485,7 +488,7 @@ class FreePlaybackTests(unittest.TestCase):
                 self.assertEqual(response.close_calls, 1)
                 self.assertEqual(response.session.close_calls, 1)
 
-    def test_release_preserves_directory_when_generated_marker_is_missing(self):
+    def test_release_preserves_directory_when_generated_marker_is_invalid(self):
         response = ChunkedResponse(
             [EARLY_MP4], declared_length=len(EARLY_MP4)
         )
@@ -496,9 +499,10 @@ class FreePlaybackTests(unittest.TestCase):
         user_file = os.path.join(owned_directory, "user.keep")
         with open(user_file, "wb") as output:
             output.write(b"keep")
-        marker = os.path.join(owned_directory, OWNER_MARKER)
-        if os.path.exists(marker):
-            os.remove(marker)
+        descriptor = buffer._owner_lease._descriptor
+        os.ftruncate(descriptor, 0)
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        os.write(descriptor, b"invalid")
 
         buffer.release()
         self.wait_cleanup(buffer)
@@ -810,6 +814,92 @@ class FreePlaybackTests(unittest.TestCase):
         self.buffers.append(second)
         second.release()
         self.wait_cleanup(second)
+
+    def test_independent_cache_preserves_live_buffer_until_lease_release(self):
+        payload = media_payload("avi")
+        response = ChunkedResponse([payload], declared_length=len(payload))
+        buffer = self.make_buffer(response, "avi")
+        buffer.start()
+        waiter = self.wait_for(buffer)
+        self.assertIsNone(waiter.error)
+        directory = os.path.dirname(waiter.path)
+        foreign = os.path.join(directory, "user.keep")
+        with open(foreign, "wb") as output:
+            output.write(b"keep")
+        other = FreePlaybackCache(cache_root(buffer))
+
+        other.cleanup_stale(max_age_seconds=0)
+
+        self.assertTrue(os.path.isfile(waiter.path))
+        self.assertTrue(os.path.isfile(os.path.join(directory, OWNER_MARKER)))
+        buffer.release()
+        self.wait_cleanup(buffer)
+        other.cleanup_stale(max_age_seconds=0)
+        self.assertFalse(os.path.exists(waiter.path))
+        self.assertFalse(os.path.exists(os.path.join(directory, OWNER_MARKER)))
+        with open(foreign, "rb") as source:
+            self.assertEqual(b"keep", source.read())
+
+    def test_child_buffer_lease_survives_cleanup_and_hard_exit_recovers_it(self):
+        script = r'''
+import os
+import sys
+from yawsp_app.free_playback import FreePlaybackCache
+class Response:
+    def __init__(self):
+        self.headers = {"Content-Length": "8192"}
+        self.session = self
+    def raise_for_status(self):
+        pass
+    def iter_content(self, chunk_size):
+        yield b"RIFF\x24\x00\x00\x00AVI LIST" + bytes(8192 - 16)
+    def close(self):
+        pass
+cache = FreePlaybackCache(sys.argv[1])
+buffer = cache.create("avi", Response, bitrate_bps=0.8)
+buffer.start()
+path = buffer.wait_ready()
+with open(sys.argv[2], "w") as output:
+    output.write(os.path.dirname(path))
+deadline = __import__("time").monotonic() + 20
+while not os.path.exists(sys.argv[3]) and __import__("time").monotonic() < deadline:
+    __import__("time").sleep(0.01)
+os._exit(0)
+'''
+        root = os.path.join(self.tempdir.name, "process-cache")
+        ready = os.path.join(self.tempdir.name, "ready")
+        release = os.path.join(self.tempdir.name, "release-child")
+        child = subprocess.Popen(
+            [sys.executable, "-c", script, root, ready, release],
+            cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while not os.path.exists(ready) and child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            error = child.stderr.read().decode("utf-8", "replace") if child.poll() is not None else ""
+            self.assertTrue(os.path.exists(ready), "child did not publish a buffer: " + error)
+            with open(ready) as source:
+                directory = source.read()
+            media = os.path.join(directory, "playback.avi")
+            marker = os.path.join(directory, OWNER_MARKER)
+            FreePlaybackCache(root).cleanup_stale(max_age_seconds=0)
+            self.assertIsNone(child.poll())
+            self.assertTrue(os.path.isfile(media))
+            self.assertTrue(os.path.isfile(marker))
+            with open(release, "w") as output:
+                output.write("exit")
+            self.assertEqual(0, child.wait(10))
+            FreePlaybackCache(root).cleanup_stale(max_age_seconds=0)
+            self.assertFalse(os.path.exists(directory))
+        finally:
+            if not os.path.exists(release):
+                with open(release, "w") as output:
+                    output.write("exit")
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+            child.stderr.close()
 
     def test_cleanup_stale_removes_only_expired_owned_uuid_directories(self):
         now = 2_000_000.0

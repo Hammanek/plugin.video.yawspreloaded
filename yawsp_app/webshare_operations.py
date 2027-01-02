@@ -1,5 +1,6 @@
 """Detached Webshare listing and mutation operations shared by both UIs."""
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import tempfile
@@ -95,16 +96,37 @@ class SearchHistoryStore:
         self.size = size
         self.logger = logger
 
+    def _load_values(self):
+        if not os.path.exists(self.path):
+            return []
+        with open(self.path, "r", encoding="utf-8") as source:
+            value = json.load(source)
+        if not isinstance(value, list):
+            raise ValueError("Webshare search history root is not a list")
+        return [item for item in value if isinstance(item, str) and item.strip()]
+
     def load(self):
         try:
-            if not os.path.exists(self.path):
-                return []
-            with open(self.path, "r", encoding="utf-8") as source:
-                value = json.load(source)
-            return [item for item in value if isinstance(item, str) and item.strip()] if isinstance(value, list) else []
+            return self._load_values()
         except (OSError, UnicodeError, ValueError):
             self.logger.exception("Cannot load Webshare search history")
             return []
+
+    @contextmanager
+    def _mutation_lock(self):
+        from yawsp_app.tmdb_service_store import _new_lock, _process_lock
+
+        directory = os.path.dirname(self.path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        process_lock = _process_lock(self.path + ".lock")
+        with process_lock:
+            lock = _new_lock(self.path + ".lock")
+            lock.acquire()
+            try:
+                yield
+            finally:
+                lock.release()
 
     def _save(self, values):
         if not isinstance(values, list):
@@ -143,19 +165,27 @@ class SearchHistoryStore:
     def remember(self, value):
         if not value:
             return
-        values = self.load()
-        if value in values:
-            values.remove(value)
-        values.insert(0, value)
-        self._save(values[:int(self.size() or 20)])
+        try:
+            with self._mutation_lock():
+                values = self._load_values()
+                if value in values:
+                    values.remove(value)
+                values.insert(0, value)
+                self._save(values[:int(self.size() or 20)])
+        except (OSError, UnicodeError, ValueError):
+            self.logger.exception("Cannot update Webshare search history")
 
     def remove(self, value):
         if not value:
             return
-        values = self.load()
-        if value in values:
-            values.remove(value)
-            self._save(values)
+        try:
+            with self._mutation_lock():
+                values = self._load_values()
+                if value in values:
+                    values.remove(value)
+                    self._save(values)
+        except (OSError, UnicodeError, ValueError):
+            self.logger.exception("Cannot update Webshare search history")
 
 
 class WebshareOperations:

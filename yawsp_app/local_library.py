@@ -1,10 +1,13 @@
 """Cached TMDB enrichment and immutable cards for the local SMB catalog."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import math
+import os
 import posixpath
 import threading
+import time
 
 from yawsp_app.local_media import normalize_media_title
 from yawsp_app.local_scanner import LocalScanAborted, LocalSourceError
@@ -68,8 +71,47 @@ class LocalLibraryService:
         return document, state
 
     def _save(self):
-        if self._document is not None:
-            self.cache.save(self._document)
+        return self._document is not None and self.cache.save(self._document)
+
+    @contextmanager
+    def _storage_lock(self, cancel):
+        from yawsp_app.tmdb_service_store import _new_lock, _process_lock
+
+        cache_path = getattr(self.cache, "path", None)
+        if not isinstance(cache_path, str) or not cache_path:
+            raise LocalSourceError("Local library storage has no local lock path")
+        lock_path = os.path.abspath(cache_path) + ".lock"
+        try:
+            os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+        except OSError as error:
+            raise LocalSourceError("Local library storage is unavailable") from error
+        process_lock = _process_lock(lock_path)
+        deadline = time.monotonic() + 30
+        while not process_lock.acquire(blocking=False):
+            self._check_cancel(cancel)
+            if time.monotonic() >= deadline:
+                raise LocalSourceError("Local library is busy")
+            time.sleep(0.05)
+        lock = None
+        try:
+            try:
+                lock = _new_lock(lock_path)
+                while not lock.acquire(blocking=False):
+                    self._check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise LocalSourceError("Local library is busy")
+                    time.sleep(0.05)
+            except LocalScanAborted:
+                raise
+            except LocalSourceError:
+                raise
+            except Exception as error:
+                raise LocalSourceError("Local library lock is unavailable") from error
+            yield
+        finally:
+            if lock is not None:
+                lock.release()
+            process_lock.release()
 
     def _genre_map(self, media):
         if self.genres is None:
@@ -248,9 +290,10 @@ class LocalLibraryService:
                 tuple(merged[key] for key in sorted(merged)),
             )
         self._check_cancel(cancel)
+        if not self.cache.save(document):
+            raise LocalSourceError("Local library state could not be saved")
         self._document = document
         self._source_state = state
-        self._save()
         return _Catalog(movies, shows, result.incomplete, "tmdb" in errors)
 
     def _signature_for(self, source):
@@ -266,7 +309,9 @@ class LocalLibraryService:
         if source is None:
             return (Rail("local_movies", self.runtime.localized(30495), status="configuration", error=self.runtime.localized(30497)),)
         try:
-            catalog = self._scan(source, cancel)
+            with self._storage_lock(cancel):
+                # Reload only after acquiring ownership; other complete sources are retained.
+                catalog = self._scan(source, cancel)
         except LocalScanAborted:
             raise
         except LocalSourceError:
@@ -324,8 +369,21 @@ class LocalLibraryService:
         self._check_cancel(cancel)
         if not isinstance(metadata_value, dict):
             return None
-        details[key] = {"metadata": metadata_value}
-        self._save()
+        with self._storage_lock(cancel):
+            source = self.source_loader()
+            if source is None:
+                raise LocalSourceError("Local source is not configured")
+            document, state = self._load_state(source)
+            current = state["details"].get(key)
+            if current is not None:
+                metadata_value = current.get("metadata")
+            else:
+                state["details"][key] = {"metadata": metadata_value}
+                self._document = document
+                if not self._save():
+                    raise LocalSourceError("Local library details could not be saved")
+            self._document = document
+            self._source_state = state
         return metadata_value
 
     def open_seasons(self, show_id, cancel=None):

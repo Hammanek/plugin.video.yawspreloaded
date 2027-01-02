@@ -1,9 +1,13 @@
 import copy
 from datetime import date
 import os
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 
 from yawsp_app.json_cache import AtomicJsonCache
 from yawsp_app.local_media import ParsedMedia
@@ -396,18 +400,202 @@ class LocalLibraryTests(unittest.TestCase):
         self.assertEqual("error", movies.status)
         self.assertEqual("Some folders could not be read", movies.error)
 
-    def test_failed_cache_save_does_not_block_scanned_playback(self):
+    def test_failed_cache_save_does_not_publish_uncommitted_playback(self):
         cache = AtomicJsonCache(os.path.join(self.tempdir.name, "unwritable.json"))
         cache.save = lambda mapping: False
         service = self.service(self.mixed_files(), self.matched_tmdb(), cache=cache)
-        movies, unused_shows = service.open_library()
-        result = service.playback(movies.cards[0].action)
-        self.assertTrue(result.succeeded)
-        self.assertIn("Oppenheimer.2023.mkv", result.list_item.getPath())
+        movies = service.open_library()[0]
+        self.assertEqual("error", movies.status)
+        self.assertEqual("Local library unavailable", movies.error)
+        self.assertIsNone(service._catalog)
+        self.assertFalse(service.playback(self.source.file_id("Oppenheimer.2023.mkv")).succeeded)
+
+    def test_independent_owner_cannot_replace_newer_or_unrelated_source_state(self):
+        foreign = LocalSource("smb://foreign/share")
+        self.cache.save({"version": 1, "sources": {foreign.source_id: {
+            "files": {"Keep.mkv": {"media": "movie"}}, "matches": {}, "details": {},
+        }}})
+        first_cache = AtomicJsonCache(self.cache.path)
+        second_cache = AtomicJsonCache(self.cache.path)
+        first = self.service([local("Old.2020.mkv")], api_key="", cache=first_cache)
+        second = self.service([local("New.2024.mkv")], api_key="", cache=second_cache)
+        loaded = threading.Event()
+        release = threading.Event()
+        original_load = first_cache.load
+        gated = [True]
+
+        def gated_load():
+            value = original_load()
+            if gated.pop() if gated else False:
+                loaded.set()
+                self.assertTrue(release.wait(5))
+            return value
+
+        first_cache.load = gated_load
+        second_saving = threading.Event()
+        second_saved = threading.Event()
+        original_save = second_cache.save
+
+        def observed_save(document):
+            second_saving.set()
+            result = original_save(document)
+            second_saved.set()
+            return result
+
+        second_cache.save = observed_save
+        errors = []
+
+        def open_service(service):
+            try:
+                service.open_library()
+            except Exception as error:
+                errors.append(error)
+
+        old_worker = threading.Thread(target=open_service, args=(first,))
+        new_worker = threading.Thread(target=open_service, args=(second,))
+        old_worker.start()
+        self.assertTrue(loaded.wait(2))
+        new_worker.start()
+        if second_saving.wait(0.2):
+            self.assertTrue(second_saved.wait(2))
+        release.set()
+        old_worker.join(5)
+        new_worker.join(5)
+        self.assertFalse(old_worker.is_alive())
+        self.assertFalse(new_worker.is_alive())
+        self.assertEqual([], errors)
+        document = second_cache.load()
+        self.assertEqual({"New.2024.mkv"}, set(document["sources"][self.source.source_id]["files"]))
+        self.assertEqual({"Keep.mkv"}, set(document["sources"][foreign.source_id]["files"]))
+
+    def test_child_process_owners_cannot_restore_stale_or_drop_unrelated_state(self):
+        script = r'''
+import os
+import sys
+import time
+from datetime import date
+from yawsp_app.json_cache import AtomicJsonCache
+from yawsp_app.local_library import LocalLibraryService
+from yawsp_app.local_media import ParsedMedia
+from yawsp_app.local_scanner import LocalFile, LocalSource, ScanResult
+class Runtime:
+    def get_setting(self, key):
+        return ""
+    def localized(self, string_id):
+        return str(string_id)
+    def today(self):
+        return date(2027, 1, 2)
+source = LocalSource(sys.argv[2])
+item = LocalFile(sys.argv[3], ParsedMedia("movie", os.path.splitext(sys.argv[3])[0]))
+cache = AtomicJsonCache(sys.argv[1])
+original_load = cache.load
+first = [True]
+def gated_load():
+    value = original_load()
+    if sys.argv[4] != "-" and first.pop() if first else False:
+        with open(sys.argv[4], "w") as output:
+            output.write("ready")
+        deadline = time.monotonic() + 20
+        while not os.path.exists(sys.argv[5]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not os.path.exists(sys.argv[5]):
+            raise RuntimeError("parent release missing")
+    return value
+cache.load = gated_load
+service = LocalLibraryService(
+    Runtime(), None, cache, lambda: source, lambda: "en-US",
+    lambda source, current_year: ScanResult((item,), ("",), False),
+)
+rails = service.open_library()
+if rails[0].status != "content":
+    raise RuntimeError("library did not commit")
+'''
+        foreign = LocalSource("smb://foreign/share")
+        self.cache.save({"version": 1, "sources": {foreign.source_id: {
+            "files": {"Keep.mkv": {"media": "movie"}}, "matches": {}, "details": {},
+        }}})
+        ready = os.path.join(self.tempdir.name, "library-ready")
+        release = os.path.join(self.tempdir.name, "library-release")
+        children = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, self.cache.path, self.source.root, "Old.2020.mkv", ready, release],
+                cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            ),
+            None,
+        ]
+        try:
+            deadline = time.monotonic() + 10
+            while not os.path.exists(ready) and children[0].poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(os.path.exists(ready), children[0].stderr.read().decode("utf-8", "replace") if children[0].poll() is not None else "")
+            children[1] = subprocess.Popen(
+                [sys.executable, "-c", script, self.cache.path, self.source.root, "New.2024.mkv", "-", "-"],
+                cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            try:
+                children[1].wait(0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            with open(release, "w") as output:
+                output.write("go")
+            for child in children:
+                result = child.wait(15)
+                error = child.stderr.read().decode("utf-8", "replace") if result else ""
+                self.assertEqual(0, result, error)
+            document = self.cache.load()
+            self.assertEqual({"New.2024.mkv"}, set(document["sources"][self.source.source_id]["files"]))
+            self.assertEqual({"Keep.mkv"}, set(document["sources"][foreign.source_id]["files"]))
+        finally:
+            if not os.path.exists(release):
+                with open(release, "w") as output:
+                    output.write("go")
+            for child in children:
+                if child is not None:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait()
+                    child.stderr.close()
+
+    def test_storage_lock_wait_honors_cancellation(self):
+        from yawsp_app.tmdb_service_store import _new_lock
+
+        lease = _new_lock(self.cache.path + ".lock")
+        self.assertTrue(lease.acquire(blocking=False))
+        cancel = threading.Event()
+        service = self.service([], api_key="")
+        errors = []
+        worker = threading.Thread(target=lambda: self._capture_open(service, cancel, errors))
+        worker.start()
+        time.sleep(0.05)
+        cancel.set()
+        worker.join(5)
+        lease.release()
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(1, len(errors))
+        self.assertIsInstance(errors[0], LocalScanAborted)
+
+    @staticmethod
+    def _capture_open(service, cancel, errors):
+        try:
+            service.open_library(cancel)
+        except Exception as error:
+            errors.append(error)
+
+    def test_unavailable_storage_lock_fails_without_scanning(self):
+        calls = []
+        service = LocalLibraryService(
+            Runtime(""), FakeTMDB(), self.cache, lambda: self.source,
+            lambda: self.language[0], lambda *args: calls.append(args),
+        )
+        with mock.patch("yawsp_app.tmdb_service_store._new_lock", side_effect=OSError("unavailable")):
+            movies = service.open_library()[0]
+        self.assertEqual("error", movies.status)
+        self.assertEqual("Local library unavailable", movies.error)
+        self.assertEqual([], calls)
+        self.assertIsNone(service._catalog)
 
     def test_cancelled_rescan_cannot_extend_memory_playback_authorization(self):
-        cache = AtomicJsonCache(os.path.join(self.tempdir.name, "unwritable.json"))
-        cache.save = lambda mapping: False
+        cache = AtomicJsonCache(os.path.join(self.tempdir.name, "cancelled-rescan.json"))
         files = [local("Committed.2020.mkv", ParsedMedia("movie", "Committed", 2020))]
         cancel = threading.Event()
         calls = []
